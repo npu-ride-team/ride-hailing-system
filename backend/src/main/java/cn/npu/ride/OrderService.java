@@ -1,0 +1,91 @@
+package cn.npu.ride;
+
+import java.math.*;
+import java.util.*;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import static cn.npu.ride.ApiError.require;
+import static cn.npu.ride.AuthService.role;
+import cn.npu.ride.AuthService.User;
+
+@Service
+public class OrderService {
+    private final JdbcTemplate db;
+    public OrderService(JdbcTemplate db) { this.db = db; }
+    public BigDecimal estimate(BigDecimal distance) {
+        require(distance != null && distance.compareTo(new BigDecimal("0.1")) >= 0 && distance.compareTo(new BigDecimal("200")) <= 0, 400, "模拟距离须为0.1至200公里");
+        return new BigDecimal("10.00").add(distance.subtract(new BigDecimal("3")).max(BigDecimal.ZERO).multiply(new BigDecimal("2.00"))).setScale(2, RoundingMode.HALF_UP);
+    }
+    private Map<String,Object> raw(long id) {
+        var rows = db.queryForList("SELECT * FROM ride_orders WHERE id=?", id);
+        require(!rows.isEmpty(),404,"订单不存在"); return rows.get(0);
+    }
+    private void lockUser(long id) { db.queryForObject("SELECT id FROM ride_users WHERE id=? FOR UPDATE", Long.class,id); }
+    private int active(String column,long userId) {
+        return db.queryForObject("SELECT COUNT(*) FROM ride_orders WHERE "+column+"=? AND status NOT IN ('PAID','CANCELLED')",Integer.class,userId);
+    }
+    @Transactional
+    public Map<String,Object> create(User user, String city, String origin, String destination, BigDecimal distance) {
+        role(user,"PASSENGER"); lockUser(user.id());
+        require(active("passenger_id",user.id())==0,409,"请先处理未完成订单");
+        require(!origin.trim().equals(destination.trim()),400,"起点和终点不能相同");
+        BigDecimal amount=estimate(distance);
+        var key=new GeneratedKeyHolder();
+        db.update(c->{ var p=c.prepareStatement("INSERT INTO ride_orders(passenger_id,city,origin_name,destination_name,distance_km,amount,status) VALUES (?,?,?,?,?,?,'WAITING')",new String[]{"id"});
+            p.setLong(1,user.id());p.setString(2,city);p.setString(3,origin);p.setString(4,destination);p.setBigDecimal(5,distance);p.setBigDecimal(6,amount);return p;},key);
+        long id=Objects.requireNonNull(key.getKey()).longValue(); event(id,user.id(),"CREATE");return raw(id);
+    }
+    public List<Map<String,Object>> list(User user) {
+        if(user.role().equals("ADMIN")) return db.queryForList("SELECT * FROM ride_orders ORDER BY id DESC LIMIT 100");
+        if(user.role().equals("DRIVER")) return db.queryForList("SELECT * FROM ride_orders WHERE driver_id=? ORDER BY id DESC LIMIT 100",user.id());
+        return db.queryForList("SELECT * FROM ride_orders WHERE passenger_id=? ORDER BY id DESC LIMIT 100",user.id());
+    }
+    public List<Map<String,Object>> available(User user) {
+        role(user,"DRIVER"); require(user.approved()&&user.online(),403,"请先通过审核并开启接单");
+        return db.queryForList("SELECT id,city,origin_name,destination_name,distance_km,amount,status,created_at FROM ride_orders WHERE status='WAITING' ORDER BY id LIMIT 100");
+    }
+    public Map<String,Object> detail(User user,long id) {
+        var o=raw(id);
+        boolean own=((Number)o.get("passenger_id")).longValue()==user.id() || (o.get("driver_id")!=null&&((Number)o.get("driver_id")).longValue()==user.id());
+        require(user.role().equals("ADMIN")||own,403,"无权查看此订单");return o;
+    }
+    @Transactional
+    public Map<String,Object> action(User user,long id,String action) {
+        if(action.equals("accept")) {
+            role(user,"DRIVER");lockUser(user.id());
+            var fresh=db.queryForMap("SELECT online,approved FROM ride_users WHERE id=?",user.id());
+            require(Boolean.TRUE.equals(fresh.get("online"))&&Boolean.TRUE.equals(fresh.get("approved")),403,"请先通过审核并开启接单");
+            var existing=raw(id);
+            if(existing.get("driver_id")!=null&&((Number)existing.get("driver_id")).longValue()==user.id()&&existing.get("status").equals("ACCEPTED")) return existing;
+            require(active("driver_id",user.id())==0,409,"司机已有未完成订单");
+            require(db.update("UPDATE ride_orders SET driver_id=?,status='ACCEPTED',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='WAITING'",user.id(),id)==1,409,"订单已被接走或状态已变化");
+        } else {
+            var o=detail(user,id); String from,to;
+            if(Set.of("arrive","start","finish","request-payment").contains(action)) {
+                role(user,"DRIVER");require(o.get("driver_id")!=null&&((Number)o.get("driver_id")).longValue()==user.id(),403,"只能操作本人接单");
+                from=switch(action){case "arrive"->"ACCEPTED";case "start"->"ARRIVED";case "finish"->"IN_PROGRESS";default->"FINISHED";};
+                to=switch(action){case "arrive"->"ARRIVED";case "start"->"IN_PROGRESS";case "finish"->"FINISHED";default->"PAYMENT_REQUESTED";};
+            } else if(action.equals("pay")) {
+                role(user,"PASSENGER");require(((Number)o.get("passenger_id")).longValue()==user.id(),403,"只能支付本人订单");
+                if(o.get("status").equals("PAID")) return o;
+                from="PAYMENT_REQUESTED";to="PAID";
+            } else if(action.equals("cancel")) {
+                role(user,"PASSENGER");require(((Number)o.get("passenger_id")).longValue()==user.id(),403,"只能取消本人订单");
+                from="WAITING";to="CANCELLED";
+                if(o.get("status").equals(to)) return o;
+            } else throw new ApiError.Failure(400,"未知订单操作");
+            require(db.update("UPDATE ride_orders SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status=?",to,id,from)==1,409,"订单状态不允许此操作，请刷新");
+        }
+        event(id,user.id(),action);return raw(id);
+    }
+    private void event(long order,long actor,String action) { db.update("INSERT INTO ride_events(order_id,actor_id,action) VALUES (?,?,?)",order,actor,action); }
+    public List<Map<String,Object>> events(User user,long id) { detail(user,id);return db.queryForList("SELECT action,actor_id,created_at FROM ride_events WHERE order_id=? ORDER BY id",id); }
+    @Transactional
+    public void online(User user,boolean online) {
+        role(user,"DRIVER");lockUser(user.id());require(user.approved(),403,"司机尚未审核通过");
+        require(online||active("driver_id",user.id())==0,409,"存在未完成订单，不能收车");
+        db.update("UPDATE ride_users SET online=? WHERE id=?",online,user.id());
+    }
+}

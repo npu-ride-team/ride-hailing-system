@@ -4,7 +4,10 @@
 
 - 组织：<https://github.com/npu-ride-team>
 - 仓库：<https://github.com/npu-ride-team/ride-hailing-system>
-- 当前状态：目录与协作规范已初始化，尚未生成业务代码、可运行服务或自动部署。
+- 当前状态：已提供可本地运行的 Spring Boot 后端和三角色联调页面；尚未配置自动部署。
+- 明早联调入口：[四人联调操作](docs/明早联调操作.md)
+- 当前接口：[本地接口](docs/api/本地接口.md)
+- 实现范围：[本地联调设计](docs/design/本地联调设计.md)
 - 新成员入口：[成员协作手册](docs/成员协作手册.md)
 - 可转发的 Word 版本：[成员协作手册.docx](docs/成员协作手册.docx)
 - 任务分工：[团队任务](docs/团队任务.md)
@@ -42,6 +45,17 @@ git switch -c feat/你的任务名
 ## 第一阶段目标
 
 先打通乘客下单、司机接单、开始行程、结束行程、模拟支付、管理端查看订单的流程。技术版本、真实成员姓名、接口和订单状态表由团队确认后更新文档。
+
+## 本地启动
+
+需要 Java 17 和 Maven 3.6.3+，首次构建需要网络。从仓库根目录执行：
+
+```powershell
+$env:RIDE_ADMIN_PASSWORD = Read-Host '设置初始管理员密码 至少12位'
+.\start-local.ps1 -Build
+```
+
+打开 http://localhost:8080 。向可信局域网或Tailscale提供服务时使用 `.\start-local.ps1 -Lan`，再配置防火墙仅允许队友连接8080。默认H2文件数据库免安装MySQL，数据存于backend/data；这是第一阶段替代模式，尚未满足最终MySQL和微服务架构要求。
 
 ## 本地原始资料
 
