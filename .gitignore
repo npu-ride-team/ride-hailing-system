@@ -22,3 +22,50 @@
 # virtual machine crash logs, see http://www.java.com/en/download/help/error_hotspot.xml
 hs_err_pid*
 replay_pid*
+
+# Frontend build output and dependencies
+node_modules/
+dist/
+.vite/
+coverage/
+
+# Backend build output
+target/
+build/
+.gradle/
+
+# Local settings and secrets
+.idea/
+*.iml
+.vscode/
+.env
+.env.*
+!.env.example
+!.env.*.example
+**/application-local.yml
+**/application-local.yaml
+**/application-local.properties
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+id_rsa*
+id_ed25519*
+*.sql.gz
+*.dump
+
+# OS and temporary files
+.DS_Store
+Thumbs.db
+~$*
+tmp/
+output/
+.codex/
+.agents/
+.aws/
+__pycache__/
+
+# Teacher-provided originals remain local
+/互联网系统综合项目实践-课程要求.pptx
+/互联网综合项目实践课程配套案例相关文档（商城、工业软件、网约车）/
