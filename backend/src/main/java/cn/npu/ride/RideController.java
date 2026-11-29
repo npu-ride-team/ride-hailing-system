@@ -18,6 +18,8 @@ public class RideController {
     public record Login(@NotBlank @Size(max=40) String username,@NotBlank @Size(max=72) String password){}
     public record NewOrder(@NotBlank @Size(max=40) String city,@NotBlank @Size(max=120) String origin,@NotBlank @Size(max=120) String destination,@NotNull @DecimalMin("0.1") @DecimalMax("200") @Digits(integer=3,fraction=2) BigDecimal distanceKm){}
     public record Online(@NotNull Boolean online){}
+    public record QuotedOrder(@NotBlank @Size(max=36) String quoteId,@NotBlank @Size(max=120) String origin,@NotBlank @Size(max=120) String destination){}
+    @PostMapping("/quoted-orders") public Object quotedOrder(@RequestHeader(value="Authorization",required=false)String a,@Valid @RequestBody QuotedOrder r){return orders.createQuoted(auth.user(a),r.quoteId(),r.origin(),r.destination());}
     @GetMapping("/health") public Object health(){db.queryForObject("SELECT 1",Integer.class);return Map.of("status","UP","mode","local-integration","payment","SIMULATED");}
     @PostMapping("/auth/register") public Object register(@Valid @RequestBody Register r){return auth.register(r.username(),r.password(),r.role());}
     @PostMapping("/auth/login") public Object login(@Valid @RequestBody Login r){return auth.login(r.username(),r.password());}

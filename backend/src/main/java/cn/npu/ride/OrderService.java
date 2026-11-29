@@ -14,6 +14,31 @@ import cn.npu.ride.AuthService.User;
 public class OrderService {
     private final JdbcTemplate db;
     public OrderService(JdbcTemplate db) { this.db = db; }
+    @Transactional
+    public Map<String,Object> createQuoted(User user,String quoteId,String origin,String destination) {
+        role(user,"PASSENGER");
+        var qs=db.queryForList("SELECT q.*,c.code,c.name,c.enabled FROM fare_quotes q JOIN fare_rules r ON q.rule_id=r.id JOIN fare_cities c ON r.city_code=c.code WHERE q.id=?",quoteId);
+        require(!qs.isEmpty(),404,"报价不存在");var q=qs.get(0);
+        require(((Number)q.get("owner_id")).longValue()==user.id(),403,"报价不属于当前乘客");
+        // Same city lock as pricing administration closes the disable/create race.
+        require(Boolean.TRUE.equals(db.queryForObject("SELECT enabled FROM fare_cities WHERE code=? FOR UPDATE",Boolean.class,q.get("code"))),409,"城市已停用");
+        db.queryForMap("SELECT id FROM fare_quotes WHERE id=? FOR UPDATE",quoteId);
+        var prior=db.queryForList("SELECT order_id FROM fare_order_quotes WHERE quote_id=?",quoteId);
+        if(!prior.isEmpty()) {
+            var old=raw(((Number)prior.get(0).get("order_id")).longValue());
+            require(old.get("origin_name").equals(origin)&&old.get("destination_name").equals(destination),409,"重复建单参数不一致");return old;
+        }
+        require(((java.sql.Timestamp)q.get("expires_at")).toInstant().isAfter(java.time.Instant.now()),409,"报价已过期，请重新报价");
+        var order=create(user,q.get("name").toString(),origin,destination,(BigDecimal)q.get("distance_km"));long id=((Number)order.get("id")).longValue();
+        db.update("INSERT INTO fare_order_quotes(order_id,quote_id) VALUES (?,?)",id,quoteId);
+        db.update("UPDATE ride_orders SET amount=? WHERE id=?",q.get("amount"),id);return raw(id);
+    }
+    @Transactional
+    public void applyBill(long id) {
+        var rows=db.queryForList("SELECT amount FROM fare_bills WHERE order_id=?",id);
+        require(!rows.isEmpty(),409,"请先生成最终账单");
+        require(db.update("UPDATE ride_orders SET amount=? WHERE id=? AND status IN ('FINISHED','PAYMENT_REQUESTED')",rows.get(0).get("amount"),id)==1,409,"订单状态不允许结算");
+    }
     public BigDecimal estimate(BigDecimal distance) {
         require(distance != null && distance.compareTo(new BigDecimal("0.1")) >= 0 && distance.compareTo(new BigDecimal("200")) <= 0, 400, "模拟距离须为0.1至200公里");
         return new BigDecimal("10.00").add(distance.subtract(new BigDecimal("3")).max(BigDecimal.ZERO).multiply(new BigDecimal("2.00"))).setScale(2, RoundingMode.HALF_UP);
@@ -68,6 +93,7 @@ public class OrderService {
                 from=switch(action){case "arrive"->"ACCEPTED";case "start"->"ARRIVED";case "finish"->"IN_PROGRESS";default->"FINISHED";};
                 to=switch(action){case "arrive"->"ARRIVED";case "start"->"IN_PROGRESS";case "finish"->"FINISHED";default->"PAYMENT_REQUESTED";};
             } else if(action.equals("pay")) {
+                require(db.queryForObject("SELECT COUNT(*) FROM fare_order_quotes WHERE order_id=?",Integer.class,id)==0,409,"计价订单请通过资金接口支付");
                 role(user,"PASSENGER");require(((Number)o.get("passenger_id")).longValue()==user.id(),403,"只能支付本人订单");
                 if(o.get("status").equals("PAID")) return o;
                 from="PAYMENT_REQUESTED";to="PAID";
