@@ -28,6 +28,9 @@ public class FinanceService {
     }
     @Transactional public Object wallet(AuthService.User u){lockWallet(u.id());return db.queryForMap("SELECT * FROM money_wallets WHERE owner_id=?",u.id());}
     public Object ledger(AuthService.User u){return db.queryForList("SELECT id,delta,kind,reference_id,created_at FROM money_ledger WHERE owner_id=? ORDER BY id DESC LIMIT 100",u.id());}
+    public Object summary(AuthService.User u){
+        return db.queryForMap("SELECT COALESCE(SUM(CASE WHEN kind='INCOME' THEN delta ELSE 0 END),0) AS income, COALESCE(SUM(CASE WHEN kind='REFUND_DEBIT' THEN -delta ELSE 0 END),0) AS refunded, COALESCE(SUM(delta),0) AS ledger_balance FROM money_ledger WHERE owner_id=?",u.id());
+    }
     @Transactional public Object preference(AuthService.User u,String c){
         role(u,"PASSENGER");lockWallet(u.id());channel(c);db.update("UPDATE money_wallets SET default_channel=? WHERE owner_id=?",c,u.id());return wallet(u);
     }

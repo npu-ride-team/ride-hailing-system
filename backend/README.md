@@ -1,6 +1,6 @@
 # 后端
 
-D 负责公共底座和订单核心，A B C 分别实现自己业务的后端接口与验证。
+A 负责订单，B 负责身份与资料，C 负责地图调度，D 负责城市计价资金；各人承担业务域前后端与验证。D 的操作和验收见 [D 同学交付与验收](../docs/D同学交付与验收.md)。
 
 已生成Java17、Spring Boot2.7.18、Spring JDBC后端。使用Maven3.6.3+在本目录执行 `mvn package` 构建并运行测试，再执行 `java -jar target/ride-backend-0.1.0.jar`。建议直接使用根目录start-local.ps1，确保工作目录一致。
 

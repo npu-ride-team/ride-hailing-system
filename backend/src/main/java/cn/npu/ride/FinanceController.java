@@ -18,6 +18,7 @@ public class FinanceController {
     public record Refund(@NotNull @DecimalMin("0.01") @DecimalMax("9999999.99") @Digits(integer=7,fraction=2) BigDecimal amount,@NotBlank @Size(max=80) String requestKey,@NotBlank @Size(max=200) String reason,@NotBlank @Size(max=72) String password){}
     @GetMapping("/wallet") public Object wallet(@RequestHeader(value="Authorization",required=false)String a){return money.wallet(auth.user(a));}
     @GetMapping("/ledger") public Object ledger(@RequestHeader(value="Authorization",required=false)String a){return money.ledger(auth.user(a));}
+    @GetMapping("/summary") public Object summary(@RequestHeader(value="Authorization",required=false)String a){return money.summary(auth.user(a));}
     @PutMapping("/preference") public Object preference(@RequestHeader(value="Authorization",required=false)String a,@Valid @RequestBody Preference r){return money.preference(auth.user(a),r.channel());}
     @PostMapping("/topups") public Object topup(@RequestHeader(value="Authorization",required=false)String a,@Valid @RequestBody Topup r){return money.topup(auth.user(a),r.ownerId(),r.amount(),r.requestKey(),r.password());}
     @PostMapping("/orders/{id}/payments") public Object pay(@RequestHeader(value="Authorization",required=false)String a,@PathVariable long id,@Valid @RequestBody Pay r){return money.pay(auth.user(a),id,r.requestKey(),r.channel(),r.outcome());}

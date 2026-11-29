@@ -35,6 +35,7 @@ class FinanceTest {
         var first=money.pay(passenger,id,"p1","ALIPAY","SUCCESS");assertEquals(first,money.pay(passenger,id,"p1","ALIPAY","SUCCESS"));assertEquals(n("18.00"),balance(driver));
         assertEquals("PAID",orders.detail(passenger,id).get("status"));assertThrows(ApiError.Failure.class,()->money.pay(passenger,id,"p2","ALIPAY","SUCCESS"));
         assertEquals(1,db.queryForObject("SELECT COUNT(*) FROM money_ledger WHERE kind='INCOME'",Integer.class));
+        assertEquals(n("18.00"),((Map<?,?>)money.summary(driver)).get("ledger_balance"));
         assertThrows(ApiError.Failure.class,()->orders.action(passenger,id,"pay"));
     }
     @Test void unknownPaymentBlocksNewAttemptAndCanResolveIdempotently(){
