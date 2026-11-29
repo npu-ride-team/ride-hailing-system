@@ -22,3 +22,28 @@
 # virtual machine crash logs, see http://www.java.com/en/download/help/error_hotspot.xml
 hs_err_pid*
 replay_pid*
+
+# --- build outputs ---
+target/
+dist/
+*.tsbuildinfo
+node_modules/
+
+# --- secrets / local env（高德 Key、数据库口令等一律不入库）---
+.env
+.env.*
+!.env.example
+!.env.local.example
+
+# --- local runtime data ---
+logs/
+data/
+*.mv.db
+*.trace.db
+
+# --- IDE ---
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db

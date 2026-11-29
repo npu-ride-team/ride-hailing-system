@@ -1,0 +1,99 @@
+server:
+  port: 8093
+  shutdown: graceful
+  tomcat:
+    threads:
+      max: 200
+
+spring:
+  application:
+    name: dispatch-service
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  datasource:
+    url: jdbc:mysql://${RH_DB_HOST:127.0.0.1}:${RH_DB_PORT:3307}/rh_dispatch?useUnicode=true&characterEncoding=utf8&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&allowPublicKeyRetrieval=true&useSSL=false&rewriteBatchedStatements=true
+    username: ${RH_DB_USER:rh_dispatch}
+    password: ${RH_DB_PASSWORD:rh_dispatch_pwd}
+    hikari:
+      maximum-pool-size: 12
+      minimum-idle: 2
+      connection-timeout: 3000
+      pool-name: dispatch-pool
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    schemas: rh_dispatch
+    default-schema: rh_dispatch
+    baseline-on-migrate: true
+    validate-on-migrate: true
+  data:
+    redis:
+      host: ${RH_REDIS_HOST:127.0.0.1}
+      port: ${RH_REDIS_PORT:6379}
+      password: ${RH_REDIS_PASSWORD:}
+      timeout: 1000ms
+      lettuce:
+        pool:
+          max-active: 16
+          max-idle: 8
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      show-details: always
+      probes:
+        enabled: true
+  health:
+    redis:
+      enabled: true
+
+logging:
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%X{traceId:-}] [%X{requestId:-}] %logger{36} - %msg%n"
+  level:
+    com.rh: INFO
+
+rh:
+  auth:
+    # 网关（B 侧）就绪前使用 dev-headers；prod profile 下强制校验为 gateway
+    mode: ${RH_AUTH_MODE:dev-headers}
+  internal:
+    token: ${RH_INTERNAL_TOKEN:rh-dev-internal-token-change-me}
+  dispatch:
+    # 候选筛选半径（米），Phase 3 会按轮次递增
+    search-radius-meters: ${RH_DISPATCH_RADIUS:3000}
+    # 单次派单任务有效期（秒）
+    task-ttl-seconds: 30
+    # 最多重派轮次（本轮只落第 1 轮，重派逻辑在 Phase 3 打开）
+    max-rounds: 3
+    # 位置过期阈值（秒），超过即丢弃
+    location-max-age-seconds: 60
+    # 轨迹最多返回的点数
+    track-max-points: 500
+    # 同一订单 DRIVER_LOCATION 推送节流（毫秒）
+    location-push-throttle-ms: 3000
+    # 今日统计聚合依赖的超时（毫秒）
+    statistics-dependency-timeout-ms: 2000
+  deps:
+    # A/B/D 尚未交付时统一指向 tools/contract-mock:18080
+    user:
+      base-url: ${RH_USER_BASE_URL:http://localhost:18080}
+      connect-timeout-ms: 300
+      read-timeout-ms: 1000
+    order:
+      base-url: ${RH_ORDER_BASE_URL:http://localhost:18080}
+      connect-timeout-ms: 300
+      read-timeout-ms: 2000
+      write-read-timeout-ms: 5000
+    pricing:
+      base-url: ${RH_PRICING_BASE_URL:http://localhost:18080}
+      connect-timeout-ms: 300
+      read-timeout-ms: 2000
+    notify:
+      base-url: ${RH_NOTIFY_BASE_URL:http://localhost:8095}
+      connect-timeout-ms: 300
+      read-timeout-ms: 1000

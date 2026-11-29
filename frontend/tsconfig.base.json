@@ -1,0 +1,24 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "jsx": "preserve",
+    "resolveJsonModule": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "types": ["vite/client"],
+    "baseUrl": ".",
+    "paths": {
+      "@rh/tokens": ["packages/tokens/src/index.ts"],
+      "@rh/tokens/*": ["packages/tokens/src/*"],
+      "@rh/api": ["packages/api/src/index.ts"],
+      "@rh/api/*": ["packages/api/src/*"],
+      "@rh/map": ["packages/map/src/index.ts"],
+      "@rh/ui-mobile": ["packages/ui-mobile/src/index.ts"]
+    }
+  }
+}

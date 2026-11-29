@@ -1,0 +1,14 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["src/*"],
+      "@rh/tokens": ["../packages/tokens/src/index.ts"],
+      "@rh/api": ["../packages/api/src/index.ts"],
+      "@rh/map": ["../packages/map/src/index.ts"],
+      "@rh/ui-mobile": ["../packages/ui-mobile/src/index.ts"]
+    }
+  },
+  "include": ["src/**/*.ts", "src/**/*.vue", "env.d.ts"]
+}

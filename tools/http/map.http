@@ -1,0 +1,28 @@
+### 地图服务（C）：城市、地址、路线
+@map = http://localhost:8094
+@driver = D001
+
+### 城市列表（仅展示；是否开城看 D）
+GET {{map}}/api/map/districts?level=city
+X-Dev-User-Id: {{driver}}
+X-Dev-Role: DRIVER
+
+### 地址搜索
+GET {{map}}/api/address/search?keyword=国贸&cityCode=110100&limit=10
+X-Dev-User-Id: {{driver}}
+X-Dev-Role: DRIVER
+
+### 路线规划（北京国贸 → 三里屯）
+GET {{map}}/api/route?originLng=116.461235&originLat=39.908692&destLng=116.455321&destLat=39.933721
+X-Dev-User-Id: {{driver}}
+X-Dev-Role: DRIVER
+
+### 复用同一条路线（把上一步返回的 routeId 填进来）
+GET {{map}}/api/route/REPLACE_WITH_ROUTE_ID
+X-Dev-User-Id: {{driver}}
+X-Dev-Role: DRIVER
+
+### 失败用例：不存在的路线应返回 404 ROUTE_NOT_FOUND
+GET {{map}}/api/route/rt_not_exist
+X-Dev-User-Id: {{driver}}
+X-Dev-Role: DRIVER
