@@ -5,12 +5,9 @@
 - 组织：<https://github.com/npu-ride-team>
 - 仓库：<https://github.com/npu-ride-team/ride-hailing-system>
 - 当前状态：已提供可本地运行的 Spring Boot 后端和三角色联调页面；尚未配置自动部署。
-- 明早联调入口：[四人联调操作](docs/明早联调操作.md)
-- 当前接口：[本地接口](docs/api/本地接口.md)
-- 实现范围：[本地联调设计](docs/design/本地联调设计.md)
-- 新成员入口：[成员协作手册](docs/成员协作手册.md)
-- 可转发的 Word 版本：[成员协作手册.docx](docs/成员协作手册.docx)
-- 任务分工：[团队任务](docs/团队任务.md)
+- 协作指南：[Git四人协作指南](docs/Git四人协作指南.md)
+- 开发计划：[职责分工、研发流程与部署交付](docs/开发计划V0.3：职责分工、研发流程与部署交付（审阅）.md)
+- 需求分工：[需求分工与接口对接表](docs/网约车系统需求分工与接口对接表.md)
 - 云服务器入口：[华为云使用指南](deploy/README.md)
 - 许可证：沿用远程仓库已有的 MIT LICENSE。引入第三方代码前需核对其许可。
 
@@ -22,10 +19,7 @@ frontend/driver/      司机端
 frontend/admin/       管理端
 backend/              后端项目与公共服务
 database/             建表和版本化变更脚本
-docs/requirements/    需求与订单流程
-docs/design/          架构和数据库设计
-docs/api/             接口约定
-docs/verification/    联调和验收记录
+docs/                 团队协作、开发计划、需求分工与接口对接
 deploy/               服务器环境和部署说明
 .github/              Pull Request 模板
 ```
@@ -40,7 +34,7 @@ cd ride-hailing-system
 git switch -c feat/你的任务名
 ```
 
-采用 `main + 短期功能分支 + Pull Request`。每个任务独立开分支，由另一位成员检查后合并，不增加长期 `develop` 分支。具体同步、提交、冲突处理和合并方法见成员协作手册。
+采用 `main + 短期功能分支 + Pull Request`。每个任务独立开分支，由另一位成员检查后合并，不增加长期 `develop` 分支。具体同步、提交、冲突处理和合并方法见 Git四人协作指南。
 
 ## 第一阶段目标
 
