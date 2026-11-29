@@ -1,0 +1,31 @@
+package cn.npu.ride;
+
+import java.math.BigDecimal;
+import javax.validation.Valid;
+import javax.validation.constraints.*;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api/finance")
+public class FinanceController {
+    private final AuthService auth;private final FinanceService money;
+    public FinanceController(AuthService auth,FinanceService money){this.auth=auth;this.money=money;}
+    public record Pay(@NotBlank @Size(max=80) String requestKey,@NotBlank String channel,@NotBlank String outcome){}
+    public record Preference(@NotBlank String channel){}
+    public record Topup(@Positive long ownerId,@NotNull @DecimalMin("0.01") @DecimalMax("9999999.99") @Digits(integer=7,fraction=2) BigDecimal amount,@NotBlank @Size(max=80) String requestKey,@NotBlank @Size(max=72) String password){}
+    public record Withdrawal(@NotNull @DecimalMin("0.01") @DecimalMax("9999999.99") @Digits(integer=7,fraction=2) BigDecimal amount,@NotBlank @Size(max=80) String accountLabel,@NotBlank @Size(max=80) String requestKey,@NotBlank @Size(max=72) String password){}
+    public record Decision(@NotNull Boolean approved,@NotBlank @Size(max=72) String password){}
+    public record Refund(@NotNull @DecimalMin("0.01") @DecimalMax("9999999.99") @Digits(integer=7,fraction=2) BigDecimal amount,@NotBlank @Size(max=80) String requestKey,@NotBlank @Size(max=200) String reason,@NotBlank @Size(max=72) String password){}
+    @GetMapping("/wallet") public Object wallet(@RequestHeader(value="Authorization",required=false)String a){return money.wallet(auth.user(a));}
+    @GetMapping("/ledger") public Object ledger(@RequestHeader(value="Authorization",required=false)String a){return money.ledger(auth.user(a));}
+    @PutMapping("/preference") public Object preference(@RequestHeader(value="Authorization",required=false)String a,@Valid @RequestBody Preference r){return money.preference(auth.user(a),r.channel());}
+    @PostMapping("/topups") public Object topup(@RequestHeader(value="Authorization",required=false)String a,@Valid @RequestBody Topup r){return money.topup(auth.user(a),r.ownerId(),r.amount(),r.requestKey(),r.password());}
+    @PostMapping("/orders/{id}/payments") public Object pay(@RequestHeader(value="Authorization",required=false)String a,@PathVariable long id,@Valid @RequestBody Pay r){return money.pay(auth.user(a),id,r.requestKey(),r.channel(),r.outcome());}
+    @GetMapping("/orders/{id}/payments") public Object payments(@RequestHeader(value="Authorization",required=false)String a,@PathVariable long id){return money.payments(auth.user(a),id);}
+    @PostMapping("/payments/{id}/resolve") public Object resolve(@RequestHeader(value="Authorization",required=false)String a,@PathVariable String id,@Valid @RequestBody Decision r){return money.resolve(auth.user(a),id,r.approved(),r.password());}
+    @PostMapping("/withdrawals") public Object withdraw(@RequestHeader(value="Authorization",required=false)String a,@Valid @RequestBody Withdrawal r){return money.withdraw(auth.user(a),r.amount(),r.accountLabel(),r.requestKey(),r.password());}
+    @GetMapping("/withdrawals") public Object withdrawals(@RequestHeader(value="Authorization",required=false)String a){return money.withdrawals(auth.user(a));}
+    @PostMapping("/withdrawals/{id}/review") public Object review(@RequestHeader(value="Authorization",required=false)String a,@PathVariable String id,@Valid @RequestBody Decision r){return money.reviewWithdrawal(auth.user(a),id,r.approved(),r.password());}
+    @PostMapping("/orders/{id}/refunds") public Object refund(@RequestHeader(value="Authorization",required=false)String a,@PathVariable long id,@Valid @RequestBody Refund r){return money.refund(auth.user(a),id,r.amount(),r.requestKey(),r.reason(),r.password());}
+    @GetMapping("/orders/{id}/refunds") public Object refunds(@RequestHeader(value="Authorization",required=false)String a,@PathVariable long id){return money.refunds(auth.user(a),id);}
+}

@@ -1,0 +1,87 @@
+package cn.npu.ride;
+
+import java.math.BigDecimal;
+import java.util.*;
+import java.util.concurrent.*;
+import org.junit.jupiter.api.*;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.jdbc.core.JdbcTemplate;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+@SpringBootTest(properties={"spring.datasource.url=jdbc:h2:mem:money_test;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1"})
+@AutoConfigureMockMvc
+class FinanceTest {
+    @Autowired FinanceService money;@Autowired PricingService pricing;@Autowired OrderService orders;@Autowired AuthService auth;@Autowired JdbcTemplate db;@Autowired MockMvc http;
+    AuthService.User passenger,driver,admin,other;long id;String token;
+    final String password="test-password-123";
+    BigDecimal n(String v){return new BigDecimal(v);}
+    @BeforeEach void setup(){
+        for(String t:new String[]{"money_refunds","money_withdrawals","money_topups","money_ledger","money_payments","money_wallets","fare_bills","fare_order_quotes","fare_quotes","fare_rules","fare_cities","ride_events","ride_orders","ride_users"})db.update("DELETE FROM "+t);
+        passenger=auth.register("money_passenger",password,"PASSENGER");driver=auth.register("money_driver",password,"DRIVER");other=auth.register("money_other",password,"PASSENGER");auth.bootstrapAdmin("money_admin",password);admin=auth.find(db.queryForObject("SELECT id FROM ride_users WHERE username='money_admin'",Long.class));
+        pricing.city("XIAN","西安",true);pricing.rule("XIAN","STANDARD",n("10"),n("3"),n("2"),n("0"));
+        @SuppressWarnings("unchecked") var q=(Map<String,Object>)pricing.quote(passenger.id(),"XIAN","STANDARD","r1",n("5"),n("10"));
+        id=((Number)orders.createQuoted(passenger,q.get("id").toString(),"学校","车站").get("id")).longValue();
+        db.update("UPDATE ride_orders SET driver_id=?,status='FINISHED' WHERE id=?",driver.id(),id);
+        pricing.settle(driver,id,q.get("id").toString(),n("7"),n("20"));orders.action(driver,id,"request-payment");
+        token=auth.login(passenger.username(),password).get("token").toString();
+    }
+    BigDecimal balance(AuthService.User u){return (BigDecimal)((Map<?,?>)money.wallet(u)).get("balance");}
+    @Test void paymentCreditsOnceAndOrderUpdates(){
+        var first=money.pay(passenger,id,"p1","ALIPAY","SUCCESS");assertEquals(first,money.pay(passenger,id,"p1","ALIPAY","SUCCESS"));assertEquals(n("18.00"),balance(driver));
+        assertEquals("PAID",orders.detail(passenger,id).get("status"));assertThrows(ApiError.Failure.class,()->money.pay(passenger,id,"p2","ALIPAY","SUCCESS"));
+        assertEquals(1,db.queryForObject("SELECT COUNT(*) FROM money_ledger WHERE kind='INCOME'",Integer.class));
+        assertThrows(ApiError.Failure.class,()->orders.action(passenger,id,"pay"));
+    }
+    @Test void unknownPaymentBlocksNewAttemptAndCanResolveIdempotently(){
+        @SuppressWarnings("unchecked") var p=(Map<String,Object>)money.pay(passenger,id,"unknown","WECHAT","UNKNOWN");assertEquals(n("0.00"),balance(driver));
+        assertThrows(ApiError.Failure.class,()->money.pay(passenger,id,"new","ALIPAY","SUCCESS"));
+        money.resolve(admin,p.get("id").toString(),true,password);money.resolve(admin,p.get("id").toString(),true,password);assertEquals(n("18.00"),balance(driver));
+    }
+    @Test void failedAttemptCanRetryAndBalancePaymentChecksFunds(){
+        money.pay(passenger,id,"failed","ALIPAY","FAILURE");assertThrows(ApiError.Failure.class,()->money.pay(passenger,id,"empty","BALANCE","SUCCESS"));
+        money.topup(admin,passenger.id(),n("30"),"seed",password);money.topup(admin,passenger.id(),n("30"),"seed",password);
+        money.pay(passenger,id,"balance","BALANCE","SUCCESS");assertEquals(n("12.00"),balance(passenger));assertEquals(n("18.00"),balance(driver));
+    }
+    @Test void partialRefundIsIdempotentAndCannotOverRefund(){
+        money.pay(passenger,id,"paid","ALIPAY","SUCCESS");var r=money.refund(admin,id,n("5"),"refund1","演示退款",password);assertEquals(r,money.refund(admin,id,n("5"),"refund1","演示退款",password));assertEquals(n("13.00"),balance(driver));
+        assertThrows(ApiError.Failure.class,()->money.refund(admin,id,n("14"),"refund2","超额",password));
+        assertThrows(ApiError.Failure.class,()->money.refund(passenger,id,n("1"),"refund3","越权",password));
+        assertEquals(1,db.queryForObject("SELECT COUNT(*) FROM money_refunds",Integer.class));
+    }
+    @Test void rejectedWithdrawalRestoresFundsOnce(){
+        money.pay(passenger,id,"paid","ALIPAY","SUCCESS");
+        @SuppressWarnings("unchecked") var w=(Map<String,Object>)money.withdraw(driver,n("10"),"DEMO-ACCOUNT","w1",password);
+        assertEquals(w,money.withdraw(driver,n("10"),"DEMO-ACCOUNT","w1",password));assertEquals(n("8.00"),balance(driver));
+        money.reviewWithdrawal(admin,w.get("id").toString(),false,password);money.reviewWithdrawal(admin,w.get("id").toString(),false,password);assertEquals(n("18.00"),balance(driver));
+        assertThrows(ApiError.Failure.class,()->money.withdraw(driver,n("1"),"DEMO","w2","wrong-password"));
+    }
+    @Test void concurrentWithdrawalsNeverOverdraw() throws Exception {
+        money.pay(passenger,id,"paid","ALIPAY","SUCCESS");var start=new CountDownLatch(1);var pool=Executors.newFixedThreadPool(2);
+        try{List<Future<Boolean>> futures=new ArrayList<>();for(int i=0;i<2;i++){String key="race"+i;futures.add(pool.submit(()->{start.await();try{money.withdraw(driver,n("12"),"DEMO",key,password);return true;}catch(ApiError.Failure e){return false;}}));}start.countDown();int successes=0;for(var f:futures)if(f.get(15,TimeUnit.SECONDS))successes++;assertEquals(1,successes);assertEquals(n("6.00"),balance(driver));}finally{pool.shutdownNow();}
+    }
+    @Test void balanceRefundAndApprovedWithdrawalAreConsistent(){
+        money.topup(admin,passenger.id(),n("30"),"seed",password);money.pay(passenger,id,"paid","BALANCE","SUCCESS");
+        money.refund(admin,id,n("3"),"r1","部分退款",password);assertEquals(n("15.00"),balance(passenger));assertEquals(n("15.00"),balance(driver));
+        @SuppressWarnings("unchecked") var w=(Map<String,Object>)money.withdraw(driver,n("10"),"DEMO","w1",password);
+        money.reviewWithdrawal(admin,w.get("id").toString(),true,password);money.reviewWithdrawal(admin,w.get("id").toString(),true,password);
+        assertEquals(n("5.00"),balance(driver));assertThrows(ApiError.Failure.class,()->money.reviewWithdrawal(admin,w.get("id").toString(),false,password));
+        assertThrows(ApiError.Failure.class,()->money.refund(admin,id,n("6"),"r2","余额不足",password));
+        assertEquals(n("3.00"),db.queryForObject("SELECT SUM(amount) FROM money_refunds",BigDecimal.class));
+    }
+    @Test void concurrentPaymentsOnlyCreditOnce() throws Exception {
+        var pool=Executors.newFixedThreadPool(2);var start=new CountDownLatch(1);
+        try{List<Future<Object>> fs=new ArrayList<>();for(int i=0;i<2;i++)fs.add(pool.submit(()->{start.await();return money.pay(passenger,id,"same-key","ALIPAY","SUCCESS");}));start.countDown();assertEquals(fs.get(0).get(15,TimeUnit.SECONDS),fs.get(1).get(15,TimeUnit.SECONDS));assertEquals(n("18.00"),balance(driver));}finally{pool.shutdownNow();}
+    }
+    @Test void httpRejectsUnauthorizedInvalidAndForeignRequests() throws Exception {
+        http.perform(get("/api/finance/wallet")).andExpect(status().isUnauthorized());
+        http.perform(post("/api/finance/orders/"+id+"/payments").header("Authorization","Bearer "+token).contentType("application/json").content("{\"requestKey\":\"\",\"channel\":\"ALIPAY\",\"outcome\":\"SUCCESS\"}")).andExpect(status().isBadRequest());
+        String foreign=auth.login(other.username(),password).get("token").toString();
+        http.perform(get("/api/finance/orders/"+id+"/payments").header("Authorization","Bearer "+foreign)).andExpect(status().isForbidden());
+        http.perform(post("/api/finance/orders/"+id+"/payments").header("Authorization","Bearer "+token).contentType("application/json").content("{\"requestKey\":\"http1\",\"channel\":\"ALIPAY\",\"outcome\":\"SUCCESS\"}")).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("SUCCESS"));
+    }
+}

@@ -48,5 +48,9 @@ public class AuthService {
         return find(session.userId());
     }
     public void logout(String authorization) { if (authorization != null) sessions.remove(authorization.replaceFirst("^Bearer ", "")); }
+    public void verifyPassword(long id,String password) {
+        require(password!=null&&password.getBytes(java.nio.charset.StandardCharsets.UTF_8).length<=72,400,"确认密码格式错误");
+        require(encoder.matches(password,db.queryForObject("SELECT password_hash FROM ride_users WHERE id=?",String.class,id)),403,"二次验证失败");
+    }
     static void role(User user, String role) { require(user.role().equals(role), 403, "无权执行此操作"); }
 }

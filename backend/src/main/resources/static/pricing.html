@@ -1,5 +1,5 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>D 城市计价工作台</title><link rel="stylesheet" href="/app.css">
-<header><div><h1>D 城市与计价工作台</h1><p>金额单位元 · 距离公里 · 时长分钟 · 本地联调版</p></div><a href="/" style="color:white">返回订单页面</a></header>
+<header><div><h1>D 城市与计价工作台</h1><p>金额单位元 · 距离公里 · 时长分钟 · 本地联调版</p></div><a href="/finance.html" style="color:white">支付与钱包</a> · <a href="/" style="color:white">返回订单页面</a></header>
 <main style="display:block;max-width:1000px"><div id="notice" role="status">读取当前标签页的登录身份；也可在下方登录。没有预置城市，请管理员先配置。</div>
 <article><h2>登录身份</h2><form id="login"><label>用户名<input name="username" required autocomplete="username"></label><label>密码<input name="password" type="password" required autocomplete="current-password"></label><button>登录</button></form><p id="identity"></p></article>
 <article id="admin" hidden><h2>城市与价格管理</h2><form id="city"><div class="fields"><label>城市编码<input name="code" value="XIAN" required pattern="[A-Z0-9_]{2,20}"></label><label>城市名称<input name="name" value="西安" required maxlength="40"></label><label>状态<select name="enabled"><option value="true">开通</option><option value="false">停用</option></select></label></div><button>保存城市</button></form><hr>

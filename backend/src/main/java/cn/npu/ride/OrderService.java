@@ -89,6 +89,8 @@ public class OrderService {
         } else {
             var o=detail(user,id); String from,to;
             if(Set.of("arrive","start","finish","request-payment").contains(action)) {
+                if(action.equals("request-payment")&&db.queryForObject("SELECT COUNT(*) FROM fare_order_quotes WHERE order_id=?",Integer.class,id)>0)
+                    require(db.queryForObject("SELECT COUNT(*) FROM fare_bills WHERE order_id=?",Integer.class,id)==1,409,"请先完成实际账单结算");
                 role(user,"DRIVER");require(o.get("driver_id")!=null&&((Number)o.get("driver_id")).longValue()==user.id(),403,"只能操作本人接单");
                 from=switch(action){case "arrive"->"ACCEPTED";case "start"->"ARRIVED";case "finish"->"IN_PROGRESS";default->"FINISHED";};
                 to=switch(action){case "arrive"->"ARRIVED";case "start"->"IN_PROGRESS";case "finish"->"FINISHED";default->"PAYMENT_REQUESTED";};
@@ -107,6 +109,17 @@ public class OrderService {
         event(id,user.id(),action);return raw(id);
     }
     private void event(long order,long actor,String action) { db.update("INSERT INTO ride_events(order_id,actor_id,action) VALUES (?,?,?)",order,actor,action); }
+    @Transactional public void confirmPayment(long order) {
+        var paid=db.queryForList("SELECT id FROM money_payments WHERE order_id=? AND status='SUCCESS'",order);
+        require(!paid.isEmpty(),409,"缺少成功支付事实");
+        var o=raw(order);if(o.get("status").equals("PAID"))return;
+        require(db.update("UPDATE ride_orders SET status='PAID',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PAYMENT_REQUESTED'",order)==1,409,"订单不允许支付确认");
+        event(order,((Number)o.get("passenger_id")).longValue(),"PAYMENT_CONFIRMED");
+    }
+    @Transactional public void recordRefund(long order,String refund) {
+        require(db.queryForObject("SELECT COUNT(*) FROM money_refunds WHERE id=? AND order_id=? AND status='SUCCESS'",Integer.class,refund,order)==1,409,"缺少退款事实");
+        event(order,((Number)raw(order).get("passenger_id")).longValue(),"REFUND_CONFIRMED");
+    }
     public List<Map<String,Object>> events(User user,long id) { detail(user,id);return db.queryForList("SELECT action,actor_id,created_at FROM ride_events WHERE order_id=? ORDER BY id",id); }
     @Transactional
     public void online(User user,boolean online) {

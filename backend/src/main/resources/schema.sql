@@ -61,3 +61,41 @@ CREATE TABLE IF NOT EXISTS fare_order_quotes (
  order_id BIGINT PRIMARY KEY, quote_id VARCHAR(36) NOT NULL UNIQUE,
  FOREIGN KEY(order_id) REFERENCES ride_orders(id), FOREIGN KEY(quote_id) REFERENCES fare_quotes(id)
 );
+CREATE TABLE IF NOT EXISTS money_wallets (
+ owner_id BIGINT PRIMARY KEY, balance DECIMAL(16,2) NOT NULL DEFAULT 0,
+ default_channel VARCHAR(20) NOT NULL DEFAULT 'ALIPAY',
+ FOREIGN KEY(owner_id) REFERENCES ride_users(id), CHECK(balance>=0)
+);
+CREATE TABLE IF NOT EXISTS money_ledger (
+ id BIGINT AUTO_INCREMENT PRIMARY KEY, owner_id BIGINT NOT NULL, delta DECIMAL(16,2) NOT NULL,
+ kind VARCHAR(30) NOT NULL, reference_id VARCHAR(36) NOT NULL,
+ created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ UNIQUE(owner_id,kind,reference_id), FOREIGN KEY(owner_id) REFERENCES ride_users(id)
+);
+CREATE TABLE IF NOT EXISTS money_payments (
+ id VARCHAR(36) PRIMARY KEY, order_id BIGINT NOT NULL, bill_id VARCHAR(36) NOT NULL,
+ passenger_id BIGINT NOT NULL, driver_id BIGINT NOT NULL, amount DECIMAL(16,2) NOT NULL,
+ channel VARCHAR(20) NOT NULL, status VARCHAR(20) NOT NULL, request_key VARCHAR(80) NOT NULL,
+ created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ UNIQUE(order_id,request_key), FOREIGN KEY(order_id) REFERENCES ride_orders(id), FOREIGN KEY(bill_id) REFERENCES fare_bills(id),
+ FOREIGN KEY(passenger_id) REFERENCES ride_users(id), FOREIGN KEY(driver_id) REFERENCES ride_users(id)
+);
+CREATE TABLE IF NOT EXISTS money_topups (
+ id VARCHAR(36) PRIMARY KEY, owner_id BIGINT NOT NULL, amount DECIMAL(16,2) NOT NULL,
+ request_key VARCHAR(80) NOT NULL, actor_id BIGINT NOT NULL,
+ created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(owner_id,request_key),
+ FOREIGN KEY(owner_id) REFERENCES ride_users(id), FOREIGN KEY(actor_id) REFERENCES ride_users(id)
+);
+CREATE TABLE IF NOT EXISTS money_withdrawals (
+ id VARCHAR(36) PRIMARY KEY, owner_id BIGINT NOT NULL, amount DECIMAL(16,2) NOT NULL,
+ account_label VARCHAR(80) NOT NULL, status VARCHAR(20) NOT NULL, request_key VARCHAR(80) NOT NULL,
+ reviewer_id BIGINT, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ UNIQUE(owner_id,request_key), FOREIGN KEY(owner_id) REFERENCES ride_users(id), FOREIGN KEY(reviewer_id) REFERENCES ride_users(id)
+);
+CREATE TABLE IF NOT EXISTS money_refunds (
+ id VARCHAR(36) PRIMARY KEY, order_id BIGINT NOT NULL, payment_id VARCHAR(36) NOT NULL,
+ amount DECIMAL(16,2) NOT NULL, status VARCHAR(20) NOT NULL, request_key VARCHAR(80) NOT NULL,
+ reason VARCHAR(200) NOT NULL, actor_id BIGINT NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ UNIQUE(order_id,request_key), FOREIGN KEY(order_id) REFERENCES ride_orders(id),
+ FOREIGN KEY(payment_id) REFERENCES money_payments(id), FOREIGN KEY(actor_id) REFERENCES ride_users(id)
+);
