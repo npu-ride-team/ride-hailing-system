@@ -4,21 +4,23 @@ import type { Identity } from '@rh/api';
 
 const KEY = 'rh.admin.identity';
 
-/** 管理端身份（B 的 `/dev-api/user/login` 就绪后替换为真实登录）。 */
+/** 管理端身份：使用统一后端的真实管理员令牌。 */
 export const useSession = defineStore('admin-session', () => {
   const identity = ref<Identity | null>(read());
 
   function read(): Identity | null {
     try {
       const raw = localStorage.getItem(KEY);
-      return raw ? (JSON.parse(raw) as Identity) : null;
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as Identity;
+      return parsed?.userId && parsed?.token ? parsed : null;
     } catch {
       return null;
     }
   }
 
-  function signIn(userId: string) {
-    identity.value = { userId, role: 'ADMIN', terminal: 'admin' };
+  function signIn(userId: string, token: string) {
+    identity.value = { userId, token, role: 'ADMIN', terminal: 'admin' };
     localStorage.setItem(KEY, JSON.stringify(identity.value));
   }
 

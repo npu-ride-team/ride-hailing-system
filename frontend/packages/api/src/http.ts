@@ -8,6 +8,8 @@ export interface Identity {
   userId: string;
   role: Role;
   terminal: Terminal;
+  /** 统一后端的登录令牌；显式 dev 头只用于兼容自动化脚本。 */
+  token?: string;
 }
 
 export interface ApiEnvelope<T> {
@@ -35,8 +37,9 @@ export const http = axios.create({ timeout: 12000 });
 http.interceptors.request.use((config) => {
   const identity = identityProvider();
   if (identity) {
-    // 网关就绪前用 dev 身份头；网关就绪后由 B 的 gateway 用令牌解析，前端只需换成 Authorization
+    // 真实令牌走 Authorization；同时保留 X-Dev-* 以便自动化脚本直接构造身份。
     const headers = (config.headers ?? {}) as Record<string, string>;
+    if (identity.token) headers.Authorization = `Bearer ${identity.token}`;
     headers['X-Dev-User-Id'] = identity.userId;
     headers['X-Dev-Role'] = identity.role;
     headers['X-Dev-Terminal'] = identity.terminal;

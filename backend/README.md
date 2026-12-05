@@ -1,15 +1,49 @@
-# 后端
+# backend —— 统一后端
 
-A 负责订单，B 负责身份与资料，C 负责地图调度，D 负责城市计价资金；各人承担业务域前后端与验证。D 的操作和验收见 [D 同学交付与验收](../docs/D同学交付与验收.md)。
+这是仓库唯一后端，负责订单、身份、城市计价、账单、支付、钱包，以及地图、派单、实时推送。
+成员分工仍然是：A 订单、B 身份资料、C 地图调度、D 计价资金；C 的能力现在作为
+`com.rh.*` 模块在同一个进程内运行。
 
-已生成Java17、Spring Boot2.7.18、Spring JDBC后端。使用Maven3.6.3+在本目录执行 `mvn package` 构建并运行测试，再执行 `java -jar target/ride-backend-0.1.0.jar`。建议直接使用根目录start-local.ps1，确保工作目录一致。
+技术栈：**Java 21、Spring Boot 3.3.5、Spring JDBC、H2 / MySQL 8、Redis（可选）**。
 
-订单创建和状态变更统一通过订单模块。A B C 不各自直接更新订单状态。认证、计价和通知使用统一接口；同一订单被重复接单、重复支付时应得到可解释且一致的结果。
+```bash
+mvn -B verify                     # 单元、契约、资金与并发测试
+mvn -B -DskipTests package        # 生成 target/ride-backend-0.1.0.jar
+java -jar target/ride-backend-0.1.0.jar
+```
 
-默认端口8080，仅本机访问，健康检查/api/health，页面/。默认H2数据保存在backend/data，重启后令牌失效、订单保留。默认没有管理员密码；设置RIDE_ADMIN_PASSWORD至少12位即可首次创建admin，已有密码不会被重置。
+默认端口 8080，仅监听本机。建议从仓库根目录执行 `start-local.ps1`，确保 H2 的
+工作目录一致（`backend/data/ride`）。
 
-环境变量包括SERVER_ADDRESS（局域网设0.0.0.0）、SERVER_PORT、RIDE_ADMIN_USERNAME、RIDE_ADMIN_PASSWORD，以及DB_URL、DB_USER、DB_PASSWORD。真实密码不进入仓库。
+## 包结构
 
-切换MySQL8时先创建独立UTF8MB4数据库及业务用户；DB_URL设置为jdbc:mysql://127.0.0.1:3306/ride?serverTimezone=Asia/Shanghai，并配置用户名密码。schema.sql负责建表；H2数据不会自动迁移。当前自动测试基于H2，真实MySQL尚待验证。
+| 包 | 职责 |
+| --- | --- |
+| `cn.npu.ride` | 用户、订单状态机、计价规则/报价/账单、钱包/支付/退款、静态联调页 |
+| `cn.npu.ride.integration` | 统一装配、登录令牌身份解析、C 的本地 Port 适配器、C 兼容 API |
+| `com.rh.common` | 统一响应体、错误码、ULID、坐标与时间工具 |
+| `com.rh.web3` | traceId、统一异常、身份过滤器与参数解析、内部令牌 |
+| `com.rh.dispatch` | 工作状态、位置轨迹、候选筛选、派单、超时任务、发件箱 |
+| `com.rh.map` | 高德区划/地址/路线、Redis + DB 缓存、失败降级 |
+| `com.rh.notify` | SSE ticket、连接注册、心跳、幂等投递 |
 
-API见docs/api/本地接口.md，启动及验收见docs/明早联调操作.md。当前单进程、原生HTML联调页，不是最终微服务架构和Vue三端；未接入真实地图、短信、支付、Redis、Nacos或Kafka。
+## 统一后的关键变化
+
+1. 原 `CityClient / OrderClient / UserClient / NotifyClient` 四个 HTTP 适配器被本地 Port
+   实现替代，不再需要下游端口或 contract-mock。
+2. 订单状态仍由 `OrderService` 单点迁移；C 的 1—9 状态码在 `LocalOrderPort` 边界转换。
+3. 原三套 `application.yml` 合并为本目录一份；`schema.sql` + `schema-c.sql` 同库建表。
+4. `Clock`、配置绑定和身份解析各保留一份，避免多服务 Bean 冲突。
+
+## 环境变量
+
+| 变量 | 说明 |
+| --- | --- |
+| `SERVER_ADDRESS` / `SERVER_PORT` | 监听地址与端口，默认 `127.0.0.1:8080` |
+| `DB_URL` / `DB_USER` / `DB_PASSWORD` | 默认 H2 文件库；容器内指向 MySQL `ride` |
+| `RH_REDIS_HOST` / `RH_REDIS_PORT` / `RH_REDIS_PASSWORD` | 可选；缺失时自动降级 |
+| `RIDE_ADMIN_USERNAME` / `RIDE_ADMIN_PASSWORD` | 首次启动创建管理员，密码至少 12 位 |
+| `RH_DEMO_ENABLED` | 本地演示审核与造单入口，联网必须 `false` |
+| `AMAP_WEB_KEY` / `AMAP_SIGN_PRIVATE_KEY` | 高德 Web 服务 Key，仅服务端使用 |
+
+真实口令与 Key 不进入仓库。接口与端口以 `docs/design/service-catalog.md` 为准。

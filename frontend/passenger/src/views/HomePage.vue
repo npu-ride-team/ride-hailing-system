@@ -19,8 +19,8 @@ interface PlaceItem {
   adcode?: string;
 }
 
-const center = ref<[number, number]>([116.397428, 39.90923]);
-const current = ref<{ lng: number; lat: number }>({ lng: 116.397428, lat: 39.90923 });
+const center = ref<[number, number]>([108.940174, 34.341568]);
+const current = ref<{ lng: number; lat: number }>({ lng: 108.940174, lat: 34.341568 });
 const destination = ref<PlaceItem | null>(null);
 const keyword = ref('');
 const results = ref<PlaceItem[]>([]);
@@ -126,7 +126,7 @@ function clearDestination() {
     />
 
     <header class="topbar">
-      <button class="city">北京市</button>
+      <button class="city">西安市</button>
       <button class="locate" :disabled="locating" @click="relocate">
         {{ locating ? '定位中' : '定位' }}
       </button>

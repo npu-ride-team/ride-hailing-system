@@ -1,0 +1,76 @@
+### 统一后端垂直切片（VS Code REST Client / IntelliJ HTTP Client）
+### 先启动后端：mvn -f backend/pom.xml spring-boot:run
+
+@base = http://localhost:8080
+@driverName = driver_http
+@password = test-password-123
+
+### 1. 注册并登录司机（首次执行注册；重复执行可删掉注册请求）
+POST {{base}}/api/auth/register
+Content-Type: application/json
+
+{"username":"{{driverName}}","password":"{{password}}","role":"DRIVER"}
+
+> {%
+  client.global.set("token", response.body.token);
+%}
+
+### 2. 登录（把返回 token 填到下面的 @token，或使用上一个请求的脚本）
+POST {{base}}/api/auth/login
+Content-Type: application/json
+
+{"username":"{{driverName}}","password":"{{password}}"}
+
+### 3. 本地演示审核
+POST {{base}}/api/integration/demo-driver
+Authorization: Bearer {{token}}
+
+### 4. 设置运营城市
+PUT {{base}}/api/city/setting
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{"cityCodes":["XIAN"],"expectedVersion":0}
+
+### 5. 上报位置（seq 必须递增）
+POST {{base}}/api/point/upload
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{"lng":108.940174,"lat":34.341568,"accuracyM":20,"seq":1}
+
+### 6. 出车
+PUT {{base}}/api/driver-user-work-status
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{"workStatus":"ONLINE","expectedVersion":1}
+
+### 7. 真实造单 + 派单
+POST {{base}}/__mock__/order
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{"cityCode":"XIAN","originLng":108.940174,"originLat":34.341568,"originAddress":"当前位置","destAddress":"模拟目的地"}
+
+### 8. 查询派单任务
+GET {{base}}/api/dispatch/tasks/current
+Authorization: Bearer {{token}}
+
+### 9. 接单（orderId/expectedVersion 用上一步返回值）
+PUT {{base}}/api/order
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{"orderId":"1","action":"ACCEPT","expectedVersion":1}
+
+### 10. 行程动作：DEPART_PICKUP / ARRIVE_PICKUP / BOARD / ARRIVE_DEST / REQUEST_PAY
+PUT {{base}}/api/order
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{"orderId":"1","action":"DEPART_PICKUP","expectedVersion":2}
+
+### 11. SSE ticket（拿 ticket 后浏览器/curl 连接 /api/connect?ticket=...）
+POST {{base}}/api/sse/ticket
+Authorization: Bearer {{token}}

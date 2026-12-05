@@ -2,64 +2,24 @@
 #   docker compose -f deploy/compose.dev.yaml -f deploy/compose.apps.dev.yaml \
 #     --env-file deploy/.env up -d --build
 #
-# 约定：
-#   - 容器之间只用服务名互访（mysql / redis / contract-mock / dispatch-service ...）
-#   - A/B/D 未交付前，三个依赖地址统一指向 contract-mock:18080
-#   - dev 阶段端口映射到宿主机，便于浏览器与 curl 验证
+# 统一后端只有一个进程 / 一个端口；三端前端仍然独立构建，共用同一个 API 入口。
 
 services:
-  contract-mock:
-    image: node:20-alpine
-    working_dir: /app
-    command: sh -c "npm install --no-audit --no-fund && npm start"
-    environment:
-      PORT: 18080
-      DISPATCH_URL: http://dispatch-service:8093
-      RH_INTERNAL_TOKEN: ${RH_INTERNAL_TOKEN}
-    volumes:
-      - ../tools/contract-mock:/app
-      - /app/node_modules
-    ports:
-      - "18080:18080"
-
-  dispatch-service:
+  backend:
     build:
-      context: ../backend-services
-      target: dispatch
+      context: ../backend
     environment:
-      RH_DB_HOST: mysql
-      RH_DB_PORT: "3306"
-      RH_DB_USER: rh_dispatch
-      RH_DB_PASSWORD: rh_dispatch_pwd
+      DB_URL: jdbc:mysql://mysql:3306/ride?useUnicode=true&characterEncoding=utf8&connectionTimeZone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
+      DB_USER: ${RIDE_DB_USER:-ride_app}
+      DB_PASSWORD: ${RIDE_DB_PASSWORD:-ride_app_pwd}
+      SERVER_ADDRESS: 0.0.0.0
       RH_REDIS_HOST: redis
       RH_REDIS_PORT: "6379"
-      RH_INTERNAL_TOKEN: ${RH_INTERNAL_TOKEN}
-      RH_USER_BASE_URL: http://contract-mock:18080
-      RH_ORDER_BASE_URL: http://contract-mock:18080
-      RH_PRICING_BASE_URL: http://contract-mock:18080
-      RH_NOTIFY_BASE_URL: http://notify-service:8095
-    depends_on:
-      mysql:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-      contract-mock:
-        condition: service_started
-    ports:
-      - "8093:8093"
-
-  map-service:
-    build:
-      context: ../backend-services
-      target: map
-    environment:
-      RH_DB_HOST: mysql
-      RH_DB_PORT: "3306"
-      RH_DB_USER: rh_map
-      RH_DB_PASSWORD: rh_map_pwd
-      RH_REDIS_HOST: redis
-      RH_REDIS_PORT: "6379"
-      RH_INTERNAL_TOKEN: ${RH_INTERNAL_TOKEN}
+      RH_REDIS_PASSWORD: ${RH_REDIS_PASSWORD:-}
+      RH_INTERNAL_TOKEN: ${RH_INTERNAL_TOKEN:-rh-dev-internal-token-change-me}
+      RH_DEMO_ENABLED: ${RH_DEMO_ENABLED:-true}
+      RIDE_ADMIN_USERNAME: ${RIDE_ADMIN_USERNAME:-admin}
+      RIDE_ADMIN_PASSWORD: ${RIDE_ADMIN_PASSWORD:-}
       AMAP_WEB_KEY: ${AMAP_WEB_KEY:-}
       AMAP_SIGN_PRIVATE_KEY: ${AMAP_SIGN_PRIVATE_KEY:-}
     depends_on:
@@ -68,27 +28,7 @@ services:
       redis:
         condition: service_healthy
     ports:
-      - "8094:8094"
-
-  notify-service:
-    build:
-      context: ../backend-services
-      target: notify
-    environment:
-      RH_DB_HOST: mysql
-      RH_DB_PORT: "3306"
-      RH_DB_USER: rh_notify
-      RH_DB_PASSWORD: rh_notify_pwd
-      RH_REDIS_HOST: redis
-      RH_REDIS_PORT: "6379"
-      RH_INTERNAL_TOKEN: ${RH_INTERNAL_TOKEN}
-    depends_on:
-      mysql:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    ports:
-      - "8095:8095"
+      - "8080:8080"
 
   passenger-web:
     build:
@@ -96,16 +36,14 @@ services:
       dockerfile: Dockerfile.dev
     command: npm run dev -w @rh/passenger-web -- --host 0.0.0.0
     environment: &vite_env
-      VITE_API_GATEWAY: ""
-      VITE_DISPATCH_TARGET: http://dispatch-service:8093
-      VITE_MAP_TARGET: http://map-service:8094
-      VITE_NOTIFY_TARGET: http://notify-service:8095
-      VITE_MOCK_TARGET: http://contract-mock:18080
+      VITE_API_GATEWAY: http://backend:8080
       VITE_AMAP_JS_KEY: ${VITE_AMAP_JS_KEY:-}
       VITE_AMAP_SECURITY_CODE: ${VITE_AMAP_SECURITY_CODE:-}
     volumes:
       - ../frontend:/app
       - /app/node_modules
+    depends_on:
+      - backend
     ports:
       - "5173:5173"
 
@@ -118,6 +56,8 @@ services:
     volumes:
       - ../frontend:/app
       - /app/node_modules
+    depends_on:
+      - backend
     ports:
       - "5174:5174"
 
@@ -130,5 +70,7 @@ services:
     volumes:
       - ../frontend:/app
       - /app/node_modules
+    depends_on:
+      - backend
     ports:
       - "9528:9528"

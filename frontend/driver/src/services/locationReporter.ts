@@ -12,6 +12,7 @@ export class LocationReporter {
   private seq = Number(sessionStorage.getItem('rh.location.seq') || '0');
   private orderId: string | null = null;
   private intervalMs = 15_000;
+  private seqRetryPending = false;
   private onResult?: (result: { accepted: boolean; reason?: string; lastSeq: number }) => void;
 
   constructor(private readonly getPosition: () => { lng: number; lat: number } | null) {
@@ -80,6 +81,17 @@ export class LocationReporter {
       if (!result.accepted && result.reason === 'SEQ_OUT_OF_ORDER' && result.lastSeq > this.seq) {
         this.seq = result.lastSeq;
         sessionStorage.setItem('rh.location.seq', String(this.seq));
+        // 换了标签页/服务端 Redis 仍有旧序号时，立即用 lastSeq+1 补一次，
+        // 不等到下一个 15s 周期，否则司机刚出车会短暂没有可用位置。
+        if (!this.seqRetryPending) {
+          this.seqRetryPending = true;
+          window.setTimeout(() => {
+            this.seqRetryPending = false;
+            void this.tick(true);
+          }, 80);
+        }
+      } else if (result.accepted) {
+        this.seqRetryPending = false;
       }
       this.onResult?.(result);
     } catch {

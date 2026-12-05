@@ -1,15 +1,40 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import { useRouter } from 'vue-router';
+import { http } from '@rh/api';
 import { useSession } from '../stores/session';
 
 const router = useRouter();
 const session = useSession();
-const userId = ref('A001');
+const username = ref('admin');
+const password = ref('');
+const error = ref('');
+const busy = ref(false);
 
-function signIn() {
-  session.signIn(userId.value || 'A001');
-  void router.replace('/dispatch/monitor');
+async function signIn() {
+  if (!username.value.trim() || !password.value) {
+    error.value = '请输入管理员账号和密码';
+    return;
+  }
+  busy.value = true;
+  error.value = '';
+  try {
+    const response = await http.post('/api/auth/login', {
+      username: username.value.trim(),
+      password: password.value,
+    });
+    const data = response.data as { token: string; user: { id: number; role: string } };
+    if (data.user.role !== 'ADMIN') {
+      error.value = '该账号不是管理员';
+      return;
+    }
+    session.signIn(String(data.user.id), data.token);
+    void router.replace('/dispatch/monitor');
+  } catch (err: any) {
+    error.value = err?.response?.data?.message ?? '登录失败';
+  } finally {
+    busy.value = false;
+  }
 }
 </script>
 
@@ -17,12 +42,17 @@ function signIn() {
   <div class="login">
     <div class="login__card">
       <h1>管理端登录</h1>
-      <p class="muted">B 的 `/dev-api/user/login` 就绪前，先用测试管理员身份进入</p>
+      <p class="muted">管理员账号由启动环境变量 <code>RIDE_ADMIN_PASSWORD</code> 初始化</p>
       <label class="field">
         <span>管理员账号</span>
-        <input v-model="userId" />
+        <input v-model="username" autocomplete="username" />
       </label>
-      <button class="submit" @click="signIn">进入后台</button>
+      <label class="field">
+        <span>密码</span>
+        <input v-model="password" type="password" autocomplete="current-password" @keyup.enter="signIn" />
+      </label>
+      <p v-if="error" class="error">{{ error }}</p>
+      <button class="submit" :disabled="busy" @click="signIn">{{ busy ? '登录中…' : '进入后台' }}</button>
     </div>
   </div>
 </template>
@@ -49,6 +79,13 @@ function signIn() {
 }
 .login__card p {
   margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+}
+code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: #f2f3f5;
 }
 .field {
   display: flex;
@@ -66,6 +103,9 @@ function signIn() {
 }
 .field input:focus {
   border-color: var(--rh-primary);
+}
+.error {
+  color: #d92d20;
 }
 .submit {
   height: 44px;

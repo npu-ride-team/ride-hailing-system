@@ -1,33 +1,66 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
-import { RhButton } from '@rh/ui-mobile';
+import { RhButton, toast } from '@rh/ui-mobile';
+import { http } from '@rh/api';
 import { useSession } from '../../stores/session';
 
 /**
- * 开发期身份选择页。
- *
- * B 的 auth-service 就绪后，这个页面会被真实登录取代（B 负责）；
- * 现在它同时充当"资格校验分支"的测试入口：不同司机 ID 对应不同资格状态。
+ * 司机登录。统一后端沿用 A 的账号体系，不再接受任意 D001 假身份。
+ * “注册并进入”会创建司机账号并调用仅本地演示开启的审核入口。
  */
 const router = useRouter();
 const route = useRoute();
 const session = useSession();
-const selected = ref('D001');
+const username = ref('');
+const password = ref('');
+const busy = ref(false);
 
-const drivers = [
-  { id: 'D001', label: '张师傅', note: '资质通过 · 已绑车（正常流程）' },
-  { id: 'D002', label: '李师傅', note: '未提交证件 → 上线应 409 DRIVER_NOT_APPROVED' },
-  { id: 'D003', label: '王师傅', note: '审核中 → 上线应被拒绝' },
-  { id: 'D004', label: '赵师傅', note: '资格通过但被禁用 → 409 DRIVER_DISABLED' },
-  { id: 'D005', label: '钱师傅', note: '无绑定车辆 → 上线应被拒绝' },
-  { id: 'D006', label: '孙师傅', note: '资质通过 · 第二名司机（并发/重派测试）' },
-];
+async function login() {
+  await authenticate(false);
+}
 
-function signIn() {
-  session.signIn(selected.value);
-  const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/workbench';
-  void router.replace(redirect);
+async function registerAndEnter() {
+  await authenticate(true);
+}
+
+async function authenticate(register: boolean) {
+  if (!username.value.trim() || password.value.length < 8) {
+    toast('请输入账号，密码至少 8 位', 'error');
+    return;
+  }
+  busy.value = true;
+  try {
+    if (register) {
+      await http.post('/api/auth/register', {
+        username: username.value.trim(),
+        password: password.value,
+        role: 'DRIVER',
+      });
+    }
+    const response = await http.post('/api/auth/login', {
+      username: username.value.trim(),
+      password: password.value,
+    });
+    const data = response.data as { token: string; user: { id: number; role: string } };
+    session.signIn(String(data.user.id), data.token, 'DRIVER');
+
+    if (register) {
+      try {
+        await http.post('/api/integration/demo-driver');
+      } catch {
+        toast('账号已创建，但演示审核未开启；请让管理员审核后再出车', 'info', 5000);
+      }
+    }
+
+    const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/workbench';
+    toast('登录成功', 'success');
+    void router.replace(redirect);
+  } catch (error: any) {
+    toast(error?.response?.data?.message ?? error?.message ?? '登录失败', 'error');
+  } finally {
+    busy.value = false;
+  }
 }
 </script>
 
@@ -35,27 +68,25 @@ function signIn() {
   <div class="login">
     <header class="login__head">
       <h1>司机端</h1>
-      <p class="muted">选择测试身份进入（正式登录由 B 负责接入）</p>
+      <p class="muted">使用统一账号登录，订单、计价与实时链路共用一套后端</p>
     </header>
 
-    <ul class="drivers">
-      <li
-        v-for="driver in drivers"
-        :key="driver.id"
-        class="drivers__item"
-        :class="{ 'drivers__item--active': selected === driver.id }"
-        @click="selected = driver.id"
-      >
-        <div class="drivers__avatar">{{ driver.label.slice(0, 1) }}</div>
-        <div class="drivers__text">
-          <p class="drivers__name">{{ driver.label }} <span class="muted">{{ driver.id }}</span></p>
-          <p class="muted">{{ driver.note }}</p>
-        </div>
-        <i class="drivers__check" />
-      </li>
-    </ul>
-
-    <RhButton @click="signIn">进入工作台</RhButton>
+    <div class="form">
+      <label class="field">
+        <span>司机账号</span>
+        <input v-model="username" autocomplete="username" placeholder="3–40 位字母、数字或下划线" />
+      </label>
+      <label class="field">
+        <span>密码</span>
+        <input v-model="password" type="password" autocomplete="current-password" placeholder="至少 8 位" />
+      </label>
+      <RhButton :loading="busy" @click="login">登录并进入工作台</RhButton>
+      <button class="register" :disabled="busy" @click="registerAndEnter">注册新司机并进入</button>
+      <p class="hint">
+        本地演示会自动把新司机标记为审核通过。生产环境关闭
+        <code>RH_DEMO_ENABLED</code> 后必须走管理端审核。
+      </p>
+    </div>
   </div>
 </template>
 
@@ -65,7 +96,7 @@ function signIn() {
   padding: var(--rh-space-6) var(--rh-space-4) calc(var(--rh-space-6) + var(--rh-safe-bottom));
   display: flex;
   flex-direction: column;
-  gap: var(--rh-space-4);
+  gap: var(--rh-space-5);
   background: linear-gradient(180deg, var(--rh-primary-weak), var(--rh-bg-page) 40%);
 }
 .login__head h1 {
@@ -75,60 +106,46 @@ function signIn() {
 .login__head p {
   margin: 6px 0 0;
 }
-.drivers {
-  list-style: none;
-  margin: 0;
-  padding: 0;
+.form {
   display: flex;
   flex-direction: column;
-  gap: var(--rh-space-2);
-  flex: 1;
-}
-.drivers__item {
-  display: flex;
-  align-items: center;
   gap: var(--rh-space-3);
-  padding: var(--rh-space-3);
-  background: #fff;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: var(--rh-font-caption);
+  color: var(--rh-text-2);
+}
+.field input {
+  height: 44px;
+  border: 1px solid var(--rh-line);
   border-radius: var(--rh-radius-m);
-  border: 1.5px solid transparent;
-  box-shadow: var(--rh-shadow-card);
+  padding: 0 var(--rh-space-3);
+  background: #fff;
+  outline: none;
 }
-.drivers__item--active {
+.field input:focus {
   border-color: var(--rh-primary);
-  background: #fffaf5;
 }
-.drivers__avatar {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  background: var(--rh-primary-weak);
+.register {
+  height: 44px;
+  border: 1px solid var(--rh-primary);
+  border-radius: var(--rh-radius-m);
   color: var(--rh-primary);
-  display: grid;
-  place-items: center;
-  font-weight: 700;
-}
-.drivers__text {
-  flex: 1;
-  min-width: 0;
-}
-.drivers__name {
-  margin: 0;
-  font-size: var(--rh-font-body);
+  background: #fff;
   font-weight: 600;
 }
-.drivers__text p:last-child {
-  margin: 2px 0 0;
+.hint {
+  margin: 0;
+  font-size: var(--rh-font-caption);
+  color: var(--rh-text-2);
+  line-height: 1.6;
 }
-.drivers__check {
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  border: 1.5px solid var(--rh-line);
-}
-.drivers__item--active .drivers__check {
-  border-color: var(--rh-primary);
-  background: var(--rh-primary);
-  box-shadow: inset 0 0 0 3px #fff;
+code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--rh-bg-page);
 }
 </style>

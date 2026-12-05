@@ -9,24 +9,23 @@ function load(): Identity | null {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Identity;
-    return parsed?.userId ? parsed : null;
+    return parsed?.userId && parsed?.token ? parsed : null;
   } catch {
     return null;
   }
 }
 
 /**
- * 司机端身份。
+ * 司机端身份：使用统一后端的真实登录令牌。
  *
- * 当前 B 的 auth-service 未交付，使用 dev 身份（写 X-Dev-* 头）；
- * 令牌方案就绪后只需把 identity 换成 accessToken，其余代码不动。
+ * 旧版 dev 身份页（D001…）已移除；演示司机通过注册/登录 + 一键审核进入工作台。
  */
 export const useSession = defineStore('session', () => {
   const identity = ref<Identity | null>(load());
-  const isLoggedIn = computed(() => Boolean(identity.value?.userId));
+  const isLoggedIn = computed(() => Boolean(identity.value?.userId && identity.value?.token));
 
-  function signIn(userId: string, role: Identity['role'] = 'DRIVER') {
-    identity.value = { userId, role, terminal: 'driver' };
+  function signIn(userId: string, token: string, role: Identity['role'] = 'DRIVER') {
+    identity.value = { userId, token, role, terminal: 'driver' };
     localStorage.setItem(STORAGE_KEY, JSON.stringify(identity.value));
   }
 

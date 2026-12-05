@@ -85,15 +85,15 @@ public class OrderService {
             var existing=raw(id);
             if(existing.get("driver_id")!=null&&((Number)existing.get("driver_id")).longValue()==user.id()&&existing.get("status").equals("ACCEPTED")) return existing;
             require(active("driver_id",user.id())==0,409,"司机已有未完成订单");
-            require(db.update("UPDATE ride_orders SET driver_id=?,status='ACCEPTED',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='WAITING'",user.id(),id)==1,409,"订单已被接走或状态已变化");
+            require(db.update("UPDATE ride_orders SET driver_id=?,status='ACCEPTED',version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='WAITING'",user.id(),id)==1,409,"订单已被接走或状态已变化");
         } else {
             var o=detail(user,id); String from,to;
-            if(Set.of("arrive","start","finish","request-payment").contains(action)) {
+            if(Set.of("depart","arrive","start","finish","request-payment").contains(action)) {
                 if(action.equals("request-payment")&&db.queryForObject("SELECT COUNT(*) FROM fare_order_quotes WHERE order_id=?",Integer.class,id)>0)
                     require(db.queryForObject("SELECT COUNT(*) FROM fare_bills WHERE order_id=?",Integer.class,id)==1,409,"请先完成实际账单结算");
                 role(user,"DRIVER");require(o.get("driver_id")!=null&&((Number)o.get("driver_id")).longValue()==user.id(),403,"只能操作本人接单");
-                from=switch(action){case "arrive"->"ACCEPTED";case "start"->"ARRIVED";case "finish"->"IN_PROGRESS";default->"FINISHED";};
-                to=switch(action){case "arrive"->"ARRIVED";case "start"->"IN_PROGRESS";case "finish"->"FINISHED";default->"PAYMENT_REQUESTED";};
+                from=switch(action){case "depart"->"ACCEPTED";case "arrive"->"PICKING_UP";case "start"->"ARRIVED";case "finish"->"IN_PROGRESS";default->"FINISHED";};
+                to=switch(action){case "depart"->"PICKING_UP";case "arrive"->"ARRIVED";case "start"->"IN_PROGRESS";case "finish"->"FINISHED";default->"PAYMENT_REQUESTED";};
             } else if(action.equals("pay")) {
                 require(db.queryForObject("SELECT COUNT(*) FROM fare_order_quotes WHERE order_id=?",Integer.class,id)==0,409,"计价订单请通过资金接口支付");
                 role(user,"PASSENGER");require(((Number)o.get("passenger_id")).longValue()==user.id(),403,"只能支付本人订单");
@@ -104,7 +104,13 @@ public class OrderService {
                 from="WAITING";to="CANCELLED";
                 if(o.get("status").equals(to)) return o;
             } else throw new ApiError.Failure(400,"未知订单操作");
-            require(db.update("UPDATE ride_orders SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status=?",to,id,from)==1,409,"订单状态不允许此操作，请刷新");
+            // 兼容旧联调页与统一司机端：arrive 允许从 ACCEPTED 直接跳到 ARRIVED，
+            // 但新流程也允许先 DEPART_PICKUP 进入 PICKING_UP。
+            if(action.equals("arrive")) {
+                require(db.update("UPDATE ride_orders SET status=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('ACCEPTED','PICKING_UP')",to,id)==1,409,"订单状态不允许此操作，请刷新");
+            } else {
+                require(db.update("UPDATE ride_orders SET status=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status=?",to,id,from)==1,409,"订单状态不允许此操作，请刷新");
+            }
         }
         event(id,user.id(),action);return raw(id);
     }

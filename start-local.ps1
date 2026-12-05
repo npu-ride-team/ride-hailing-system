@@ -1,7 +1,7 @@
 param([int]$Port = 8080, [switch]$Lan, [switch]$Build, [string]$MavenPath)
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath (Join-Path $PSScriptRoot 'backend')
-if (-not (Get-Command java -ErrorAction SilentlyContinue)) { throw '请安装 JDK 17 并配置 PATH' }
+if (-not (Get-Command java -ErrorAction SilentlyContinue)) { throw '请安装 JDK 21 并配置 PATH' }
 if ($Build -or -not (Test-Path 'target/ride-backend-0.1.0.jar')) {
     if (-not $MavenPath) {
         $taskMavenCommand = Get-Command mvn -ErrorAction SilentlyContinue

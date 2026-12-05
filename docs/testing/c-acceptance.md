@@ -1,5 +1,8 @@
 # C 侧验收用例与执行记录
 
+> **历史记录**：V1—V11 在微服务形态下执行通过。2026-12 收敛为模块化单体后，接口契约不变，
+> 但端口统一为 :8080、数据库统一为 `ride`；其中接单/行程链路已用真实订单复验，见根 README。
+
 | 项 | 内容 |
 | --- | --- |
 | 文档编号 | DOC-TEST-C-001 |
@@ -103,3 +106,31 @@ curl -X POST localhost:18080/__mock__/reset
 ```
 
 可重放请求：`tools/http/vertical-slice.http`、`map.http`、`notify.http`。
+
+## 7. 模块化单体复验（2026-12-05）
+
+收敛后不再用 contract-mock，也不手工改库。新增 `UnifiedFlowTest` 固化以下链路，实测通过：
+
+| 项 | 结果 |
+| --- | --- |
+| 后端构建 | `mvn -f backend/pom.xml verify`，共 21 个测试通过 |
+| 统一入口 | 仅 `:8080`；三端经 `:5173/:5174/:9528` 代理均返回 200 / health UP |
+| 身份 | 真实注册/登录令牌同时用于 A/B/D 接口与 C 的 `AuthContext`，令牌优先于 X-Dev 头 |
+| 订单 | 造单写入 `ride_orders`，C 读取同一行；状态码在 `LocalOrderPort` 映射为 1—9 |
+| 派单 | `POST /__mock__/order` 真实调用 `DispatchEngine`，候选、任务、outbox 均落 `ride` 库 |
+| 行程 | ACCEPT → DEPART_PICKUP → ARRIVE_PICKUP → BOARD → ARRIVE_DEST → REQUEST_PAY，最终 status=7 |
+| SSE | ticket → `/api/connect` 收到 `CONNECTED`，3s 探测正常保持；Redis 缺失时 ticket 退回进程内 |
+| 数据库 | H2（本地）与 MySQL 8（容器）均建表、派单、接单成功 |
+| 部署 | `backend/Dockerfile` 构建成功；Compose 中仅一个后端容器 `rh-c-dev-backend-1` |
+
+复现：
+
+```bash
+mvn -B -f backend/pom.xml verify
+docker compose -f deploy/compose.dev.yaml -f deploy/compose.apps.dev.yaml \
+  --env-file deploy/.env up -d --build
+```
+
+可重放请求：`tools/http/unified-flow.http`。
+
+> 第 6 节中的三 schema、8080/8093/8094/8095 和 contract-mock 命令是收敛前记录，勿再执行。
