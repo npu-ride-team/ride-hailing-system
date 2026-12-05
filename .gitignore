@@ -23,27 +23,57 @@
 hs_err_pid*
 replay_pid*
 
-# --- build outputs ---
+# --- 构建产物 ---
 target/
+build/
 dist/
+.gradle/
+.vite/
+coverage/
 *.tsbuildinfo
 node_modules/
 
-# --- secrets / local env（高德 Key、数据库口令等一律不入库）---
+# --- 密钥与本地配置（高德 Key、数据库口令等一律不入库）---
 .env
 .env.*
 !.env.example
-!.env.local.example
+!.env.*.example
+**/application-local.yml
+**/application-local.yaml
+**/application-local.properties
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+id_rsa*
+id_ed25519*
 
-# --- local runtime data ---
+# --- 本地运行时数据 ---
 logs/
 data/
+backend/data/
 *.mv.db
 *.trace.db
+*.sql.gz
+*.dump
+tmp/
+output/
 
-# --- IDE ---
+# --- IDE / 工具 ---
 .idea/
 *.iml
 .vscode/
+.codex/
+.agents/
+.aws/
+__pycache__/
+
+# --- 操作系统 ---
 .DS_Store
 Thumbs.db
+~$*
+
+# 教师提供的原始材料仅保留在本地
+/互联网系统综合项目实践-课程要求.pptx
+/互联网综合项目实践课程配套案例相关文档（商城、工业软件、网约车）/
