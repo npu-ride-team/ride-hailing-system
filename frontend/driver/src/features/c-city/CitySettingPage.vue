@@ -4,6 +4,7 @@ import { RhButton, toast } from '@rh/ui-mobile';
 import { get, humanize } from '@rh/api';
 import type { CityView } from '@rh/api';
 import { useWorkbench } from '../../stores/workbench';
+import { usePosition } from '../../stores/position';
 
 /**
  * 运营城市（02-011）。
@@ -12,6 +13,7 @@ import { useWorkbench } from '../../stores/workbench';
  * 但**是否开城仍由服务端在保存时校验**——前端列表只是"可选范围"，不是"可运营权限"。
  */
 const workbench = useWorkbench();
+const position = usePosition();
 const cities = ref<CityView[]>([]);
 const selected = ref<string[]>([]);
 const loading = ref(true);
@@ -53,8 +55,18 @@ async function save() {
     return;
   }
   const success = await workbench.setCities(selected.value);
-  if (success) {
-    selected.value = [...(workbench.workStatus?.operatingCityCodes ?? [])];
+  if (!success) return;
+
+  selected.value = [...(workbench.workStatus?.operatingCityCodes ?? [])];
+
+  // 定位失败（桌面浏览器很常见）时，把地图与上报位置落到所选城市，
+  // 否则用户会看到"我在西安，地图在北京"，后续造的订单也对不上位置。
+  if (position.mode === 'sim') {
+    const city = cities.value.find((item) => selected.value.includes(item.cityCode));
+    if (city?.centerLng && city?.centerLat) {
+      position.set({ lng: city.centerLng, lat: city.centerLat });
+      toast(`未取到真实定位，已把位置设为${city.name}中心`, 'info', 4000);
+    }
   }
 }
 </script>

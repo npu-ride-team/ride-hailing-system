@@ -33,19 +33,20 @@ const STATUS = {
 };
 
 const DRIVER_SEED = {
-  D001: { status: 'APPROVED', disabled: false, carId: 'car_001', plateNo: '京A12345', carType: 'ECONOMY', cities: ['110100', '310100'], version: 3 },
+  D001: { status: 'APPROVED', disabled: false, carId: 'car_001', plateNo: '京A12345', carType: 'ECONOMY', cities: ['110100', '310100', '610100'], version: 3 },
   D002: { status: 'UNSUBMITTED', disabled: false, carId: null, plateNo: null, carType: null, cities: [], version: 1 },
   D003: { status: 'PENDING', disabled: false, carId: null, plateNo: null, carType: 'ECONOMY', cities: ['110100'], version: 1 },
   D004: { status: 'APPROVED', disabled: true, carId: 'car_004', plateNo: '京A67890', carType: 'ECONOMY', cities: ['110100'], version: 2 },
   D005: { status: 'APPROVED', disabled: false, carId: null, plateNo: null, carType: 'ECONOMY', cities: ['110100'], version: 2 },
-  D006: { status: 'APPROVED', disabled: false, carId: 'car_006', plateNo: '京A54321', carType: 'ECONOMY', cities: ['110100'], version: 1 },
+  D006: { status: 'APPROVED', disabled: false, carId: 'car_006', plateNo: '京A54321', carType: 'ECONOMY', cities: ['110100', '610100'], version: 1 },
 };
 
 const CITY_SEED = [
-  { cityCode: '110100', name: '北京市', opened: true, ruleVersion: 'r-2026-11', carTypes: ['ECONOMY', 'PREMIUM'] },
-  { cityCode: '310100', name: '上海市', opened: true, ruleVersion: 'r-2026-11', carTypes: ['ECONOMY'] },
-  { cityCode: '330100', name: '杭州市', opened: true, ruleVersion: 'r-2026-11', carTypes: ['PREMIUM'] },
-  { cityCode: '440300', name: '深圳市', opened: false, ruleVersion: null, carTypes: [] },
+  { cityCode: '110100', name: '北京市', opened: true, ruleVersion: 'r-2026-11', carTypes: ['ECONOMY', 'PREMIUM'], centerLng: 116.397428, centerLat: 39.90923 },
+  { cityCode: '310100', name: '上海市', opened: true, ruleVersion: 'r-2026-11', carTypes: ['ECONOMY'], centerLng: 121.473701, centerLat: 31.230416 },
+  { cityCode: '330100', name: '杭州市', opened: true, ruleVersion: 'r-2026-11', carTypes: ['PREMIUM'], centerLng: 120.15507, centerLat: 30.274084 },
+  { cityCode: '440300', name: '深圳市', opened: false, ruleVersion: null, carTypes: [], centerLng: 114.057868, centerLat: 22.543099 },
+  { cityCode: '610100', name: '西安市', opened: true, ruleVersion: 'r-2026-11', carTypes: ['ECONOMY', 'PREMIUM'], centerLng: 108.940174, centerLat: 34.341568 },
 ];
 
 const state = {
@@ -71,6 +72,17 @@ function delay(ms) {
 
 function nowIso() {
   return new Date(Date.now() + 8 * 3600_000).toISOString().replace('Z', '+08:00');
+}
+
+/** 球面距离（米）—— 造单时按真实坐标算里程，避免"1 公里的两点报价 5.3 公里"。 */
+function haversineMeters(lng1, lat1, lng2, lat2) {
+  const R = 6371000;
+  const toRad = (d) => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a = Math.sin(dLat / 2) ** 2
+    + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return Math.round(2 * R * Math.asin(Math.sqrt(a)));
 }
 
 /** 场景开关：?scenario=xx 或 POST /__mock__/scenario {name,value} */
@@ -326,6 +338,17 @@ app.post('/__mock__/order', async (req, res) => {
   const orderId = body.orderId || `o_${++state.seq}`;
   const cityCode = body.cityCode || '110100';
 
+  const originLng = Number(body.originLng ?? 116.461235);
+  const originLat = Number(body.originLat ?? 39.908692);
+  // 未指定终点时，在上车点东南方向约 1.3km 处生成目的地（跟随城市，不会落到别的城市）
+  const destLng = Number(body.destLng ?? originLng + 0.0087);
+  const destLat = Number(body.destLat ?? originLat + 0.0095);
+
+  const distanceMeters = body.distanceMeters || haversineMeters(originLng, originLat, destLng, destLat);
+  const durationSeconds = body.durationSeconds || Math.max(300, Math.round(distanceMeters / 4.2));
+  const estimatedAmountFen = body.estimatedAmountFen
+    || 1200 + Math.round(distanceMeters / 1000) * 220;
+
   const order = {
     orderId,
     orderNo: `NO${Date.now()}`,
@@ -334,15 +357,15 @@ app.post('/__mock__/order', async (req, res) => {
     passengerId: body.passengerId || 'P001',
     driverId: null,
     cityCode,
-    originAddress: body.originAddress || '北京市朝阳区国贸三期',
-    destAddress: body.destAddress || '北京市朝阳区三里屯太古里',
-    originLng: body.originLng || 116.461235,
-    originLat: body.originLat || 39.908692,
-    destLng: body.destLng || 116.455321,
-    destLat: body.destLat || 39.933721,
-    distanceMeters: body.distanceMeters || 5320,
-    durationSeconds: body.durationSeconds || 1260,
-    estimatedAmountFen: body.estimatedAmountFen || 2360,
+    originAddress: body.originAddress || '司机当前位置附近',
+    destAddress: body.destAddress || '模拟目的地',
+    originLng,
+    originLat,
+    destLng,
+    destLat,
+    distanceMeters,
+    durationSeconds,
+    estimatedAmountFen,
     createdAt: nowIso(),
   };
   state.orders.set(orderId, order);

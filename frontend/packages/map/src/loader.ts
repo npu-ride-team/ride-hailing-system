@@ -38,29 +38,54 @@ export function loadAmap(): Promise<any> {
   return loading;
 }
 
-/** 浏览器定位（GCJ-02）。失败时返回 null，由页面引导用户手动选点。 */
-export function locate(): Promise<{ lng: number; lat: number } | null> {
+import { wgs84ToGcj02 } from './coord';
+
+/** 定位失败的原因，用于给用户可操作的提示（而不是笼统的"定位失败"）。 */
+export type LocateFailure = 'unsupported' | 'insecure' | 'denied' | 'unavailable' | 'timeout';
+
+export type LocateResult =
+  | { ok: true; lng: number; lat: number; accuracy?: number }
+  | { ok: false; reason: LocateFailure };
+
+/**
+ * 浏览器定位 → GCJ-02。
+ *
+ * 三个坑，逐一处理：
+ * 1. 非安全上下文（用 IP 或 http 打开）浏览器直接禁止定位 → 提前判掉并说明；
+ * 2. 原生坐标是 WGS-84，高德要 GCJ-02 → 本地算法转换，**不依赖高德 SDK**；
+ * 3. 失败要区分"拒绝/不可用/超时"，否则用户不知道是该改权限还是挪位置。
+ */
+export function locate(): Promise<LocateResult> {
   return new Promise((resolve) => {
-    if (!navigator.geolocation) {
-      resolve(null);
+    if (typeof window !== 'undefined' && !window.isSecureContext) {
+      resolve({ ok: false, reason: 'insecure' });
       return;
     }
+    if (!navigator.geolocation) {
+      resolve({ ok: false, reason: 'unsupported' });
+      return;
+    }
+
     navigator.geolocation.getCurrentPosition(
       (position) => {
-        // 注意：浏览器原生定位是 WGS-84，高德展示要求 GCJ-02；这里交给 AMap.convertFrom 转换
-        void loadAmap()
-          .then((AMap) => {
-            const converted = AMap.convertFrom(
-              [position.coords.longitude, position.coords.latitude],
-              'gps',
-            );
-            const point = converted?.locations?.[0];
-            resolve(point ? { lng: point.lng, lat: point.lat } : null);
-          })
-          .catch(() => resolve(null));
+        const converted = wgs84ToGcj02(position.coords.longitude, position.coords.latitude);
+        resolve({
+          ok: true,
+          lng: converted.lng,
+          lat: converted.lat,
+          accuracy: position.coords.accuracy,
+        });
       },
-      () => resolve(null),
-      { enableHighAccuracy: true, timeout: 6000, maximumAge: 10_000 },
+      (error) => {
+        const reason: LocateFailure =
+          error.code === error.PERMISSION_DENIED
+            ? 'denied'
+            : error.code === error.POSITION_UNAVAILABLE
+              ? 'unavailable'
+              : 'timeout';
+        resolve({ ok: false, reason });
+      },
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 10_000 },
     );
   });
 }

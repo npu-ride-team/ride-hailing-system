@@ -7,6 +7,7 @@ import { formatDistance, formatOnlineDuration } from '@rh/tokens';
 import { get, post, humanize } from '@rh/api';
 import { useWorkbench } from '../../stores/workbench';
 import { usePosition } from '../../stores/position';
+import { describeLocateFailure } from '../../utils/locate';
 
 /**
  * 司机工作台（C 核心页面）。
@@ -112,11 +113,54 @@ async function onPrimary() {
   }
 }
 
+/** 手动重试定位（桌面浏览器常见：首次拒绝了权限，后来想再试一次）。 */
+async function relocate() {
+  const result = await position.tryGps();
+  if (result.ok) {
+    toast('已定位到当前位置', 'success');
+    void loadRoute();
+  } else {
+    toast(describeLocateFailure(result.reason), 'error', 4500);
+  }
+}
+
 async function devCreateOrder() {
+  // 造单必须贴着司机当前位置：否则"北京国贸的上车点 + 西安的司机"会因超出派单半径而无候选，
+  // 看起来像"派单坏了"，其实是位置对不上。
+  const cityCode = workbench.workStatus?.operatingCityCodes?.[0];
+  if (!cityCode) {
+    toast('请先设置运营城市', 'error');
+    return;
+  }
+  if (workbench.workStatus?.workStatus !== 'ONLINE') {
+    toast('请先出车：只有在线司机才会被派单', 'error');
+    return;
+  }
+  if (workbench.order) {
+    toast('还有未完成的订单，先完成或取消', 'error');
+    return;
+  }
+
   devBusy.value = true;
   try {
-    const result = await post<{ order: { orderId: string }; dispatch: { status?: number } }>('/__mock__/order', {});
-    toast(`已造单 ${result.order.orderId}，派单结果 ${result.dispatch?.status ?? '未知'}`, 'info');
+    const result = await post<{
+      order: { orderId: string };
+      dispatch: { status?: number; body?: { message?: string }; error?: string };
+    }>('/__mock__/order', {
+      cityCode,
+      originLng: Number(position.current.lng.toFixed(6)),
+      originLat: Number(position.current.lat.toFixed(6)),
+      originAddress: position.mode === 'gps' ? '我当前的位置' : '默认位置（未取到真实定位）',
+      destAddress: '模拟目的地',
+    });
+
+    const dispatch = result.dispatch;
+    if (dispatch?.status === 200) {
+      toast(`已造单 ${result.order.orderId}，已派给你`, 'success');
+    } else {
+      const reason = dispatch?.body?.message ?? dispatch?.error ?? '未知原因';
+      toast(`已造单 ${result.order.orderId}，但没派出：${reason}`, 'error', 4500);
+    }
     await workbench.refresh();
   } catch (error) {
     toast(humanize(error), 'error');
@@ -153,6 +197,9 @@ async function devCreateOrder() {
           <p class="hud__value">
             {{ workbench.workStatus?.operatingCityCodes?.length ? workbench.workStatus.operatingCityCodes.join(' / ') : '未设置' }}
           </p>
+          <button v-if="position.mode === 'sim'" class="hud__locate" @click="relocate">
+            未取到定位 · 重试
+          </button>
         </div>
       </div>
     </section>
@@ -285,6 +332,12 @@ async function devCreateOrder() {
 .hud__right {
   text-align: right;
   max-width: 55%;
+}
+.hud__locate {
+  margin-top: 2px;
+  font-size: var(--rh-font-tiny);
+  color: var(--rh-primary);
+  text-decoration: underline;
 }
 .dock {
   position: absolute;

@@ -7,6 +7,7 @@ import { useWorkbench } from '../stores/workbench';
 import { useRealtime } from '../stores/realtime';
 import { usePosition } from '../stores/position';
 import { LocationReporter } from '../services/locationReporter';
+import { describeLocateFailure } from '../utils/locate';
 
 /**
  * 司机端公共布局（C 负责）：顶部状态条 + 内容区 + 底部导航。
@@ -64,7 +65,11 @@ const sseLabel = computed(() => {
 
 onMounted(async () => {
   await workbench.refresh();
-  await position.tryGps();
+
+  const located = await position.tryGps();
+  if (!located.ok) {
+    toast(`${describeLocateFailure(located.reason)}。已使用默认位置`, 'error', 5000);
+  }
   reporter.setResultHandler((result) => {
     if (!result.accepted && result.reason === 'SEQ_OUT_OF_ORDER') {
       toast('位置序号已重置，继续上报', 'info');

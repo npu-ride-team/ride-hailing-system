@@ -44,23 +44,29 @@ const markers = computed(() => {
 });
 
 onMounted(async () => {
-  const point = await locate();
-  if (point) {
-    current.value = point;
-    center.value = [point.lng, point.lat];
+  const located = await locate();
+  if (located.ok) {
+    current.value = { lng: located.lng, lat: located.lat };
+    center.value = [located.lng, located.lat];
   }
 });
 
 async function relocate() {
   locating.value = true;
   try {
-    const point = await locate();
-    if (point) {
-      current.value = point;
-      center.value = [point.lng, point.lat];
+    const located = await locate();
+    if (located.ok) {
+      current.value = { lng: located.lng, lat: located.lat };
+      center.value = [located.lng, located.lat];
       toast('已定位到当前位置', 'success');
     } else {
-      toast('定位失败，请检查浏览器权限或手动搜索地址', 'error');
+      const map: Record<string, string> = {
+        insecure: '请用 localhost 打开页面；IP/HTTP 访问时浏览器禁用定位',
+        denied: '定位权限被拒绝，请在地址栏左侧允许定位后重试',
+        timeout: '定位超时，请确认系统"位置服务"已开启',
+        unsupported: '当前浏览器不支持定位',
+      };
+      toast(map[located.reason] ?? '定位失败，可手动搜索地址', 'error', 4500);
     }
   } finally {
     locating.value = false;

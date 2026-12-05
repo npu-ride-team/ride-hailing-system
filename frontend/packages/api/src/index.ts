@@ -54,6 +54,9 @@ export interface CityView {
   opened: boolean;
   ruleVersion?: string | null;
   carTypes?: string[];
+  /** 城市中心（仅 mock/D 提供时存在），用于定位失败时把地图落到所选城市 */
+  centerLng?: number;
+  centerLat?: number;
 }
 
 export interface TrackView {

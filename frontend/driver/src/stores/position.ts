@@ -1,6 +1,6 @@
 import { ref } from 'vue';
 import { defineStore } from 'pinia';
-import { locate } from '@rh/map';
+import { locate, type LocateFailure } from '@rh/map';
 
 export interface LngLat {
   lng: number;
@@ -21,22 +21,33 @@ export const usePosition = defineStore('position', () => {
   const current = ref<LngLat>({ ...BEIJING_CENTER });
   const mode = ref<'sim' | 'gps'>('sim');
   const moving = ref(false);
+  /** 上次定位失败的原因，用来给用户可操作的提示 */
+  const lastFailure = ref<LocateFailure | null>(null);
+  const accuracy = ref<number | null>(null);
   let timer: number | null = null;
 
   function set(point: LngLat) {
     current.value = { ...point };
   }
 
-  /** 尝试真实定位；成功返回 true。坐标由 AMap.convertFrom 转成 GCJ-02。 */
-  async function tryGps(): Promise<boolean> {
-    const point = await locate();
-    if (point) {
-      current.value = point;
+  /**
+   * 尝试真实定位。
+   *
+   * 失败时**不假装成功**：位置保持在默认点，但把失败原因抛给调用方去提示用户
+   * （否则用户会以为"定位到北京"是系统的真实位置）。
+   */
+  async function tryGps(): Promise<{ ok: boolean; reason?: LocateFailure }> {
+    const result = await locate();
+    if (result.ok) {
+      current.value = { lng: result.lng, lat: result.lat };
+      accuracy.value = result.accuracy ?? null;
       mode.value = 'gps';
-      return true;
+      lastFailure.value = null;
+      return { ok: true };
     }
     mode.value = 'sim';
-    return false;
+    lastFailure.value = result.reason;
+    return { ok: false, reason: result.reason };
   }
 
   /**
@@ -76,5 +87,5 @@ export const usePosition = defineStore('position', () => {
     moving.value = false;
   }
 
-  return { current, mode, moving, set, tryGps, simulateTowards, stopSimulation };
+  return { current, mode, moving, lastFailure, accuracy, set, tryGps, simulateTowards, stopSimulation };
 });
