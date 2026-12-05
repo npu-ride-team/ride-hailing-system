@@ -75,13 +75,18 @@ public final class Times {
         return date.plusDays(1).atStartOfDay(ZONE).toInstant();
     }
 
-    /** 写库用：把时刻转成 UTC 的 LocalDateTime（对应 DATETIME(3) 列）。 */
+    /**
+     * 写库用：把时刻转成 UTC 的 LocalDateTime（对应 DATETIME(3) 列）。
+     *
+     * <p><b>入参为 null 时返回 null</b>（与 {@link #fromDb} 一致）。收车时 online_since 必须置空，
+     * 若这里抛 NPE，会让"收车"这个最常用的动作直接 500。</p>
+     */
     public static LocalDateTime toDb(Instant instant) {
-        return LocalDateTime.ofInstant(instant, ZoneOffset.UTC);
+        return instant == null ? null : LocalDateTime.ofInstant(instant, ZoneOffset.UTC);
     }
 
     public static LocalDateTime toDb(OffsetDateTime time) {
-        return toDb(time.toInstant());
+        return time == null ? null : toDb(time.toInstant());
     }
 
     /** 读库用：把 DATETIME(3) 原值按 UTC 解释成 Instant。 */

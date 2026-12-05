@@ -103,13 +103,18 @@ public class WorkStatusRepository {
      */
     public int updateStatus(String driverId, WorkStatus from, WorkStatus to, long expectedVersion,
                            Instant onlineSince, String currentOrderId) {
+        // 收车时 online_since 必须显式置 NULL：用带类型的 null 参数，避免驱动推断类型失败
+        Object onlineSinceParam = onlineSince == null
+                ? new org.springframework.jdbc.core.SqlParameterValue(java.sql.Types.TIMESTAMP, null)
+                : Times.toDb(onlineSince);
+
         return jdbcTemplate.update("""
                         UPDATE t_driver_work_status
                         SET work_status = ?, online_since = ?, current_order_id = ?,
                             version = version + 1, updated_at = ?
                         WHERE driver_id = ? AND version = ? AND work_status = ?
                         """,
-                to.name(), Times.toDb(onlineSince), currentOrderId, Times.toDb(Instant.now()),
+                to.name(), onlineSinceParam, currentOrderId, Times.toDb(Instant.now()),
                 driverId, expectedVersion, from.name());
     }
 

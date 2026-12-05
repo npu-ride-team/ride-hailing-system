@@ -2,6 +2,8 @@ package com.rh.web3;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.module.SimpleModule;
+import com.rh.common.api.ApiResponse;
 import jakarta.annotation.PostConstruct;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -81,9 +83,28 @@ public class RhWebAutoConfiguration {
 
     @Bean
     public Jackson2ObjectMapperBuilderCustomizer rhJacksonCustomizer() {
-        return builder -> builder
-                .serializationInclusion(JsonInclude.Include.NON_NULL)
-                .failOnUnknownProperties(false);
+        return builder -> {
+            builder.serializationInclusion(JsonInclude.Include.NON_NULL)
+                    .failOnUnknownProperties(false);
+
+            // 全局 NON_NULL 会把成功但无数据时的 data 字段整个吞掉，
+            // 而契约要求显式 "data": null（缺字段会让调用方 undefined.property 直接抛错）。
+            // 用 mixin 只把 ApiResponse.data 改成"始终输出"，rh-common 仍不依赖 Jackson。
+            SimpleModule module = new SimpleModule("rhApiResponseMixin");
+            module.setMixInAnnotation(ApiResponse.class, ApiResponseDataAlwaysMixin.class);
+            builder.modulesToInstall(module);
+        };
+    }
+
+    /**
+     * 只约束 {@code data} 组件：始终序列化，null 也输出。
+     *
+     * <p>刻意不加类级 {@code @JsonInclude}：否则会把 {@code details} 等其余可空字段一起带出来，
+     * 让成功响应里出现一堆 {@code null}。</p>
+     */
+    abstract static class ApiResponseDataAlwaysMixin {
+        @JsonInclude(JsonInclude.Include.ALWAYS)
+        abstract Object data();
     }
 
     @Bean

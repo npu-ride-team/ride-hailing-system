@@ -143,7 +143,12 @@ public class RouteService {
     private Optional<RouteView> readCache(String key) {
         return cache.get(key).flatMap(json -> {
             try {
-                return Optional.of(objectMapper.readValue(json, RouteView.class));
+                RouteView cached = objectMapper.readValue(json, RouteView.class);
+                // 缓存里存的是上一次的响应，cached 一定是 false；命中缓存时必须改写为 true，
+                // 否则前端看到的 cached 永远是 false，缓存是否生效无法判断。
+                return Optional.of(new RouteView(cached.routeId(), cached.distanceMeters(),
+                        cached.durationSeconds(), cached.polyline(), true,
+                        cached.provider(), cached.expiresAt()));
             } catch (Exception ex) {
                 log.warn("路线缓存解析失败，回源 DB key={}", key);
                 return Optional.empty();

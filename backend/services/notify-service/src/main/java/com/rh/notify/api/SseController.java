@@ -1,5 +1,6 @@
 package com.rh.notify.api;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.rh.common.api.ApiResponse;
 import com.rh.common.error.BizException;
 import com.rh.common.error.ErrorCode;
@@ -7,16 +8,17 @@ import com.rh.notify.domain.model.TicketClaims;
 import com.rh.notify.domain.service.ConnectionRegistry;
 import com.rh.notify.domain.service.TicketService;
 import com.rh.web3.AuthContext;
-import org.springframework.http.CacheControl;
+import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -35,10 +37,12 @@ public class SseController {
 
     private final TicketService ticketService;
     private final ConnectionRegistry registry;
+    private final ObjectMapper objectMapper;
 
-    public SseController(TicketService ticketService, ConnectionRegistry registry) {
+    public SseController(TicketService ticketService, ConnectionRegistry registry, ObjectMapper objectMapper) {
         this.ticketService = ticketService;
         this.registry = registry;
+        this.objectMapper = objectMapper;
     }
 
     @PostMapping("/api/sse/ticket")
@@ -48,29 +52,35 @@ public class SseController {
     }
 
     /**
-     * 建立 SSE 连接。故意不用 {@code produces} 限定：失败时要能返回 JSON，
-     * 只有成功分支才把 Content-Type 设成 {@code text/event-stream}。
+     * 建立 SSE 连接。
+     *
+     * <p><b>返回类型必须是 {@link SseEmitter} 本身</b>：一旦包成 {@code ResponseEntity<SseEmitter>}，
+     * Spring 会走 {@code HttpEntityMethodProcessor} + 消息转换器，报
+     * "No converter for SseEmitter with preset Content-Type text/event-stream"。
+     * 失败分支则手工写 JSON 并返回 null（框架不再接管响应体）。</p>
      */
     @GetMapping("/api/connect")
-    public ResponseEntity<?> connect(@RequestParam(required = false) String ticket) {
+    public SseEmitter connect(@RequestParam(required = false) String ticket,
+                              HttpServletResponse response) throws IOException {
         Optional<TicketClaims> claims = ticketService.consume(ticket);
         if (claims.isEmpty()) {
-            return ResponseEntity.status(401)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(ApiResponse.fail(ErrorCode.SSE_TICKET_INVALID));
+            response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+            response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+            response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+            response.getWriter().write(
+                    objectMapper.writeValueAsString(ApiResponse.fail(ErrorCode.SSE_TICKET_INVALID)));
+            return null;
         }
 
         TicketClaims identity = claims.get();
-        SseEmitter emitter = registry.register(
-                new ConnectionRegistry.ConnectionKey(identity.userId(), identity.role()));
+        response.setContentType(MediaType.TEXT_EVENT_STREAM_VALUE);
+        response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+        response.setHeader(HttpHeaders.CACHE_CONTROL, "no-cache");
+        // 关键：告诉 Nginx 等反代不要缓冲，否则"连上了但收不到事件"
+        response.setHeader("X-Accel-Buffering", "no");
+        response.setHeader(HttpHeaders.CONNECTION, "keep-alive");
 
-        return ResponseEntity.ok()
-                .contentType(MediaType.TEXT_EVENT_STREAM)
-                .cacheControl(CacheControl.noStore())
-                .header(HttpHeaders.CACHE_CONTROL, "no-cache")
-                .header("X-Accel-Buffering", "no")
-                .header(HttpHeaders.CONNECTION, "keep-alive")
-                .body(emitter);
+        return registry.register(new ConnectionRegistry.ConnectionKey(identity.userId(), identity.role()));
     }
 
     @GetMapping("/api/close")

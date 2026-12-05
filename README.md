@@ -70,6 +70,18 @@ npm run dev:admin                            # 管理端 :9528
 
 可重放的请求集合在 `tools/http/`（`vertical-slice.http`、`map.http`、`notify.http`）。
 
+### 6. 一键启动全栈 dev（Docker 内运行三端与后端）
+
+```bash
+docker compose -f deploy/compose.dev.yaml -f deploy/compose.apps.dev.yaml \
+  --env-file deploy/.env up -d --build
+```
+
+- 叠加编排：原 `compose.dev.yaml` 提供 MySQL/Redis，`compose.apps.dev.yaml` 追加 contract-mock(:18080)、dispatch(:8093)、map(:8094)、notify(:8095) 与三端 dev server(:5173/:5174/:9528)。
+- 容器内互访只用服务名；A/B/D 未就绪时依赖地址统一指向 `http://contract-mock:18080`。
+- 修改前端源码会热更新（源码 bind mount 进容器，依赖保留在匿名卷 `/app/node_modules`）。
+- 首次构建下载 Maven/Node 依赖较慢，建议 `COMPOSE_PARALLEL_LIMIT=1` 限制并行度。
+
 ---
 
 ## 目录约定
