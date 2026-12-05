@@ -6,9 +6,9 @@
 
 | 服务 | 迁移目录 |
 | --- | --- |
-| dispatch-service | `backend/services/dispatch-service/src/main/resources/db/migration/` |
-| map-service | `backend/services/map-service/src/main/resources/db/migration/` |
-| notify-service | `backend/services/notify-service/src/main/resources/db/migration/` |
+| dispatch-service | `backend-services/services/dispatch-service/src/main/resources/db/migration/` |
+| map-service | `backend-services/services/map-service/src/main/resources/db/migration/` |
+| notify-service | `backend-services/services/notify-service/src/main/resources/db/migration/` |
 
 理由：《开发计划 V0.3》§5.2 允许「根目录 database/ 或服务内迁移目录」二选一。本项目选服务内，
 因为每个服务独占自己的 schema，服务自包含才能在容器/CI 中自动迁移，且不会与队友互相覆盖。

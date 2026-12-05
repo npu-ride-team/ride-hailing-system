@@ -24,7 +24,7 @@ services:
 
   dispatch-service:
     build:
-      context: ../backend
+      context: ../backend-services
       target: dispatch
     environment:
       RH_DB_HOST: mysql
@@ -50,7 +50,7 @@ services:
 
   map-service:
     build:
-      context: ../backend
+      context: ../backend-services
       target: map
     environment:
       RH_DB_HOST: mysql
@@ -72,7 +72,7 @@ services:
 
   notify-service:
     build:
-      context: ../backend
+      context: ../backend-services
       target: notify
     environment:
       RH_DB_HOST: mysql

@@ -27,7 +27,7 @@ docker compose -f deploy/compose.dev.yaml ps  # 两个容器都应为 healthy
 ### 2. 启动后端
 
 ```bash
-cd backend
+cd backend-services
 mvn -DskipTests package                      # 首次会下载依赖
 mvn -pl services/map-service      spring-boot:run   # :8094
 mvn -pl services/dispatch-service spring-boot:run   # :8093
@@ -88,9 +88,9 @@ docker compose -f deploy/compose.dev.yaml -f deploy/compose.apps.dev.yaml \
 
 | 路径 | 内容 |
 | --- | --- |
-| `backend/platform/rh-common` | 零依赖契约内核（统一响应体、错误码、ULID、地理/时间工具） |
-| `backend/platform/rh-web3` | Spring Boot 3 专用 Web 横切（traceId、统一异常、身份、内部令牌） |
-| `backend/services/*` | C 的三个服务；队友的服务可放在同层，但不进 C 的 Maven reactor |
+| `backend-services/platform/rh-common` | 零依赖契约内核（统一响应体、错误码、ULID、地理/时间工具） |
+| `backend-services/platform/rh-web3` | Spring Boot 3 专用 Web 横切（traceId、统一异常、身份、内部令牌） |
+| `backend-services/services/*` | C 的三个服务；队友的服务可放在同层，但不进 C 的 Maven reactor |
 | `frontend/packages/*` | 三端共享包（设计变量、HTTP/SSE、地图、移动组件） |
 | `frontend/{driver,passenger,admin}` | 三端应用 |
 | `tools/contract-mock` | A/B/D 契约替身（临时，不属交付物） |
