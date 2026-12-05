@@ -2,6 +2,8 @@
 import { computed, onBeforeUnmount, onMounted, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { ToastHost, toast } from '@rh/ui-mobile';
+import { get } from '@rh/api';
+import type { CityView } from '@rh/api';
 import { useSession } from '../stores/session';
 import { useWorkbench } from '../stores/workbench';
 import { useRealtime } from '../stores/realtime';
@@ -68,7 +70,16 @@ onMounted(async () => {
 
   const located = await position.tryGps();
   if (!located.ok) {
-    toast(`${describeLocateFailure(located.reason)}。已使用默认位置`, 'error', 5000);
+    // 刷新页面后 position 会回到初始值；若不按运营城市对齐，司机就会"人在西安、车在北京"，
+    // 造单后因距离/位置过期被判为无候选（表现为 422 NO_DRIVER_AVAILABLE）。
+    const city = await alignToOperatingCity();
+    toast(
+      city
+        ? `未取到定位，已把位置对齐到运营城市「${city.name}」`
+        : `${describeLocateFailure(located.reason)}。已使用默认位置`,
+      city ? 'info' : 'error',
+      5000,
+    );
   }
   reporter.setResultHandler((result) => {
     if (!result.accepted && result.reason === 'SEQ_OUT_OF_ORDER') {
@@ -124,6 +135,28 @@ function signOut() {
   realtime.stop();
   session.signOut();
   void router.replace('/login');
+}
+
+/**
+ * 定位不可用时，把位置对齐到"已设置的运营城市"中心。
+ *
+ * 这是桌面浏览器（无 GPS / 权限被拒）下最常见的情形：只要位置与运营城市同一座城，
+ * 派单的距离与新鲜度判定就能通过，流程照常可走。
+ */
+async function alignToOperatingCity(): Promise<CityView | null> {
+  const codes = workbench.workStatus?.operatingCityCodes ?? [];
+  if (!codes.length || position.mode !== 'sim') return null;
+  try {
+    const cities = await get<CityView[]>('/api/cities');
+    const city = cities.find(
+      (item) => codes.includes(item.cityCode) && item.centerLng && item.centerLat,
+    );
+    if (!city?.centerLng || !city?.centerLat) return null;
+    position.set({ lng: city.centerLng, lat: city.centerLat });
+    return city;
+  } catch {
+    return null;
+  }
 }
 </script>
 
