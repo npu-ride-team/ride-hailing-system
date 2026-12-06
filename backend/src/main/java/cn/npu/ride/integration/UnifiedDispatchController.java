@@ -1,0 +1,274 @@
+package cn.npu.ride.integration;
+
+import cn.npu.ride.AuthService;
+import cn.npu.ride.OrderService;
+import com.rh.common.api.ApiResponse;
+import com.rh.common.error.BizException;
+import com.rh.common.error.ErrorCode;
+import com.rh.dispatch.domain.model.DispatchTask;
+import com.rh.dispatch.domain.port.OrderBrief;
+import com.rh.dispatch.domain.service.DispatchEngine;
+import com.rh.web3.AuthContext;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.web.bind.annotation.*;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.*;
+
+/**
+ * C 端页面与统一后端之间的兼容入口。
+ *
+ * <p>这些路径原本由 A 的独立订单服务和契约替身提供。统一后仍保持原 URL，
+ * 但实现直接落到 {@link LocalOrderPort} 与 {@link OrderService}，不再需要 contract-mock。</p>
+ */
+@RestController
+public class UnifiedDispatchController {
+
+    private final LocalOrderPort orderPort;
+    private final DispatchEngine dispatchEngine;
+    private final JdbcTemplate db;
+    private final AuthService auth;
+    private final OrderService orders;
+    private final boolean demoEnabled;
+
+    public UnifiedDispatchController(LocalOrderPort orderPort, DispatchEngine dispatchEngine,
+                                     JdbcTemplate db, AuthService auth, OrderService orders,
+                                     @Value("${rh.integration.demo-enabled:true}") boolean demoEnabled) {
+        this.orderPort = orderPort;
+        this.dispatchEngine = dispatchEngine;
+        this.db = db;
+        this.auth = auth;
+        this.orders = orders;
+        this.demoEnabled = demoEnabled;
+    }
+
+    public record OrderAction(String orderId, String action, Long expectedVersion) {
+    }
+
+    public record DevOrder(String cityCode, Double originLng, Double originLat,
+                           String originAddress, String destAddress) {
+    }
+
+    @GetMapping("/api/order/current")
+    public ApiResponse<OrderBrief> current(AuthContext authContext) {
+        requireDriver(authContext);
+        OrderBrief current = orderPort.currentForDriver(authContext.userId()).orElse(null);
+        return ApiResponse.ok(current);
+    }
+
+    @GetMapping("/api/order/{orderId}")
+    public ApiResponse<OrderBrief> detail(AuthContext authContext, @PathVariable String orderId) {
+        OrderBrief order = orderPort.findById(orderId)
+                .orElseThrow(() -> new BizException(ErrorCode.ORDER_NOT_FOUND));
+        boolean unassignedForDispatch = order.status() == 1 && order.driverId() == null;
+        if (!authContext.isAdmin()
+                && !Objects.equals(order.driverId(), authContext.userId())
+                && !Objects.equals(order.passengerId(), authContext.userId())
+                && !(authContext.isDriver() && unassignedForDispatch)) {
+            throw new BizException(ErrorCode.RESOURCE_NOT_OWNED);
+        }
+        return ApiResponse.ok(order);
+    }
+
+    @PutMapping("/api/order")
+    public ApiResponse<OrderBrief> action(AuthContext authContext, @RequestBody OrderAction request) {
+        requireDriver(authContext);
+        if (request == null || request.orderId() == null || request.action() == null) {
+            throw BizException.ofField(ErrorCode.INVALID_PARAM, "orderId", "订单号与动作不能为空");
+        }
+        long expected = request.expectedVersion() == null ? -1L : request.expectedVersion();
+        return ApiResponse.ok(orderPort.perform(request.orderId(), authContext.userId(),
+                authContext.role(), request.action(), expected));
+    }
+
+    /** 司机端开城列表。保留 C 前端既有字段，并附带城市中心供定位降级使用。 */
+    @GetMapping("/api/cities")
+    public ApiResponse<List<Map<String, Object>>> cities() {
+        List<Map<String, Object>> rows = db.queryForList(
+                "SELECT code, name, enabled FROM fare_cities ORDER BY enabled DESC, code");
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (Map<String, Object> row : rows) {
+            String code = String.valueOf(row.get("code"));
+            Map<String, Object> city = new LinkedHashMap<>();
+            city.put("cityCode", code);
+            city.put("name", row.get("name"));
+            city.put("opened", Boolean.TRUE.equals(row.get("enabled")));
+            city.put("carTypes", List.of("ECONOMY", "PREMIUM"));
+            double[] center = centerOf(code, String.valueOf(row.get("name")));
+            if (center != null) {
+                city.put("centerLng", center[0]);
+                city.put("centerLat", center[1]);
+            }
+            result.add(city);
+        }
+        return ApiResponse.ok(result);
+    }
+
+    /** 开发演示：把当前登录司机标记为审核通过。 */
+    @PostMapping("/api/integration/demo-driver")
+    public ApiResponse<Map<String, Object>> prepareDriver(AuthContext authContext,
+                                                          @RequestHeader(value = "Authorization", required = false) String authorization) {
+        if (!demoEnabled) {
+            throw new BizException(ErrorCode.RESOURCE_NOT_FOUND);
+        }
+        if (!authContext.isDriver()) {
+            throw new BizException(ErrorCode.FORBIDDEN, "仅司机账号可使用演示入口");
+        }
+        AuthService.User user = auth.user(authorization);
+        db.update("UPDATE ride_users SET approved=TRUE WHERE id=? AND role='DRIVER'", user.id());
+        return ApiResponse.ok(Map.of("driverId", authContext.userId(), "approved", true));
+    }
+
+    /**
+     * 开发演示造单：保留原 {@code /__mock__/order} 路径，内部改为真实订单 + 真实派单引擎。
+     * 这是唯一保留的 mock 路径，且受 {@code rh.integration.demo-enabled} 控制。
+     */
+    @PostMapping("/__mock__/order")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> createDemoOrder(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestBody(required = false) DevOrder request) {
+        if (!demoEnabled) {
+            throw new BizException(ErrorCode.RESOURCE_NOT_FOUND);
+        }
+        AuthService.User actor = auth.user(authorization);
+        if (!"DRIVER".equals(actor.role())) {
+            throw new BizException(ErrorCode.FORBIDDEN, "演示造单需使用司机账号");
+        }
+
+        String cityCode = trim(request == null ? null : request.cityCode());
+        if (cityCode == null) {
+            throw BizException.ofField(ErrorCode.INVALID_PARAM, "cityCode", "请先设置运营城市");
+        }
+        List<Map<String, Object>> cities = db.queryForList(
+                "SELECT name FROM fare_cities WHERE code=? AND enabled=TRUE", cityCode);
+        if (cities.isEmpty()) {
+            throw new BizException(ErrorCode.CITY_NOT_OPEN, "运营城市未开通：" + cityCode);
+        }
+        String cityName = String.valueOf(cities.get(0).get("name"));
+
+        double originLng = value(request == null ? null : request.originLng(), 108.940174);
+        double originLat = value(request == null ? null : request.originLat(), 34.341568);
+        double destLng = originLng + 0.0087;
+        double destLat = originLat + 0.0095;
+        int distanceMeters = haversine(originLng, originLat, destLng, destLat);
+        int durationSeconds = Math.max(300, Math.round(distanceMeters / 4.2f));
+        BigDecimal distanceKm = BigDecimal.valueOf(distanceMeters)
+                .divide(BigDecimal.valueOf(1000), 2, RoundingMode.HALF_UP);
+
+        AuthService.User passenger = demoPassenger(actor.id());
+        String originAddress = request == null || request.originAddress() == null
+                ? "司机当前位置附近" : request.originAddress();
+        String destAddress = request == null || request.destAddress() == null
+                ? "模拟目的地" : request.destAddress();
+
+        Map<String, Object> created = orders.create(passenger, cityName, originAddress, destAddress, distanceKm);
+        long orderId = ((Number) created.get("id")).longValue();
+        db.update("""
+                UPDATE ride_orders
+                SET origin_lng=?, origin_lat=?, dest_lng=?, dest_lat=?, version=1
+                WHERE id=?
+                """, originLng, originLat, destLng, destLat, orderId);
+
+        Map<String, Object> order = new LinkedHashMap<>();
+        order.put("orderId", Long.toString(orderId));
+        order.put("status", 1);
+        order.put("version", 1);
+        order.put("passengerId", Long.toString(passenger.id()));
+        order.put("driverId", null);
+        order.put("cityCode", cityCode);
+        order.put("originAddress", originAddress);
+        order.put("destAddress", destAddress);
+        order.put("originLng", originLng);
+        order.put("originLat", originLat);
+        order.put("destLng", destLng);
+        order.put("destLat", destLat);
+        order.put("distanceMeters", distanceMeters);
+        order.put("durationSeconds", durationSeconds);
+        BigDecimal amount = created.get("amount") instanceof BigDecimal b ? b : BigDecimal.ZERO;
+        order.put("estimatedAmountFen", amount.movePointRight(2).longValue());
+
+        Map<String, Object> dispatch = new LinkedHashMap<>();
+        try {
+            DispatchEngine.CreateResult result = dispatchEngine.createTask(new DispatchEngine.CreateCommand(
+                    Long.toString(orderId), 1L, cityCode, Long.toString(passenger.id()),
+                    originLng, originLat, originAddress, destLng, destLat, destAddress,
+                    distanceMeters, durationSeconds, amount.movePointRight(2).longValue(), 30,
+                    Long.toString(actor.id())));
+            DispatchTask task = result.task();
+            dispatch.put("attempted", true);
+            dispatch.put("status", 200);
+            dispatch.put("body", ApiResponse.ok(Map.of(
+                    "attemptId", task.attemptId(),
+                    "driverId", task.driverId(),
+                    "candidateCount", result.candidateCount(),
+                    "replayed", result.replayed())));
+        } catch (BizException ex) {
+            dispatch.put("attempted", true);
+            dispatch.put("status", ex.errorCode().httpStatus());
+            dispatch.put("body", ApiResponse.fail(ex.errorCode(), ex.getMessage(), ex.data(), ex.details()));
+        }
+
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("order", order);
+        data.put("dispatch", dispatch);
+        return ResponseEntity.ok(ApiResponse.ok(data));
+    }
+
+    private AuthService.User demoPassenger(long driverId) {
+        // 每个演示司机绑定独立的演示乘客：否则多个司机共用一个乘客账号时，
+        // 任一未完成订单都会触发 A 的“请先处理未完成订单”校验，造单看起来莫名 409。
+        String username = "demo_p_" + driverId;
+        List<Map<String, Object>> rows = db.queryForList(
+                "SELECT id FROM ride_users WHERE username=? LIMIT 1", username);
+        if (!rows.isEmpty()) {
+            return auth.find(((Number) rows.get(0).get("id")).longValue());
+        }
+        return auth.register(username, UUID.randomUUID() + "-demo", "PASSENGER");
+    }
+
+    private void requireDriver(AuthContext context) {
+        if (!context.isDriver()) {
+            throw new BizException(ErrorCode.FORBIDDEN, "仅司机账号可访问该接口");
+        }
+    }
+
+    private static String trim(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
+    }
+
+    private static double value(Double value, double fallback) {
+        return value == null ? fallback : value;
+    }
+
+    private static int haversine(double lng1, double lat1, double lng2, double lat2) {
+        double r = 6_371_000;
+        double dLat = Math.toRadians(lat2 - lat1);
+        double dLng = Math.toRadians(lng2 - lng1);
+        double a = Math.sin(dLat / 2) * Math.sin(dLat / 2)
+                + Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2))
+                * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+        return (int) Math.round(2 * r * Math.asin(Math.sqrt(a)));
+    }
+
+    private static double[] centerOf(String code, String name) {
+        if ("XIAN".equals(code) || "610100".equals(code) || name.contains("西安")) {
+            return new double[]{108.940174, 34.341568};
+        }
+        if ("110100".equals(code) || name.contains("北京")) {
+            return new double[]{116.397428, 39.90923};
+        }
+        if ("310100".equals(code) || name.contains("上海")) {
+            return new double[]{121.473701, 31.230416};
+        }
+        if ("330100".equals(code) || name.contains("杭州")) {
+            return new double[]{120.15507, 30.274084};
+        }
+        if ("440300".equals(code) || name.contains("深圳")) {
+            return new double[]{114.057868, 22.543099};
+        }
+        return null;
+    }
+}

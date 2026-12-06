@@ -1,0 +1,20 @@
+/// <reference types="vite/client" />
+
+interface ImportMetaEnv {
+  readonly VITE_AMAP_JS_KEY: string;
+  readonly VITE_AMAP_SECURITY_CODE: string;
+  readonly VITE_DISPATCH_TARGET?: string;
+  readonly VITE_MAP_TARGET?: string;
+  readonly VITE_NOTIFY_TARGET?: string;
+  readonly VITE_MOCK_TARGET?: string;
+}
+
+interface ImportMeta {
+  readonly env: ImportMetaEnv;
+}
+
+declare module '*.vue' {
+  import type { DefineComponent } from 'vue';
+  const component: DefineComponent<{}, {}, any>;
+  export default component;
+}

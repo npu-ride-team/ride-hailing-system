@@ -1,0 +1,76 @@
+# 应用编排：与 compose.dev.yaml 叠加使用
+#   docker compose -f deploy/compose.dev.yaml -f deploy/compose.apps.dev.yaml \
+#     --env-file deploy/.env up -d --build
+#
+# 统一后端只有一个进程 / 一个端口；三端前端仍然独立构建，共用同一个 API 入口。
+
+services:
+  backend:
+    build:
+      context: ../backend
+    environment:
+      DB_URL: jdbc:mysql://mysql:3306/ride?useUnicode=true&characterEncoding=utf8&connectionTimeZone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
+      DB_USER: ${RIDE_DB_USER:-ride_app}
+      DB_PASSWORD: ${RIDE_DB_PASSWORD:-ride_app_pwd}
+      SERVER_ADDRESS: 0.0.0.0
+      RH_REDIS_HOST: redis
+      RH_REDIS_PORT: "6379"
+      RH_REDIS_PASSWORD: ${RH_REDIS_PASSWORD:-}
+      RH_INTERNAL_TOKEN: ${RH_INTERNAL_TOKEN:-rh-dev-internal-token-change-me}
+      RH_DEMO_ENABLED: ${RH_DEMO_ENABLED:-true}
+      RIDE_ADMIN_USERNAME: ${RIDE_ADMIN_USERNAME:-admin}
+      RIDE_ADMIN_PASSWORD: ${RIDE_ADMIN_PASSWORD:-}
+      AMAP_WEB_KEY: ${AMAP_WEB_KEY:-}
+      AMAP_SIGN_PRIVATE_KEY: ${AMAP_SIGN_PRIVATE_KEY:-}
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+
+  passenger-web:
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile.dev
+    command: npm run dev -w @rh/passenger-web -- --host 0.0.0.0
+    environment: &vite_env
+      VITE_API_GATEWAY: http://backend:8080
+      VITE_AMAP_JS_KEY: ${VITE_AMAP_JS_KEY:-}
+      VITE_AMAP_SECURITY_CODE: ${VITE_AMAP_SECURITY_CODE:-}
+    volumes:
+      - ../frontend:/app
+      - /app/node_modules
+    depends_on:
+      - backend
+    ports:
+      - "5173:5173"
+
+  driver-web:
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile.dev
+    command: npm run dev -w @rh/driver-web -- --host 0.0.0.0
+    environment: *vite_env
+    volumes:
+      - ../frontend:/app
+      - /app/node_modules
+    depends_on:
+      - backend
+    ports:
+      - "5174:5174"
+
+  admin-web:
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile.dev
+    command: npm run dev -w @rh/admin-web -- --host 0.0.0.0
+    environment: *vite_env
+    volumes:
+      - ../frontend:/app
+      - /app/node_modules
+    depends_on:
+      - backend
+    ports:
+      - "9528:9528"

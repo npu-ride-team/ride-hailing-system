@@ -1,17 +1,103 @@
 server:
   address: ${SERVER_ADDRESS:127.0.0.1}
   port: ${SERVER_PORT:8080}
+  shutdown: graceful
+  tomcat:
+    max-connections: 2000
+
 spring:
+  application:
+    name: ride-backend
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
   datasource:
     url: ${DB_URL:jdbc:h2:file:./data/ride;MODE=MySQL;DATABASE_TO_LOWER=TRUE;AUTO_SERVER=FALSE}
     username: ${DB_USER:sa}
     password: ${DB_PASSWORD:}
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:16}
+      minimum-idle: 2
+      connection-timeout: 3000
   sql:
     init:
       mode: always
+      schema-locations: classpath:schema.sql,classpath:schema-c.sql
+  data:
+    redis:
+      host: ${RH_REDIS_HOST:127.0.0.1}
+      port: ${RH_REDIS_PORT:6379}
+      password: ${RH_REDIS_PASSWORD:}
+      timeout: 1000ms
+  mvc:
+    async:
+      # SSE 由心跳保活，不能被 MVC 默认异步超时切断
+      request-timeout: 0
   jackson:
     time-zone: Asia/Shanghai
   h2:
     console:
       enabled: false
+
 server.error.include-message: never
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      show-details: always
+  health:
+    redis:
+      enabled: false
+
+logging:
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%X{traceId:-}] [%X{requestId:-}] %logger{36} - %msg%n"
+  level:
+    com.rh: INFO
+
+rh:
+  auth:
+    # 统一单体优先使用登录令牌；显式 X-Dev-* 头只保留给自动化测试与迁移期工具。
+    mode: ${RH_AUTH_MODE:dev-headers}
+    anonymous-paths:
+      - /api/connect
+      # 地图代理不返回用户数据，乘客端未登录也可先看地点与路线
+      - /api/map/**
+      - /api/address/**
+      - /api/route/**
+  internal:
+    token: ${RH_INTERNAL_TOKEN:rh-dev-internal-token-change-me}
+  integration:
+    demo-enabled: ${RH_DEMO_ENABLED:true}
+  dispatch:
+    search-radius-meters: ${RH_DISPATCH_RADIUS:3000}
+    task-ttl-seconds: 30
+    max-rounds: 3
+    location-max-age-seconds: 60
+    track-max-points: 500
+    location-push-throttle-ms: 3000
+    statistics-dependency-timeout-ms: 2000
+    candidate-limit: 20
+  map:
+    amap:
+      key: ${AMAP_WEB_KEY:}
+      sign-private-key: ${AMAP_SIGN_PRIVATE_KEY:}
+      base-url: ${AMAP_BASE_URL:https://restapi.amap.com}
+      connect-timeout-ms: 500
+      read-timeout-ms: 2000
+      route-read-timeout-ms: 3000
+    cache:
+      district-ttl-seconds: 86400
+      search-ttl-seconds: 300
+      route-ttl-seconds: 600
+    route:
+      db-ttl-seconds: 604800
+      max-polyline-points: 200
+  notify:
+    heartbeat-seconds: 15
+    ticket-ttl-seconds: 60
+    event-retention-days: 7
+    delivery-timeout-ms: 2000

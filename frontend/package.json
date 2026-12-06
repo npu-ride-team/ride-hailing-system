@@ -1,0 +1,25 @@
+{
+  "name": "rh-frontend",
+  "private": true,
+  "version": "0.1.0",
+  "description": "网约车三端前端（C 侧建立公共布局、共享包与代理约定）",
+  "workspaces": [
+    "packages/*",
+    "driver",
+    "passenger",
+    "admin"
+  ],
+  "scripts": {
+    "dev:driver": "npm run dev -w @rh/driver-web",
+    "dev:passenger": "npm run dev -w @rh/passenger-web",
+    "dev:admin": "npm run dev -w @rh/admin-web",
+    "build": "npm run build -w @rh/driver-web && npm run build -w @rh/passenger-web && npm run build -w @rh/admin-web",
+    "build:driver": "npm run build -w @rh/driver-web",
+    "preview:driver": "npm run preview -w @rh/driver-web"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^5.2.1",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.3"
+  }
+}

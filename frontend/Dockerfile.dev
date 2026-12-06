@@ -1,0 +1,10 @@
+FROM node:20-alpine
+WORKDIR /app
+COPY package.json package-lock.json ./
+COPY packages ./packages
+COPY driver/package.json ./driver/package.json
+COPY passenger/package.json ./passenger/package.json
+COPY admin/package.json ./admin/package.json
+RUN npm install --no-audit --no-fund
+COPY . .
+EXPOSE 5173 5174 9528

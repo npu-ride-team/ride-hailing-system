@@ -1,0 +1,95 @@
+/*
+ * 设计变量：滴滴风格移动端（全屏地图 + 底部抽屉 + 橙色主按钮）。
+ * 三端共用，保证"统一视觉风格"（需求 §4.1.1）。
+ * 只放变量与最小重置，不放业务样式。
+ */
+
+:root {
+  /* 品牌色 */
+  --rh-primary: #ff7a00;
+  --rh-primary-press: #e86a00;
+  --rh-primary-weak: #fff3e8;
+  --rh-success: #00b578;
+  --rh-danger: #ff3141;
+  --rh-warning: #ff8f1f;
+  --rh-info: #1677ff;
+
+  /* 文本与背景 */
+  --rh-text-1: #141414;
+  --rh-text-2: #5c5c5c;
+  --rh-text-3: #8c8c8c;
+  --rh-text-4: #bfbfbf;
+  --rh-line: #ebedf0;
+  --rh-bg-page: #f5f6f8;
+  --rh-bg-card: #ffffff;
+  --rh-bg-mask: rgba(0, 0, 0, 0.45);
+
+  /* 圆角 */
+  --rh-radius-s: 8px;
+  --rh-radius-m: 12px;
+  --rh-radius-l: 20px;
+  --rh-radius-pill: 999px;
+
+  /* 间距 */
+  --rh-space-1: 4px;
+  --rh-space-2: 8px;
+  --rh-space-3: 12px;
+  --rh-space-4: 16px;
+  --rh-space-5: 20px;
+  --rh-space-6: 24px;
+  --rh-space-8: 32px;
+
+  /* 字号 */
+  --rh-font-display: 28px;
+  --rh-font-title: 22px;
+  --rh-font-subtitle: 17px;
+  --rh-font-body: 15px;
+  --rh-font-caption: 13px;
+  --rh-font-tiny: 11px;
+
+  /* 尺寸 */
+  --rh-btn-h: 52px;
+  --rh-btn-radius: 12px;
+  --rh-navbar-h: 48px;
+  --rh-tabbar-h: 56px;
+  --rh-actionbar-h: 76px;
+  --rh-sheet-radius: 20px;
+  --rh-shadow-sheet: 0 -4px 16px rgba(20, 20, 20, 0.08);
+  --rh-shadow-card: 0 2px 10px rgba(20, 20, 20, 0.06);
+
+  --rh-safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Helvetica Neue',
+    'Microsoft YaHei', sans-serif;
+  font-size: var(--rh-font-body);
+  color: var(--rh-text-1);
+  background: var(--rh-bg-page);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button {
+  font-family: inherit;
+  cursor: pointer;
+  border: none;
+  background: none;
+  padding: 0;
+}
+
+input {
+  font-family: inherit;
+  font-size: inherit;
+}

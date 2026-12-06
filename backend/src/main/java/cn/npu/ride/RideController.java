@@ -2,8 +2,8 @@ package cn.npu.ride;
 
 import java.math.BigDecimal;
 import java.util.*;
-import javax.validation.Valid;
-import javax.validation.constraints.*;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.*;
 import static cn.npu.ride.AuthService.role;

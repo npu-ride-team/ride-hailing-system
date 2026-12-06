@@ -16,7 +16,7 @@ public class AuthService {
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
     private final JdbcTemplate db;
     public AuthService(JdbcTemplate db) { this.db = db; }
-    User find(long id) {
+    public User find(long id) {
         return db.queryForObject("SELECT * FROM ride_users WHERE id=?", (r,n) -> new User(r.getLong("id"), r.getString("username"), r.getString("role"), r.getBoolean("online"), r.getBoolean("approved")), id);
     }
     public User register(String username, String password, String role) {
@@ -43,8 +43,14 @@ public class AuthService {
     }
     public User user(String authorization) {
         require(authorization != null && authorization.startsWith("Bearer "), 401, "请先登录");
-        Session session = sessions.get(authorization.substring(7));
-        require(session != null && session.expires().isAfter(Instant.now()), 401, "登录已过期，请重新登录");
+        return userByToken(authorization.substring(7));
+    }
+
+    /** 供统一身份过滤器使用：令牌无效时不抛业务异常，返回 {@code null}。 */
+    public User userByToken(String token) {
+        if (token == null || token.isBlank()) return null;
+        Session session = sessions.get(token);
+        if (session == null || session.expires().isBefore(Instant.now())) return null;
         return find(session.userId());
     }
     public void logout(String authorization) { if (authorization != null) sessions.remove(authorization.replaceFirst("^Bearer ", "")); }

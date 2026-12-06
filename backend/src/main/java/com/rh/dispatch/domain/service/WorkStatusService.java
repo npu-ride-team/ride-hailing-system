@@ -1,0 +1,183 @@
+package com.rh.dispatch.domain.service;
+
+import com.rh.common.error.BizException;
+import com.rh.common.error.ErrorCode;
+import com.rh.common.id.Ulid;
+import com.rh.common.time.Times;
+import com.rh.dispatch.domain.model.DriverWorkStatus;
+import com.rh.dispatch.domain.model.WorkStatus;
+import com.rh.dispatch.domain.port.DriverQualificationPort;
+import com.rh.dispatch.domain.port.OrderBrief;
+import com.rh.dispatch.domain.port.OrderPort;
+import com.rh.dispatch.domain.port.QualificationView;
+import com.rh.dispatch.infra.persistence.OnlineDurationRepository;
+import com.rh.dispatch.infra.persistence.WorkStatusRepository;
+import com.rh.dispatch.infra.redis.DriverGeoIndex;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Optional;
+
+/**
+ * 司机工作状态（用例 02-002 开始接单 / 02-007 结束接单）。
+ *
+ * <p>上线必须同时满足四项校验，任一不满足都不允许进入可接单状态：</p>
+ * <ol>
+ *   <li>B 的资格为 {@code APPROVED} 且未被禁止运营；</li>
+ *   <li>已设置运营城市（且城市为平台已开通）；</li>
+ *   <li>没有未完成订单（A 的当前订单为空）；</li>
+ *   <li>账号未被禁用。</li>
+ * </ol>
+ * <p>B/A 不可用时 <b>fail closed</b>：宁可让司机多试一次，也不能让无资格司机上线。</p>
+ */
+@Service
+public class WorkStatusService {
+
+    private static final Logger log = LoggerFactory.getLogger(WorkStatusService.class);
+
+    private final WorkStatusRepository repository;
+    private final OnlineDurationRepository durationRepository;
+    private final DriverQualificationPort qualificationPort;
+    private final OrderPort orderPort;
+    private final DriverGeoIndex geoIndex;
+
+    public WorkStatusService(WorkStatusRepository repository, OnlineDurationRepository durationRepository,
+                             DriverQualificationPort qualificationPort, OrderPort orderPort,
+                             DriverGeoIndex geoIndex) {
+        this.repository = repository;
+        this.durationRepository = durationRepository;
+        this.qualificationPort = qualificationPort;
+        this.orderPort = orderPort;
+        this.geoIndex = geoIndex;
+    }
+
+    public DriverWorkStatus get(String driverId) {
+        return repository.findOrCreate(driverId)
+                .orElseGet(() -> new DriverWorkStatus(driverId, WorkStatus.OFFLINE, null, null,
+                        java.util.List.of(), null, null, null, 0L, Instant.now()));
+    }
+
+    @Transactional
+    public DriverWorkStatus goOnline(String driverId, Long expectedVersion) {
+        DriverWorkStatus current = get(driverId);
+
+        if (current.workStatus() == WorkStatus.ONLINE) {
+            return current;
+        }
+        if (current.workStatus() == WorkStatus.BUSY) {
+            throw BizException.withData(ErrorCode.ACTIVE_ORDER_EXISTS,
+                    "您有未完成的订单，请先完成后再出车",
+                    Map.of("orderId", current.currentOrderId() == null ? "" : current.currentOrderId()));
+        }
+
+        QualificationView qualification = requireApproved(driverId);
+        if (!current.hasOperatingCity()) {
+            throw new BizException(ErrorCode.CITY_NOT_SET);
+        }
+
+        Optional<OrderBrief> activeOrder = orderPort.findCurrentByDriver(driverId);
+        if (activeOrder.isPresent()) {
+            throw new BizException(ErrorCode.ACTIVE_ORDER_EXISTS);
+        }
+
+        long version = expectedVersion == null ? current.version() : expectedVersion;
+        Instant now = Instant.now();
+        int updated = repository.updateStatus(driverId, WorkStatus.OFFLINE, WorkStatus.ONLINE, version, now, null);
+        if (updated == 0) {
+            throw versionConflict(driverId);
+        }
+
+        durationRepository.open(driverId, Ulid.newId("os"), now);
+        putGeoIndex(driverId, current, qualification);
+        log.info("司机上线 driverId={} cities={}", driverId, current.operatingCityCodes());
+        return get(driverId);
+    }
+
+    @Transactional
+    public DriverWorkStatus goOffline(String driverId, Long expectedVersion) {
+        DriverWorkStatus current = get(driverId);
+
+        if (current.workStatus() == WorkStatus.OFFLINE) {
+            return current;
+        }
+        if (current.workStatus() == WorkStatus.BUSY && current.currentOrderId() != null) {
+            throw BizException.withData(ErrorCode.ACTIVE_ORDER_EXISTS,
+                    "行程进行中，无法收车", Map.of("orderId", current.currentOrderId()));
+        }
+
+        long version = expectedVersion == null ? current.version() : expectedVersion;
+        int updated = repository.updateStatus(driverId, WorkStatus.ONLINE, WorkStatus.OFFLINE, version, null, null);
+        if (updated == 0) {
+            throw versionConflict(driverId);
+        }
+
+        durationRepository.closeOpen(driverId, Instant.now(), "OFFLINE");
+        current.operatingCityCodes().forEach(city -> geoIndex.remove(city, driverId));
+        log.info("司机收车 driverId={}", driverId);
+        return get(driverId);
+    }
+
+    /** 派单被 A 确认接单后置 BUSY。 */
+    public void markBusy(String driverId, String orderId) {
+        repository.markBusy(driverId, orderId);
+    }
+
+    /** 订单结束/取消后释放回 ONLINE。 */
+    public void releaseToOnline(String driverId, String orderId) {
+        repository.releaseToOnline(driverId, orderId);
+    }
+
+    public void syncGeo(String driverId, double lng, double lat) {
+        get(driverId).operatingCityCodes().forEach(city -> geoIndex.add(city, driverId, lng, lat));
+    }
+
+    private void putGeoIndex(String driverId, DriverWorkStatus current, QualificationView qualification) {
+        if (current.lastLng() == null || current.lastLat() == null) {
+            log.debug("司机上线时无历史定位，等待首次位置上报再入 GEO driverId={}", driverId);
+            return;
+        }
+        current.operatingCityCodes().forEach(city -> {
+            if (qualification == null || qualification.operableCityCodes() == null
+                    || qualification.operableCityCodes().isEmpty()
+                    || qualification.operableCityCodes().contains(city)) {
+                geoIndex.add(city, driverId, current.lastLng(), current.lastLat());
+            }
+        });
+    }
+
+    private QualificationView requireApproved(String driverId) {
+        QualificationView qualification = qualificationPort.get(driverId)
+                .orElseThrow(() -> new BizException(ErrorCode.DRIVER_NOT_APPROVED,
+                        "未查询到资质信息，请先提交证件审核"));
+        if (qualification.disabled()) {
+            throw new BizException(ErrorCode.DRIVER_DISABLED, "账号异常，无法接单");
+        }
+        if (!qualification.approved()) {
+            throw new BizException(ErrorCode.DRIVER_NOT_APPROVED,
+                    "当前资质状态为 " + qualification.status() + "，审核通过后才能接单");
+        }
+        if (!qualification.hasVehicle()) {
+            throw new BizException(ErrorCode.DRIVER_NOT_APPROVED, "尚未绑定车辆，无法接单");
+        }
+        return qualification;
+    }
+
+    private BizException versionConflict(String driverId) {
+        DriverWorkStatus latest = get(driverId);
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("currentStatus", latest.workStatus().name());
+        data.put("currentVersion", latest.version());
+        return BizException.withData(ErrorCode.VERSION_CONFLICT,
+                "工作状态已被其他操作更新，请刷新后重试", data);
+    }
+
+    public long onlineSecondsToday(String driverId) {
+        Instant dayStart = Times.startOfDay(Times.today());
+        return durationRepository.onlineSecondsToday(driverId, dayStart, Instant.now());
+    }
+}
