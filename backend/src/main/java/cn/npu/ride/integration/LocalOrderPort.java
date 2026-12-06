@@ -52,10 +52,12 @@ public class LocalOrderPort implements OrderPort {
         if (id == null) {
             return Optional.empty();
         }
+        // 只返回仍占用运力的单（接驾/行程中 2-5）。到达终点(6)/发起收款(7)挂后台，
+        // 不再占据"当前订单"，司机可立即接下一单。
         List<Map<String, Object>> rows = db.queryForList("""
                 SELECT * FROM ride_orders
                 WHERE driver_id = ?
-                  AND status IN ('ACCEPTED','PICKING_UP','ARRIVED','IN_PROGRESS','FINISHED','PAYMENT_REQUESTED')
+                  AND status IN ('ACCEPTED','PICKING_UP','ARRIVED','IN_PROGRESS')
                 ORDER BY updated_at DESC, id DESC LIMIT 1
                 """, id);
         return rows.stream().findFirst().map(this::toBrief);
@@ -130,6 +132,15 @@ public class LocalOrderPort implements OrderPort {
                 callback(id, "ACCEPTED");
             } else if (action.equals("CANCEL")) {
                 callback(id, "CANCELLED");
+            } else if (action.equals("ARRIVE_DEST")) {
+                // 释放点定在"到达终点"：自动发起收款，收款/支付挂后台，司机立即恢复可接单。
+                // 计价单若账单尚未结算则保持状态6，收款入口可在后台继续，不阻塞司机释放。
+                try {
+                    updated = orders.action(driver, id, "request-payment");
+                } catch (ApiError.Failure ex) {
+                    log.info("到达终点后自动发起收款未成功 orderId={} reason={}", id, ex.getMessage());
+                }
+                callback(id, "COMPLETED");
             }
             return toBrief(updated);
         } catch (ApiError.Failure failure) {
@@ -189,7 +200,7 @@ public class LocalOrderPort implements OrderPort {
         }
     }
 
-    private OrderBrief toBrief(Map<String, Object> row) {
+    public OrderBrief toBrief(Map<String, Object> row) {
         StatusInfo status = statusOf(String.valueOf(row.get("status") == null ? "" : row.get("status")));
         long orderId = number(row.get("id"), 0L);
         BigDecimal amount = row.get("amount") instanceof BigDecimal value ? value : BigDecimal.ZERO;

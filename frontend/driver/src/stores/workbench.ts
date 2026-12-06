@@ -27,7 +27,13 @@ export const useWorkbench = defineStore('workbench', () => {
   const workStatus = ref<WorkStatusView | null>(null);
   const order = ref<OrderBrief | null>(null);
   const task = ref<DispatchTask | null>(null);
+  // 后台挂起的单（已到达终点/待支付/已完成）：不占用运力，仅用于角标与支付结果查看
+  const backgroundOrders = ref<OrderBrief[]>([]);
   const lastError = ref<string | null>(null);
+
+  const pendingCount = computed(() =>
+    backgroundOrders.value.filter((o) => o.status === 6 || o.status === 7).length,
+  );
 
   const phase = computed<Phase>(() => {
     if (!workStatus.value) return 'BOOT';
@@ -65,11 +71,8 @@ export const useWorkbench = defineStore('workbench', () => {
       case 4:
         return { action: 'BOARD', label: '接到乘客' };
       case 5:
+        // 到达目的地已内含"自动发起收款"，司机到此即可结束行程、继续接单
         return { action: 'ARRIVE_DEST', label: '到达目的地' };
-      case 6:
-        return { action: 'REQUEST_PAY', label: '发起收款' };
-      case 7:
-        return { action: 'REQUEST_PAY', label: '已发起收款，等待支付', disabled: true };
       default:
         return null;
     }
@@ -78,13 +81,15 @@ export const useWorkbench = defineStore('workbench', () => {
   async function refresh() {
     loading.value = true;
     try {
-      const [status, currentOrder, currentTask] = await Promise.all([
+      const [status, currentOrder, currentTask, pending] = await Promise.all([
         get<WorkStatusView>('/api/work-status'),
         get<OrderBrief | null>('/api/order/current').catch(() => null),
         get<DispatchTask | null>('/api/dispatch/tasks/current').catch(() => null),
+        get<OrderBrief[]>('/api/order/background').catch(() => []),
       ]);
       workStatus.value = status;
       order.value = currentOrder;
+      backgroundOrders.value = pending;
       // 有进行中的订单时不再展示派单弹窗，避免 A 的停派回调延迟造成重复提示
       task.value = currentOrder ? null : currentTask;
       lastError.value = null;
@@ -243,6 +248,8 @@ export const useWorkbench = defineStore('workbench', () => {
     workStatus,
     order,
     task,
+    backgroundOrders,
+    pendingCount,
     phase,
     isOnline,
     primaryAction,

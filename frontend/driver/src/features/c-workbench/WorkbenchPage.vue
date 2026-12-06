@@ -23,6 +23,21 @@ const polyline = ref<[number, number][]>([]);
 const routeLoading = ref(false);
 const devBusy = ref(false);
 const devMode = import.meta.env.DEV;
+const showBackground = ref(false);
+
+const backgroundLabel = computed(() => {
+  const pending = workbench.pendingCount;
+  if (pending > 0) return `${pending} 单待支付`;
+  const done = workbench.backgroundOrders.filter((o) => o.status === 8).length;
+  return done > 0 ? `${done} 单已完成` : '';
+});
+
+function backgroundStatus(o: { status: number }): string {
+  if (o.status === 6) return '已到达终点';
+  if (o.status === 7) return '待乘客支付';
+  if (o.status === 8) return '已支付';
+  return '已完成';
+}
 
 const markers = computed(() => {
   const list = [
@@ -202,6 +217,19 @@ async function devCreateOrder() {
           </button>
         </div>
       </div>
+      <div v-if="backgroundLabel" class="hud__row">
+        <button class="hud__background" @click="showBackground = !showBackground">
+          {{ backgroundLabel }} · 点击{{ showBackground ? '收起' : '查看' }}
+        </button>
+      </div>
+      <div v-if="showBackground && workbench.backgroundOrders.length" class="background-list">
+        <div v-for="o in workbench.backgroundOrders" :key="o.orderId" class="background-list__item">
+          <span>订单 {{ o.orderId }}</span>
+          <span class="background-list__amount"><RhAmount :fen="o.estimatedAmountFen" /></span>
+          <span class="background-list__status">{{ backgroundStatus(o) }}</span>
+        </div>
+        <p class="muted background-list__hint">后台订单不占用接单，乘客支付结果会自动刷新</p>
+      </div>
     </section>
 
     <!-- 底部操作区 -->
@@ -338,6 +366,38 @@ async function devCreateOrder() {
   font-size: var(--rh-font-tiny);
   color: var(--rh-primary);
   text-decoration: underline;
+}
+.hud__background {
+  margin-top: var(--rh-space-2);
+  font-size: var(--rh-font-caption);
+  color: var(--rh-primary);
+  background: var(--rh-bg-page);
+  border: none;
+  border-radius: var(--rh-radius-pill);
+  padding: 4px 10px;
+  cursor: pointer;
+}
+.background-list {
+  margin-top: var(--rh-space-2);
+  padding-top: var(--rh-space-2);
+  border-top: 1px solid var(--rh-bg-page);
+  max-height: 140px;
+  overflow-y: auto;
+}
+.background-list__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--rh-space-2);
+  padding: 3px 0;
+  font-size: var(--rh-font-caption);
+}
+.background-list__status {
+  color: var(--rh-text-3);
+}
+.background-list__hint {
+  margin: 4px 0 0;
+  font-size: var(--rh-font-tiny);
 }
 .dock {
   position: absolute;

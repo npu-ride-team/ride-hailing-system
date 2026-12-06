@@ -48,13 +48,14 @@ public class OrderService {
         require(!rows.isEmpty(),404,"订单不存在"); return rows.get(0);
     }
     private void lockUser(long id) { db.queryForObject("SELECT id FROM ride_users WHERE id=? FOR UPDATE", Long.class,id); }
-    private int active(String column,long userId) {
-        return db.queryForObject("SELECT COUNT(*) FROM ride_orders WHERE "+column+"=? AND status NOT IN ('PAID','CANCELLED')",Integer.class,userId);
+    /** 行程占用判定：只有"进行中"(1-5)的单才占用运力；到达终点(6)/发起收款(7)挂后台，不阻塞新单。 */
+    private int activeTrip(String column,long userId) {
+        return db.queryForObject("SELECT COUNT(*) FROM ride_orders WHERE "+column+"=? AND status IN ('WAITING','ACCEPTED','PICKING_UP','ARRIVED','IN_PROGRESS')",Integer.class,userId);
     }
     @Transactional
     public Map<String,Object> create(User user, String city, String origin, String destination, BigDecimal distance) {
         role(user,"PASSENGER"); lockUser(user.id());
-        require(active("passenger_id",user.id())==0,409,"请先处理未完成订单");
+        require(activeTrip("passenger_id",user.id())==0,409,"请先完成进行中的行程");
         require(!origin.trim().equals(destination.trim()),400,"起点和终点不能相同");
         BigDecimal amount=estimate(distance);
         var key=new GeneratedKeyHolder();
@@ -84,7 +85,7 @@ public class OrderService {
             require(Boolean.TRUE.equals(fresh.get("online"))&&Boolean.TRUE.equals(fresh.get("approved")),403,"请先通过审核并开启接单");
             var existing=raw(id);
             if(existing.get("driver_id")!=null&&((Number)existing.get("driver_id")).longValue()==user.id()&&existing.get("status").equals("ACCEPTED")) return existing;
-            require(active("driver_id",user.id())==0,409,"司机已有未完成订单");
+            require(activeTrip("driver_id",user.id())==0,409,"请先完成当前进行中的行程");
             require(db.update("UPDATE ride_orders SET driver_id=?,status='ACCEPTED',version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='WAITING'",user.id(),id)==1,409,"订单已被接走或状态已变化");
         } else {
             var o=detail(user,id); String from,to;
@@ -130,7 +131,7 @@ public class OrderService {
     @Transactional
     public void online(User user,boolean online) {
         role(user,"DRIVER");lockUser(user.id());require(user.approved(),403,"司机尚未审核通过");
-        require(online||active("driver_id",user.id())==0,409,"存在未完成订单，不能收车");
+        require(online||activeTrip("driver_id",user.id())==0,409,"行程进行中，不能收车");
         db.update("UPDATE ride_users SET online=? WHERE id=?",online,user.id());
     }
 }

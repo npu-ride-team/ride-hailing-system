@@ -59,6 +59,23 @@ public class UnifiedDispatchController {
         return ApiResponse.ok(current);
     }
 
+    /**
+     * 后台订单列表：司机名下已到达终点/待支付/已完成的单。
+     * 这些单不再占用运力（不进 /api/order/current），仅用于工作台角标与支付结果查看。
+     */
+    @GetMapping("/api/order/background")
+    public ApiResponse<List<OrderBrief>> background(AuthContext authContext) {
+        requireDriver(authContext);
+        List<OrderBrief> orders = db.queryForList("""
+                        SELECT * FROM ride_orders
+                        WHERE driver_id = ? AND status IN ('FINISHED','PAYMENT_REQUESTED','PAID')
+                        ORDER BY updated_at DESC, id DESC LIMIT 30
+                        """, authContext.userId()).stream()
+                .map(orderPort::toBrief)
+                .toList();
+        return ApiResponse.ok(orders);
+    }
+
     @GetMapping("/api/order/{orderId}")
     public ApiResponse<OrderBrief> detail(AuthContext authContext, @PathVariable String orderId) {
         OrderBrief order = orderPort.findById(orderId)

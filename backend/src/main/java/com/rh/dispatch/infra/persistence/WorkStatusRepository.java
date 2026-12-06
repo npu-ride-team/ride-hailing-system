@@ -128,12 +128,18 @@ public class WorkStatusRepository {
                 orderId, Times.toDb(Instant.now()), driverId);
     }
 
-    /** 订单结束/取消后释放回 ONLINE。 */
+    /**
+     * 订单结束/取消后释放回 ONLINE。
+     *
+     * <p>精确匹配 {@code current_order_id = ?}：只有该司机确实正被这一单占用时才释放。
+     * 重复回调时 current_order_id 已为 NULL，更新 0 行（幂等）；
+     * 司机已接新单时 current_order_id 指向新单，旧单回调不会误清新单。</p>
+     */
     public int releaseToOnline(String driverId, String orderId) {
         return jdbcTemplate.update("""
                         UPDATE t_driver_work_status
                         SET work_status = 'ONLINE', current_order_id = NULL, version = version + 1, updated_at = ?
-                        WHERE driver_id = ? AND (current_order_id = ? OR current_order_id IS NULL)
+                        WHERE driver_id = ? AND current_order_id = ? AND work_status = 'BUSY'
                         """,
                 Times.toDb(Instant.now()), driverId, orderId);
     }

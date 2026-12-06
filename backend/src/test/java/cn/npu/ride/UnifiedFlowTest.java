@@ -2,10 +2,12 @@ package cn.npu.ride;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -32,6 +34,21 @@ class UnifiedFlowTest {
     MockMvc http;
     @Autowired
     ObjectMapper json;
+    @Autowired
+    StringRedisTemplate redis;
+
+    @BeforeEach
+    void cleanRedis() {
+        // 有 Redis 时清理历史序号/GEO；无 Redis 时业务侧已有 MySQL 降级，测试不应因此失败。
+        try {
+            var keys = redis.keys("dispatch:seq:*");
+            if (keys != null && !keys.isEmpty()) redis.delete(keys);
+            var geo = redis.keys("geo:drivers:*");
+            if (geo != null && !geo.isEmpty()) redis.delete(geo);
+        } catch (RuntimeException ignored) {
+            // Redis 是可选依赖：CI runner 或本地未启动时跳过清理
+        }
+    }
 
     @Test
     void realOrderFlowsThroughDispatchAndTripActions() throws Exception {
@@ -90,8 +107,9 @@ class UnifiedFlowTest {
         assertEquals(1, detail.path("data").path("status").asInt());
 
         int version = detail.path("data").path("version").asInt();
+        // ARRIVE_DEST 已内含"自动发起收款"，不再单独调用 REQUEST_PAY
         for (String action : new String[]{"ACCEPT", "DEPART_PICKUP", "ARRIVE_PICKUP", "BOARD",
-                "ARRIVE_DEST", "REQUEST_PAY"}) {
+                "ARRIVE_DEST"}) {
             JsonNode result = body(http.perform(put("/api/order").header("Authorization", bearer)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("""

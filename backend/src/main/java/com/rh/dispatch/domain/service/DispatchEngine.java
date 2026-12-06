@@ -218,8 +218,11 @@ public class DispatchEngine {
                 log.info("派单已确认接单 orderId={} driverId={}", orderId, active.driverId());
             }
             case "COMPLETED" -> {
+                // 到达终点即结束行程服务：关闭派单任务并把司机释放回可接单态。
+                // 收款/支付留在后台，不占用司机运力。
+                taskRepository.closeActiveByOrderId(orderId, TaskStatus.ACCEPTED, "COMPLETED");
                 workStatusService.releaseToOnline(active.driverId(), orderId);
-                log.info("订单完成，释放司机 orderId={} driverId={}", orderId, active.driverId());
+                log.info("订单到达终点，关闭任务并释放司机 orderId={} driverId={}", orderId, active.driverId());
             }
             default -> {
                 taskRepository.closeActiveByOrderId(orderId, TaskStatus.CANCELLED, normalized);
