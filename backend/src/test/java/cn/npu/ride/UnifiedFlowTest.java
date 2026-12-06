@@ -2,10 +2,12 @@ package cn.npu.ride;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -32,6 +34,17 @@ class UnifiedFlowTest {
     MockMvc http;
     @Autowired
     ObjectMapper json;
+    @Autowired
+    StringRedisTemplate redis;
+
+    @BeforeEach
+    void cleanRedis() {
+        // 测试连本机 Redis，历史残留的序号守卫会让位置上报被判为乱序
+        var keys = redis.keys("dispatch:seq:*");
+        if (keys != null && !keys.isEmpty()) redis.delete(keys);
+        var geo = redis.keys("geo:drivers:*");
+        if (geo != null && !geo.isEmpty()) redis.delete(geo);
+    }
 
     @Test
     void realOrderFlowsThroughDispatchAndTripActions() throws Exception {
@@ -90,8 +103,9 @@ class UnifiedFlowTest {
         assertEquals(1, detail.path("data").path("status").asInt());
 
         int version = detail.path("data").path("version").asInt();
+        // ARRIVE_DEST 已内含"自动发起收款"，不再单独调用 REQUEST_PAY
         for (String action : new String[]{"ACCEPT", "DEPART_PICKUP", "ARRIVE_PICKUP", "BOARD",
-                "ARRIVE_DEST", "REQUEST_PAY"}) {
+                "ARRIVE_DEST"}) {
             JsonNode result = body(http.perform(put("/api/order").header("Authorization", bearer)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("""

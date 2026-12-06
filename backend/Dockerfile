@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1
 # 构建上下文必须是 backend/；一次构建产出唯一后端 jar。
 FROM maven:3.9-eclipse-temurin-21 AS build
 WORKDIR /src

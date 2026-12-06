@@ -2,6 +2,8 @@ package cn.npu.ride;
 
 import java.math.BigDecimal;
 import java.util.*;
+import com.rh.dispatch.domain.port.NotifyPort;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -12,7 +14,10 @@ import static cn.npu.ride.AuthService.role;
 @Service
 public class FinanceService {
     private final JdbcTemplate db;private final OrderService orders;private final AuthService auth;
-    public FinanceService(JdbcTemplate db,OrderService orders,AuthService auth){this.db=db;this.orders=orders;this.auth=auth;}
+    private final ObjectProvider<NotifyPort> notifyPort;
+    public FinanceService(JdbcTemplate db,OrderService orders,AuthService auth,ObjectProvider<NotifyPort> notifyPort){
+        this.db=db;this.orders=orders;this.auth=auth;this.notifyPort=notifyPort;
+    }
     static void amount(BigDecimal value){require(value!=null&&value.signum()>0&&value.scale()<=2&&value.compareTo(new BigDecimal("9999999.99"))<=0,400,"金额必须为正数，最多两位小数");}
     static String channel(String c){require(Set.of("BALANCE","WECHAT","ALIPAY").contains(c),400,"不支持的支付方式");return c;}
     private Map<String,Object> order(long id){var rows=db.queryForList("SELECT * FROM ride_orders WHERE id=? FOR UPDATE",id);require(!rows.isEmpty(),404,"订单不存在");return rows.get(0);}
@@ -56,7 +61,11 @@ public class FinanceService {
     }
     private void complete(String id){
         var p=db.queryForMap("SELECT * FROM money_payments WHERE id=? FOR UPDATE",id);
-        if(p.get("status").equals("SUCCESS")){orders.confirmPayment(((Number)p.get("order_id")).longValue());return;}
+        if(p.get("status").equals("SUCCESS")){
+            orders.confirmPayment(((Number)p.get("order_id")).longValue());
+            notifyPaid(p);
+            return;
+        }
         require(Set.of("PENDING","UNKNOWN").contains(p.get("status")),409,"该支付不能确认成功");
         long passenger=((Number)p.get("passenger_id")).longValue(),driver=((Number)p.get("driver_id")).longValue();
         // Stable wallet lock order for concurrent journeys involving the same accounts.
@@ -65,6 +74,32 @@ public class FinanceService {
         if(p.get("channel").equals("BALANCE"))move(passenger,value.negate(),"PAYMENT",id);
         move(driver,value,"INCOME",id);db.update("UPDATE money_payments SET status='SUCCESS' WHERE id=?",id);
         orders.confirmPayment(((Number)p.get("order_id")).longValue());
+        notifyPaid(p);
+    }
+
+    /**
+     * 支付成功后推一条幂等的 PAY_RESULT 给司机与乘客，供后台订单角标感知支付结果。
+     * 推送失败绝不阻塞支付主流程；司机此时可能已在跑新单，因此这里只推送，不做任何运力状态释放。
+     */
+    private void notifyPaid(Map<String,Object> payment){
+        try{
+            NotifyPort port=notifyPort.getIfAvailable();
+            if(port==null)return;
+            long orderId=((Number)payment.get("order_id")).longValue();
+            List<NotifyPort.Target> targets=new ArrayList<>();
+            if(payment.get("driver_id")!=null)targets.add(new NotifyPort.Target(String.valueOf(payment.get("driver_id")),"DRIVER"));
+            if(payment.get("passenger_id")!=null)targets.add(new NotifyPort.Target(String.valueOf(payment.get("passenger_id")),"PASSENGER"));
+            if(targets.isEmpty())return;
+            Map<String,Object> payload=new LinkedHashMap<>();
+            payload.put("orderId",Long.toString(orderId));
+            payload.put("status","PAID");
+            payload.put("amount",payment.get("amount"));
+            port.push(new NotifyPort.Command(
+                    "PAY_RESULT:"+orderId+":"+payment.get("id"),"PAY_RESULT",Long.toString(orderId),
+                    orderId,targets,payload));
+        }catch(Exception ex){
+            // 推送失败不影响资金与订单事实
+        }
     }
     @Transactional public Object resolve(AuthService.User u,String id,boolean success,String password){
         role(u,"ADMIN");reauth(u,password);var rows=db.queryForList("SELECT order_id FROM money_payments WHERE id=?",id);require(!rows.isEmpty(),404,"支付不存在");order(((Number)rows.get(0).get("order_id")).longValue());
