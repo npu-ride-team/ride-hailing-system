@@ -36,11 +36,15 @@ class BackgroundPaymentTest {
 
     @BeforeEach
     void cleanRedis() {
-        // 测试连本机 Redis，历史运行残留的序号守卫会让位置上报被判为乱序，必须隔离
-        var keys = redis.keys("dispatch:seq:*");
-        if (keys != null && !keys.isEmpty()) redis.delete(keys);
-        var geo = redis.keys("geo:drivers:*");
-        if (geo != null && !geo.isEmpty()) redis.delete(geo);
+        // 有 Redis 时清理历史序号/GEO；无 Redis 时业务侧已有 MySQL 降级，测试不应因此失败。
+        try {
+            var keys = redis.keys("dispatch:seq:*");
+            if (keys != null && !keys.isEmpty()) redis.delete(keys);
+            var geo = redis.keys("geo:drivers:*");
+            if (geo != null && !geo.isEmpty()) redis.delete(geo);
+        } catch (RuntimeException ignored) {
+            // Redis 是可选依赖：CI runner 或本地未启动时跳过清理
+        }
     }
 
     @Test
