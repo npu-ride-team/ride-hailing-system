@@ -1,6 +1,7 @@
 package cn.npu.pricing;
 
 import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import javax.validation.Valid;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -13,12 +14,14 @@ class PricingApi {
     private final Peers peers;
     private final JdbcTemplate db;
     private final PricingAccessLog access;
+    private final RouteProtection routes;
 
-    PricingApi(Pricing pricing, Peers peers, JdbcTemplate db, PricingAccessLog access) {
+    PricingApi(Pricing pricing, Peers peers, JdbcTemplate db, PricingAccessLog access, RouteProtection routes) {
         this.pricing = pricing;
         this.peers = peers;
         this.db = db;
         this.access = access;
+        this.routes = routes;
     }
     @GetMapping("/health")
     Map<String,String> health() {
@@ -26,9 +29,11 @@ class PricingApi {
         return Map.of("service","pricing-service","status","UP");
     }
     @GetMapping("/internal/metrics")
-    Map<String,Long> metrics(@RequestHeader(name="X-Internal-Token",required=false) String token) {
+    Map<String,Object> metrics(@RequestHeader(name="X-Internal-Token",required=false) String token) {
         peers.authorizeInternal(token);
-        return access.counters();
+        Map<String,Object> result = new LinkedHashMap<>(access.counters());
+        result.put("routeProtection", routes.metrics());
+        return result;
     }
     @GetMapping("/api/pricing/cities")
     List<City> cities(@RequestHeader(name="Authorization",required=false) String auth,

@@ -57,6 +57,10 @@ try {
   await passenger.getByLabel('订单编号').fill(orderId)
   await passenger.getByRole('button', { name: '查询账单' }).click()
   await passenger.getByText('¥20.00', { exact: true }).waitFor()
+  await passenger.getByRole('heading', { name: '实际车费比预估多 ¥5.00' }).waitFor()
+  const comparison = passenger.getByRole('table', { name: '订单报价与实际账单对照' })
+  assert.match(await comparison.getByRole('row', { name: /超里程费/ }).innerText(), /\+¥4\.00/)
+  assert.match(await comparison.getByRole('row', { name: /时长费/ }).innerText(), /\+¥1\.00/)
   await shot(passenger, '02-bill')
   const paymentURL = '**/orders/' + orderId + '/payments'
   let committed

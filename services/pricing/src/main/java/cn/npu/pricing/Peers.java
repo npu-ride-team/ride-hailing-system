@@ -33,11 +33,13 @@ class Peers {
     private final RestTemplate http;
     private final String base;
     private final String token;
+    private final RouteProtection routes;
 
-    Peers(@Value("${d.peer-url}") String base, @Value("${d.internal-token}") String token) {
+    Peers(@Value("${d.peer-url}") String base, @Value("${d.internal-token}") String token, RouteProtection routes) {
         if (token.isBlank()) throw new IllegalStateException("D_INTERNAL_TOKEN required");
         this.base = base.replaceAll("/+$", "");
         this.token = token;
+        this.routes = routes;
         var factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(1500);
         factory.setReadTimeout(2500);
@@ -60,17 +62,21 @@ class Peers {
         return order;
     }
     Route route(String id) {
-        Route route = get("/internal/routes/" + id, null, Route.class);
-        check(id.equals(route.routeId()), 502, "路线标识不符");
-        route.checkMeasurements();
-        return route;
+        return routes.estimates.call(() -> {
+            Route route = get("/internal/routes/" + id, null, Route.class);
+            check(id.equals(route.routeId()), 502, "路线标识不符");
+            route.checkMeasurements();
+            return route;
+        });
     }
     Route measurement(long id) {
-        Route route = get("/internal/orders/" + id + "/measurement", null, Route.class);
-        route.checkMeasurements();
-        check(route.measurementRef() != null && !route.measurementRef().isBlank() && route.measurementRef().length() <= 120,
-                502, "缺少有效行程依据");
-        return route;
+        return routes.measurements.call(() -> {
+            Route route = get("/internal/orders/" + id + "/measurement", null, Route.class);
+            route.checkMeasurements();
+            check(route.measurementRef() != null && !route.measurementRef().isBlank() && route.measurementRef().length() <= 120,
+                    502, "缺少有效行程依据");
+            return route;
+        });
     }
     Occupancy occupancy(String code) {
         return get("/internal/cities/" + code + "/occupancy", null, Occupancy.class);

@@ -1,6 +1,7 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import FareDetails from './components/FareDetails.vue'
+import FareComparison from './components/FareComparison.vue'
 import PaymentPanel from './components/PaymentPanel.vue'
 import { channels, orderPath } from './api.js'
 import { useAction } from './action.js'
@@ -11,7 +12,7 @@ const city = ref(''),
   route = ref(new URLSearchParams(location.search).get('routeId') || ''),
   cities = ref([]),
   quote = ref(null),
-  bill = ref(null)
+  explanation = ref(null)
 const order = ref(props.orderId || ''),
   saved = ref(''),
   choice = ref('WECHAT')
@@ -35,8 +36,10 @@ async function quoteFare() {
   })
 }
 async function getBill() {
-  bill.value = null
-  bill.value = await props.client.price(orderPath(order.value) + '/bill')
+  explanation.value = null
+  const requestedOrder = order.value
+  const result = await props.client.price(orderPath(requestedOrder) + '/fare-explanation')
+  if (order.value === requestedOrder) explanation.value = result
 }
 async function savePreference() {
   await props.client.finance('/preference', 'PUT', { channel: choice.value })
@@ -93,10 +96,10 @@ async function savePreference() {
         >订单编号<input
           v-model.trim="order"
           inputmode="numeric"
-          @input="bill = null"
+          @input="explanation = null"
           required /></label
       ><button :disabled="busy || !order" @click="run(getBill)">查询账单</button
-      ><FareDetails v-if="bill" :fare="bill" />
+      ><FareComparison v-if="explanation" :explanation="explanation" />
     </section>
     <PaymentPanel
       :key="order"

@@ -7,6 +7,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import static cn.npu.pricing.Fares.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -48,6 +49,22 @@ class PricingTests {
         Rule r = new Rule("id","XIAN","STANDARD",1,1000,0,1,1);
         assertEquals(new Fee(1000,0,1,1001),r.calculate(400,24));
         assertEquals(new Fee(1000,1,0,1001),r.calculate(500,0));
+    }
+    @Test void upstreamFailuresReleaseDatabaseCapacityAndNeverCreateFallbackCharges() {
+        when(peers.route("failed")).thenAnswer(invocation -> {
+            assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+            throw new PricingError(503,"route unavailable");
+        });
+        assertThrows(PricingError.class,()->pricing.quote(2L,new QuoteInput("XIAN","STANDARD","failed")));
+        assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM pricing_quote",Integer.class));
+
+        orderReady();
+        when(peers.measurement(43L)).thenAnswer(invocation -> {
+            assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+            throw new PricingError(503,"measurement unavailable");
+        });
+        assertThrows(PricingError.class,()->pricing.settle(43L,driver));
+        assertEquals(0,db.queryForObject("SELECT COUNT(*) FROM pricing_bill",Integer.class));
     }
     @Test void expiredQuoteCannotBeClaimedButValidExistingOrderCanSettle() {
         var quote = orderReady();

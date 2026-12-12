@@ -12,6 +12,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import static cn.npu.pricing.Fares.*;
 import static cn.npu.pricing.PricingError.check;
 
@@ -34,12 +35,14 @@ class Pricing {
     private final JdbcTemplate db;
     private final Peers peers;
     private final long quoteSeconds;
+    private final TransactionTemplate writes;
 
-    Pricing(JdbcTemplate db, Peers peers, @Value("${d.quote-seconds}") long quoteSeconds) {
+    Pricing(JdbcTemplate db, Peers peers, @Value("${d.quote-seconds}") long quoteSeconds, TransactionTemplate writes) {
         this.db = db;
         this.peers = peers;
         if (quoteSeconds <= 0 || quoteSeconds > 86400) throw new IllegalArgumentException("Invalid quote validity");
         this.quoteSeconds = quoteSeconds;
+        this.writes = writes;
     }
     private static <T> T first(List<T> items, String message) {
         check(!items.isEmpty(), 404, message);
@@ -90,10 +93,12 @@ class Pricing {
                 """,rule.id(),rule.cityCode(),rule.vehicleType(),version,rule.baseFen(),rule.includedMeters(),rule.perKmFen(),rule.perMinuteFen());
         return rule;
     }
-    @Transactional
     public Document quote(long passenger, QuoteInput input) {
         Peers.Route route = peers.route(input.routeId());
         check(input.cityCode().equals(route.cityCode()),409,"路线城市与报价城市不符");
+        return writes.execute(status -> storeQuote(passenger, input, route));
+    }
+    private Document storeQuote(long passenger, QuoteInput input, Peers.Route route) {
         check(lockCity(input.cityCode()).enabled(),409,"城市未开通");
         Rule rule = first(db.query("SELECT * FROM pricing_rule WHERE city_code=? AND vehicle_type=? ORDER BY rule_version DESC LIMIT 1",
                 RULE,input.cityCode(),input.vehicleType()),"该城市车型没有价格规则");
@@ -106,7 +111,7 @@ class Pricing {
                 fee.distanceFen(),fee.timeFen(),fee.amountFen(),Instant.now().plusSeconds(quoteSeconds).toEpochMilli());
         return findQuote(id);
     }
-    private Document findQuote(String id) {
+    Document findQuote(String id) {
         return first(db.query(QUOTE_SELECT,(r,n)->document(r,false),id),"报价不存在");
     }
     Document usableQuote(String id) {
@@ -149,25 +154,33 @@ class Pricing {
             db.update("INSERT INTO pricing_order_binding(quote_id,order_id) VALUES (?,?)",id,orderId);
         }
     }
-    @Transactional
     public Document settle(long orderId, Peers.Identity actor) {
         Peers.Order order = peers.order(orderId);
         if (actor != null) check("ADMIN".equals(actor.role()) || ("DRIVER".equals(actor.role()) && actor.id().equals(order.driverId())),
                 403,"只能结算本人承接的订单");
         check(order.quoteId() != null,409,"订单缺少报价依据");
-        String ruleId = first(db.queryForList("SELECT rule_id FROM pricing_quote WHERE id=? FOR UPDATE",String.class,order.quoteId()),"报价不存在");
-        var binding = db.queryForList("SELECT order_id FROM pricing_order_binding WHERE quote_id=?",Long.class,order.quoteId());
-        check(binding.isEmpty() || binding.get(0) == orderId,409,"报价仅适用于原订单");
-        var previous = db.query(BILL_SELECT+" FOR UPDATE",(r,n)->document(r,true),orderId);
-        if (!previous.isEmpty()) {
-            check(previous.get(0).quoteId().equals(order.quoteId()),409,"订单已按其他报价结算");
-            return previous.get(0);
-        }
+        Document previous = previousBill(orderId, order.quoteId(), false);
+        if (previous != null) return previous;
         check(Set.of("FINISHED","PAYMENT_REQUESTED").contains(String.valueOf(order.status())),409,"行程尚未结束");
         Document quote = findQuote(order.quoteId());
         check(order.passengerId() == quote.passengerId() && quote.cityCode().equals(order.cityCode()),409,"报价与订单不匹配");
         Peers.Route actual = peers.measurement(orderId);
         check(quote.cityCode().equals(actual.cityCode()),409,"行程测量城市不符");
+        return writes.execute(status -> storeBill(orderId, quote, actual));
+    }
+    private Document previousBill(long orderId, String quoteId, boolean lock) {
+        var rows = db.query(lock ? BILL_SELECT+" FOR UPDATE" : BILL_SELECT, (r,n)->document(r,true), orderId);
+        if (rows.isEmpty()) return null;
+        Document existing = rows.get(0);
+        check(existing.quoteId().equals(quoteId),409,"订单已按其他报价结算");
+        return existing;
+    }
+    private Document storeBill(long orderId, Document quote, Peers.Route actual) {
+        String ruleId = first(db.queryForList("SELECT rule_id FROM pricing_quote WHERE id=? FOR UPDATE",String.class,quote.id()),"报价不存在");
+        var binding = db.queryForList("SELECT order_id FROM pricing_order_binding WHERE quote_id=?",Long.class,quote.id());
+        check(binding.isEmpty() || binding.get(0) == orderId,409,"报价仅适用于原订单");
+        Document previous = previousBill(orderId, quote.id(), true);
+        if (previous != null) return previous;
         Rule rule = db.queryForObject("SELECT * FROM pricing_rule WHERE id=?",RULE,ruleId);
         Fee fee = rule.calculate(actual.distanceMeters(),actual.durationSeconds());
         db.update("""
