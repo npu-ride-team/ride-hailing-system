@@ -47,6 +47,7 @@ jobs:
           export D_PEER_URL=http://peer:8099
           export COMPOSE_FILE=deploy/d-services/compose.yml:deploy/d-services/compose.smoke.yml:deploy/d-services/compose.tracing.yml
           trap 'docker compose -p d-recovery down --volumes; docker compose down --volumes' EXIT
+          trap 'docker compose logs --tail=40 pricing payment jaeger' ERR
           docker compose up --build --wait --wait-timeout 240
           docker compose exec -T peer python -B container_smoke.py --trace
           docker compose stop pricing payment
