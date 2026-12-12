@@ -45,10 +45,10 @@ jobs:
           export D_PRICING_DB_PASSWORD=$(openssl rand -hex 20)
           export D_PAYMENT_DB_PASSWORD=$(openssl rand -hex 20)
           export D_PEER_URL=http://peer:8099
-          export COMPOSE_FILE=deploy/d-services/compose.yml:deploy/d-services/compose.smoke.yml
+          export COMPOSE_FILE=deploy/d-services/compose.yml:deploy/d-services/compose.smoke.yml:deploy/d-services/compose.tracing.yml
           trap 'docker compose -p d-recovery down --volumes; docker compose down --volumes' EXIT
           docker compose up --build --wait --wait-timeout 240
-          python deploy/d-services/container_smoke.py
+          docker compose exec -T peer python -B container_smoke.py --trace
           docker compose stop pricing payment
           python deploy/d-services/backup.py backup --project ride-d-foundation --revision "$GITHUB_SHA" --directory "$RUNNER_TEMP/d-backup"
           docker compose -p d-recovery up -d --wait pricing-db payment-db

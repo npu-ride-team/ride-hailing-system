@@ -1,0 +1,26 @@
+x-telemetry: &telemetry
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+  OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+  OTEL_PROPAGATORS: tracecontext
+  OTEL_TRACES_EXPORTER: otlp
+  OTEL_METRICS_EXPORTER: none
+  OTEL_LOGS_EXPORTER: none
+  OTEL_TRACES_SAMPLER: parentbased_traceidratio
+  OTEL_TRACES_SAMPLER_ARG: ${D_TRACE_SAMPLE_RATIO:-0.1}
+
+services:
+  jaeger:
+    image: cr.jaegertracing.io/jaegertracing/jaeger:2.23.0
+    ports: ["127.0.0.1:${D_TRACE_PORT:-16686}:16686"]
+  pricing:
+    image: ${D_PRICING_TRACED_IMAGE:-ride-d-pricing:traced}
+    build: {target: traced}
+    environment:
+      <<: *telemetry
+      OTEL_SERVICE_NAME: pricing-service
+  payment:
+    image: ${D_PAYMENT_TRACED_IMAGE:-ride-d-payment:traced}
+    build: {target: traced}
+    environment:
+      <<: *telemetry
+      OTEL_SERVICE_NAME: payment-service

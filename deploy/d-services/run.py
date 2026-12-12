@@ -19,10 +19,12 @@ ROOT = Path(__file__).resolve().parents[2]
 REQUEST = build_opener(ProxyHandler({}))
 
 
-def request(base, path, token=None, body=None, method=None):
+def request(base, path, token=None, body=None, method=None, *, traceparent=None):
     headers = {"Content-Type": "application/json"}
     if token:
         headers["Authorization"] = "Bearer " + token
+    if traceparent:
+        headers["traceparent"] = traceparent
     req = Request(base + path, headers=headers, method=method,
                   data=None if body is None else json.dumps(body).encode())
     try:

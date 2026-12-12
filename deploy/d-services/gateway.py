@@ -21,7 +21,7 @@ class Gateway(JsonHandler):
             length = int(self.headers.get("Content-Length", 0))
             if not 0 <= length <= 65536:
                 return self.send_json(413, {})
-            headers = {key: self.headers[key] for key in ("Authorization", "Content-Type", "X-Request-Id")
+            headers = {key: self.headers[key] for key in ("Authorization", "Content-Type", "X-Request-Id", "traceparent")
                        if key in self.headers}
             conn = http.client.HTTPConnection("127.0.0.1", self.server.ports[service], timeout=10)
             try:

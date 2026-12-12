@@ -12,6 +12,7 @@
 - 许可证：沿用远程仓库已有的 MIT LICENSE。
 
 D 的城市计价和资金可以使用独立的双服务演示环境。构建、运行、MySQL 验收与恢复命令见 [D 独立服务说明](deploy/d-services/README.md)，实测结果见 [D 基础需求验收](docs/testing/d-foundation.md)。
+费用差额、路线熔断、资金通知接管和跨服务追踪见 [D 技术增强](docs/D技术增强.md)。
 
 ---
 
