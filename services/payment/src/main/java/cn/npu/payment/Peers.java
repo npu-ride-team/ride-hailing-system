@@ -1,0 +1,70 @@
+package cn.npu.payment;
+
+import java.time.Duration;
+import java.util.Map;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.http.*;
+import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
+import org.springframework.web.client.*;
+import org.springframework.web.server.ResponseStatusException;
+
+@Component
+class Peers {
+    @com.fasterxml.jackson.annotation.JsonIgnoreProperties(ignoreUnknown=true)
+    record Actor(long id,String role) {
+        void require(String expected) {
+            if (!expected.equals(role)) throw new ResponseStatusException(HttpStatus.FORBIDDEN,"当前身份无权执行此操作");
+        }
+    }
+    @com.fasterxml.jackson.annotation.JsonIgnoreProperties(ignoreUnknown=true)
+    record Order(long id,long passengerId,long driverId,String status) {}
+    @com.fasterxml.jackson.annotation.JsonIgnoreProperties(ignoreUnknown=true)
+    record Bill(String id,long orderId,long passengerId,long amountFen) {}
+    private final RestTemplate http;
+    private final String peer,pricing,token;
+
+    Peers(RestTemplateBuilder builder,@Value("${peer.url}") String peer,@Value("${pricing.url}") String pricing,@Value("${internal.token}") String token) {
+        if (!StringUtils.hasText(token)) throw new IllegalStateException("D_INTERNAL_TOKEN is required");
+        this.http=builder.setConnectTimeout(Duration.ofSeconds(2)).setReadTimeout(Duration.ofSeconds(3)).build();
+        this.peer=peer; this.pricing=pricing; this.token=token;
+    }
+    Actor identity(String bearer) {
+        if (bearer==null || !bearer.startsWith("Bearer ")) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"请先登录");
+        Actor actor=call(peer+"/internal/identity",HttpMethod.GET,bearer,null,Actor.class);
+        if(actor==null || actor.id<=0 || actor.role==null) throw unavailable();
+        return actor;
+    }
+    void reauth(String bearer,String password) {
+        if(password==null || password.isBlank()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"请输入二次验证密码");
+        var answer=call(peer+"/internal/reauth",HttpMethod.POST,bearer,Map.of("password",password),Map.class);
+        if(!Boolean.TRUE.equals(answer.get("verified"))) throw new ResponseStatusException(HttpStatus.FORBIDDEN,"二次验证失败");
+    }
+    Order order(long id) {return call(peer+"/internal/orders/"+id,HttpMethod.GET,null,null,Order.class);}
+    Bill bill(long id) {return call(pricing+"/internal/bills/"+id,HttpMethod.GET,null,null,Bill.class);}
+    void publish(Object event) {call(peer+"/internal/events",HttpMethod.POST,null,event,Void.class);}
+    String channelStatus(String kind,String id) {
+        var result=call(peer+"/internal/channel/"+kind+"/"+id,HttpMethod.GET,null,null,Map.class);
+        return result==null ? "UNKNOWN" : String.valueOf(result.get("status"));
+    }
+
+    private <T> T call(String url,HttpMethod method,String bearer,Object body,Class<T> type) {
+        var headers=new HttpHeaders();
+        headers.set("X-Internal-Token",token);
+        String trace=org.slf4j.MDC.get("requestId");
+        if(trace!=null) headers.set("X-Request-Id",trace);
+        if(bearer!=null) headers.set(HttpHeaders.AUTHORIZATION,bearer);
+        try {
+            var response=http.exchange(url,method,new HttpEntity<>(body,headers),type);
+            if(!response.getStatusCode().is2xxSuccessful()) throw unavailable();
+            return response.getBody();
+        } catch(HttpClientErrorException error) {
+            if(error.getStatusCode()==HttpStatus.UNAUTHORIZED || error.getStatusCode()==HttpStatus.FORBIDDEN)
+                throw new ResponseStatusException(error.getStatusCode(),"凭证或资源权限无效");
+            if(error.getStatusCode()==HttpStatus.NOT_FOUND) throw new ResponseStatusException(HttpStatus.NOT_FOUND,"所需的订单或账单不存在");
+            throw unavailable();
+        } catch(RestClientException error) {throw unavailable();}
+    }
+    private static ResponseStatusException unavailable(){return new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"依赖服务暂时不可用");}
+}
