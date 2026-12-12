@@ -11,6 +11,8 @@
 - 云服务器入口：[华为云使用指南](deploy/README.md)
 - 许可证：沿用远程仓库已有的 MIT LICENSE。
 
+D 的城市计价和资金可以使用独立的双服务演示环境。构建、运行、MySQL 验收与恢复命令见 [D 独立服务说明](deploy/d-services/README.md)，实测结果见 [D 基础需求验收](docs/testing/d-foundation.md)。
+
 ---
 
 ## 最终架构：一个后端、一个数据库、一次部署

@@ -1,0 +1,9 @@
+{"version": 2, "width": 110, "height": 24, "title": "D module fault and recovery"}
+[91.801, "o", "Isolated MySQL 8.0.44, pricing and payment ready\r\n"]
+[92.085, "o", "Order 1: 1,500 fen quoted; 2,000 fen billed (1,000 + 800 + 200)\r\n"]
+[93.967, "o", "Recipient offline: four simultaneous payment submissions, one income, one pending notification\r\n"]
+[129.544, "o", "Payment restarted: acknowledgement lost once, redelivery observed, order PAID exactly once\r\n"]
+[130.498, "o", "Partial refund 300 fen: driver balance and ledger 1,700 fen\r\n"]
+[174.623, "o", "Independent restore in 43.84s: bill, refund, balance and pending event recovered\r\n"]
+[265.092, "o", "Previous service binaries read restored data; current binaries resumed\r\n"]
+[269.126, "o", "Concurrent pricing and payment sample completed with zero balance differences\r\n"]

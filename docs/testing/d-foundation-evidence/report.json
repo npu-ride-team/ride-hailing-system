@@ -1,0 +1,37 @@
+{
+  "databaseVersion": "8.0.44",
+  "quotedFen": 1500,
+  "billedFen": 2000,
+  "refundFen": 300,
+  "restoredBalanceFen": 1700,
+  "backupSha256": {
+    "pricing": "999ae34d5443708edfa86a8d2457e469084db30d3dc5bba0e425245190904d7f",
+    "payment": "87a0a2c5e9f1869d13e0f80ede70630249ab857dff08c225c27ca70999c60b0e"
+  },
+  "restoreSeconds": 43.84,
+  "rollbackTested": true,
+  "artifactsSha256": {
+    "pricing": "c0cd58f145008e8a1911c98d72f1e4d51b7507e7e3ef2caf1ed74581b2aea1af",
+    "payment": "dca299be31c766f864b8928dbc2bbd0c90d172300a96a8f66a2373a10ffabdf6"
+  },
+  "previousArtifactsSha256": {
+    "pricing": "19bd14db9d740dd549cedada8ceb81e94f9faec731310eb69af3a32a42dfa702",
+    "payment": "ce4a60bae38eccc3949e266e94db8b5b2a67c852cdbac197b0a2ca5c7ea329fe"
+  },
+  "quote": {
+    "samples": 16,
+    "concurrency": 4,
+    "errors": 0,
+    "requestsPerSecond": 8.8,
+    "medianMs": 139.0,
+    "p95Ms": 1399.4
+  },
+  "payment": {
+    "samples": 16,
+    "concurrency": 4,
+    "errors": 0,
+    "requestsPerSecond": 10.9,
+    "medianMs": 257.7,
+    "p95Ms": 759.8
+  }
+}
