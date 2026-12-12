@@ -10,6 +10,7 @@ import { useRealtime } from '../stores/realtime';
 import { usePosition } from '../stores/position';
 import { LocationReporter } from '../services/locationReporter';
 import { describeLocateFailure } from '../utils/locate';
+import FinanceEntry from '../../../d/links/FinanceEntry.vue';
 
 /**
  * 司机端公共布局（C 负责）：顶部状态条 + 内容区 + 底部导航。
@@ -182,6 +183,7 @@ async function alignToOperatingCity(): Promise<CityView | null> {
       <router-link to="/workbench" class="tabbar__item">工作台</router-link>
       <router-link to="/cities" class="tabbar__item">运营城市</router-link>
       <router-link to="/realtime" class="tabbar__item">实时链路</router-link>
+      <FinanceEntry class="tabbar__item" terminal="driver" :token="session.identity?.token">钱包</FinanceEntry>
     </nav>
 
     <ToastHost />
@@ -282,7 +284,8 @@ async function alignToOperatingCity(): Promise<CityView | null> {
 .tabbar {
   flex: none;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
   height: calc(var(--rh-tabbar-h) + var(--rh-safe-bottom));
   padding-bottom: var(--rh-safe-bottom);
   background: #fff;

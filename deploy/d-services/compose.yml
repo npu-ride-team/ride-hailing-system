@@ -1,0 +1,84 @@
+name: ride-d-foundation
+x-db: &db
+  image: mysql:8.0
+  environment: &mysql-environment
+    MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+  healthcheck:
+    test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+    interval: 5s
+    timeout: 3s
+    retries: 40
+
+services:
+  pricing-db:
+    <<: *db
+    environment:
+      <<: *mysql-environment
+      MYSQL_DATABASE: pricing
+      MYSQL_USER: pricing
+      MYSQL_PASSWORD: ${D_PRICING_DB_PASSWORD:?set pricing database password}
+    volumes: [pricing-data:/var/lib/mysql]
+  payment-db:
+    <<: *db
+    environment:
+      <<: *mysql-environment
+      MYSQL_DATABASE: payment
+      MYSQL_USER: payment
+      MYSQL_PASSWORD: ${D_PAYMENT_DB_PASSWORD:?set payment database password}
+    volumes: [payment-data:/var/lib/mysql]
+  pricing:
+    image: ${D_PRICING_IMAGE:-ride-d-pricing:local}
+    build:
+      context: ../..
+      dockerfile: deploy/d-services/Dockerfile
+      args: {SERVICE: pricing}
+    environment:
+      D_PEER_URL: ${D_PEER_URL:?set peer contract base URL}
+      D_INTERNAL_TOKEN: ${D_INTERNAL_TOKEN:?set internal token}
+      DB_URL: jdbc:mysql://pricing-db:3306/pricing?serverTimezone=UTC&allowPublicKeyRetrieval=true&useSSL=false
+      DB_USER: pricing
+      DB_PASSWORD: ${D_PRICING_DB_PASSWORD}
+    depends_on:
+      pricing-db: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/localhost/8091; echo -ne \"GET /health HTTP/1.0\\r\\n\\r\\n\" >&3; head -1 <&3 | grep -q 200'"]
+      interval: 10s
+      timeout: 3s
+      retries: 15
+  payment:
+    image: ${D_PAYMENT_IMAGE:-ride-d-payment:local}
+    build:
+      context: ../..
+      dockerfile: deploy/d-services/Dockerfile
+      args: {SERVICE: payment}
+    environment:
+      D_PEER_URL: ${D_PEER_URL}
+      D_INTERNAL_TOKEN: ${D_INTERNAL_TOKEN}
+      D_PRICING_URL: http://pricing:8091
+      DB_URL: jdbc:mysql://payment-db:3306/payment?serverTimezone=UTC&allowPublicKeyRetrieval=true&useSSL=false
+      DB_USER: payment
+      DB_PASSWORD: ${D_PAYMENT_DB_PASSWORD}
+    depends_on:
+      payment-db: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/localhost/8092; echo -ne \"GET /health HTTP/1.0\\r\\n\\r\\n\" >&3; head -1 <&3 | grep -q 200'"]
+      interval: 10s
+      timeout: 3s
+      retries: 15
+  web:
+    image: nginx:stable-alpine
+    depends_on:
+      pricing: {condition: service_healthy}
+      payment: {condition: service_healthy}
+    environment:
+      D_PEER_URL: ${D_PEER_URL}
+      D_INTERNAL_TOKEN: ${D_INTERNAL_TOKEN}
+      NGINX_ENVSUBST_FILTER: ^D_
+    ports: ["127.0.0.1:${D_WEB_PORT:-8090}:80"]
+    volumes:
+      - ../../frontend/d/dist:/usr/share/nginx/html:ro
+      - ./gateway.conf.template:/etc/nginx/templates/default.conf.template:ro
+
+volumes:
+  pricing-data:
+  payment-data:

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useRouter } from 'vue-router';
 import { useSession } from '../stores/session';
+import FinanceEntry from '../../../d/links/FinanceEntry.vue';
 
 /**
  * 管理端公共布局（C 负责的骨架）。
@@ -15,7 +16,7 @@ const menus = [
   { path: '/dispatch/monitor', label: '派单监控', owner: 'C', enabled: true },
   { path: '/orders', label: '订单管理', owner: 'A', enabled: false },
   { path: '/drivers', label: '司机与车辆', owner: 'B', enabled: false },
-  { path: '/cities', label: '城市与价格', owner: 'D', enabled: false },
+  ...(import.meta.env.VITE_D_PORTAL === 'true' ? [] : [{ path: '/cities', label: '城市与价格', owner: 'D', enabled: false }]),
 ];
 
 function go(path: string, enabled: boolean) {
@@ -44,6 +45,7 @@ function signOut() {
           <small>{{ menu.enabled ? menu.owner : `${menu.owner} 待接入` }}</small>
         </button>
       </nav>
+      <FinanceEntry class="side__item" terminal="admin" :token="session.identity?.token">城市与资金</FinanceEntry>
       <button class="side__signout" @click="signOut">退出登录</button>
     </aside>
 

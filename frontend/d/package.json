@@ -1,0 +1,22 @@
+{
+  "name": "ride-city-funds-ui",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "vue": "^3.5.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^6.0.0",
+    "@vue/test-utils": "^2.4.6",
+    "jsdom": "^26.1.0",
+    "playwright-core": "1.56.1",
+    "prettier": "3.6.2",
+    "vite": "^7.2.0",
+    "vitest": "^3.2.4"
+  }
+}

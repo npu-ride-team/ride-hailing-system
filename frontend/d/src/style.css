@@ -1,0 +1,237 @@
+* {
+  box-sizing: border-box;
+}
+:root {
+  font-family: 'Source Sans 3', 'Microsoft YaHei', system-ui, sans-serif;
+  color: #183438;
+  background: #edf4f3;
+  font-size: 16px;
+}
+body {
+  margin: 0;
+}
+main {
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 2rem clamp(1rem, 4vw, 3rem) 4rem;
+}
+header,
+.toolbar,
+.actions,
+.session,
+.tabs {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+header {
+  justify-content: space-between;
+  padding: 1.4rem 0 2rem;
+  border-bottom: 1px solid #bdcecb;
+  margin-bottom: 1.4rem;
+}
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+h1 {
+  font-size: clamp(1.9rem, 5vw, 3rem);
+  letter-spacing: -0.04em;
+}
+.brand,
+.meta,
+.session,
+small {
+  color: #4c6667;
+}
+.brand {
+  font-size: 0.85rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  margin-bottom: 0.6rem;
+}
+h2 {
+  font-size: 1.23rem;
+  margin-bottom: 1.3rem;
+}
+h3 {
+  font-size: 1rem;
+  margin: 1.5rem 0 0.8rem;
+}
+.grid,
+.stats,
+.fields {
+  display: grid;
+  gap: 1rem;
+}
+.grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+}
+.card,
+.stats {
+  background: white;
+  border: 1px solid #cddbd8;
+  border-radius: 0.85rem;
+  padding: clamp(1rem, 2vw, 1.65rem);
+}
+.card {
+  overflow-wrap: anywhere;
+}
+.login {
+  max-width: 28rem;
+  margin: 3rem auto;
+}
+.card p,
+.meta {
+  margin: 0.65rem 0;
+}
+label {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0 0 0.9rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #355456;
+}
+input,
+select {
+  min-height: 2.65rem;
+  background: white;
+  color: #122e30;
+  border: 1px solid #a1b7b4;
+  border-radius: 0.4rem;
+  padding: 0.5rem 0.65rem;
+  width: 100%;
+  font: inherit;
+}
+button {
+  border: 1px solid #125451;
+  border-radius: 0.42rem;
+  padding: 0.58rem 0.8rem;
+  background: #125451;
+  color: #fff;
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+button.secondary,
+.tabs button {
+  background: #fff;
+  color: #174f50;
+  border-color: #acc2bd;
+}
+.tabs .selected {
+  background: #174f50;
+  color: white;
+}
+.text {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: #166361;
+  text-align: left;
+}
+button:disabled {
+  cursor: wait;
+  opacity: 0.55;
+}
+button:focus-visible,
+select:focus-visible,
+input:focus-visible {
+  outline: 3px solid #edb34c;
+  outline-offset: 2px;
+}
+.actions {
+  margin: 0.75rem 0;
+}
+.error {
+  color: #9b2b24;
+}
+.notice:not(:empty) {
+  position: sticky;
+  bottom: 1rem;
+  padding: 0.7rem 1rem;
+  background: #fff;
+  border: 1px solid #acbfbb;
+  border-radius: 0.5rem;
+  margin-top: 1rem;
+}
+ul {
+  list-style: none;
+  margin: 0.8rem 0 0;
+  padding: 0;
+}
+li {
+  border-top: 1px solid #dbe4e2;
+  padding: 0.6rem 0;
+}
+small {
+  display: block;
+  font-size: 0.78rem;
+  overflow-wrap: anywhere;
+}
+.details {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.45rem;
+  margin: 1rem 0;
+}
+.details dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.total {
+  font-weight: bold;
+  color: #075551;
+  border-top: 1px solid #bed2cc;
+  padding-top: 0.6rem;
+}
+.stats {
+  grid-template-columns: repeat(4, 1fr);
+  margin-bottom: 1rem;
+  background: #103f40;
+  color: white;
+}
+.stats small {
+  color: #c9e1d8;
+}
+.stats strong {
+  font-size: clamp(1rem, 3vw, 1.65rem);
+  display: block;
+  margin-top: 0.4rem;
+}
+.tabs,
+.toolbar {
+  margin: 0 0 1rem;
+}
+.toolbar label {
+  margin: 0;
+}
+.fields {
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+}
+.order-selector {
+  max-width: 24rem;
+}
+@media (max-width: 650px) {
+  main {
+    padding-top: 0.75rem;
+  }
+  .grid {
+    grid-template-columns: 1fr;
+  }
+  .stats {
+    grid-template-columns: 1fr 1fr;
+  }
+  .login {
+    margin: 1rem 0;
+  }
+  .session {
+    font-size: 0.85rem;
+  }
+}

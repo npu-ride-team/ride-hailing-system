@@ -1,0 +1,182 @@
+import { beforeEach, expect, test, vi } from 'vitest'
+import { mount, flushPromises } from '@vue/test-utils'
+import App from '../src/App.vue'
+import Driver from '../src/Driver.vue'
+import Passenger from '../src/Passenger.vue'
+import Admin from '../src/Admin.vue'
+import PaymentPanel from '../src/components/PaymentPanel.vue'
+import RefundPanel from '../src/components/RefundPanel.vue'
+import { createClient, parseFen, orderPath } from '../src/api.js'
+
+beforeEach(() => {
+  sessionStorage.clear()
+  vi.unstubAllGlobals()
+})
+
+test('金额转换以分为单位并拒绝隐式舍入、负数和非法订单号', () => {
+  expect(parseFen('0.29')).toBe(29)
+  expect(parseFen('17')).toBe(1700)
+  for (const invalid of ['-1', '1.001', '', '1e3'])
+    expect(() => parseFen(invalid)).toThrow()
+  expect(() => orderPath('../orders')).toThrow()
+})
+
+test('相同标签页刷新后复用键，按用户与业务隔离，新操作使用新键', () => {
+  const a = createClient('ticket', 'PASSENGER:1')
+  const b = createClient('ticket2', 'PASSENGER:2')
+  const key = a.requestKey('/orders/9/payments')
+  expect(
+    createClient('ticket', 'PASSENGER:1').requestKey('/orders/9/payments'),
+  ).toBe(key)
+  expect(b.requestKey('/orders/9/payments')).not.toBe(key)
+  a.newIntent('/orders/9/payments')
+  expect(a.requestKey('/orders/9/payments')).not.toBe(key)
+})
+
+test('同源代理保留身份，拒绝响应时显示服务端原因', async () => {
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValue(
+      new Response(JSON.stringify({ message: '订单无权限' }), { status: 403 }),
+    )
+  vi.stubGlobal('fetch', fetchMock)
+  await expect(
+    createClient('ticket', 'owner').finance('/orders/1/payments'),
+  ).rejects.toThrow('订单无权限')
+  expect(fetchMock).toHaveBeenCalledWith(
+    '/payment/api/finance/orders/1/payments',
+    expect.objectContaining({
+      headers: expect.objectContaining({ Authorization: 'Bearer ticket' }),
+    }),
+  )
+})
+
+test('模拟断网后重试原支付；成功前界面没有成功凭证', async () => {
+  const client = createClient('x', 'PASSENGER:3')
+  client.finance = vi
+    .fn()
+    .mockRejectedValueOnce(new Error('网络中断'))
+    .mockResolvedValue({ id: 'p42', status: 'SUCCESS', amountFen: 2000 })
+  const view = mount(PaymentPanel, { props: { client, orderId: '1' } })
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  expect(view.text()).toContain('网络中断')
+  expect(view.text()).not.toContain('p42')
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  expect(view.text()).toContain('p42')
+  expect(client.finance.mock.calls[0][2].requestKey).toBe(
+    client.finance.mock.calls[1][2].requestKey,
+  )
+})
+
+test('退款明确区分申请与成功，清除验证密码', async () => {
+  const client = createClient('x', 'ADMIN:1')
+  client.finance = vi
+    .fn()
+    .mockResolvedValue({ id: 'r01', amountFen: 300, status: 'PROCESSING' })
+  const view = mount(RefundPanel, { props: { client, orderId: 7 } })
+  const inputs = view.findAll('input')
+  await inputs[0].setValue('3.00')
+  await inputs[1].setValue('差额返还')
+  await inputs[2].setValue('dummy')
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  expect(client.finance).toHaveBeenCalledWith(
+    '/orders/7/refunds',
+    'POST',
+    expect.objectContaining({ amountFen: 300, requestKey: expect.any(String) }),
+  )
+  expect(inputs[2].element.value).toBe('')
+  expect(view.text()).toContain('处理中')
+})
+
+test('乘客从当前城市请求报价，显示规则版本、费用分项与总价', async () => {
+  const fare = {
+    id: 'q7',
+    ruleVersion: 2,
+    baseFen: 1000,
+    distanceFen: 400,
+    timeFen: 100,
+    amountFen: 1500,
+    durationSeconds: 600,
+    distanceMeters: 5000,
+  }
+  const client = {
+    price: vi
+      .fn()
+      .mockResolvedValueOnce([{ code: 'XIAN', name: '西安', enabled: true }])
+      .mockResolvedValueOnce(fare),
+    finance: vi.fn().mockResolvedValue({ defaultChannel: 'ALIPAY' }),
+  }
+  const view = mount(Passenger, { props: { client } })
+  await flushPromises()
+  await view.findAll('form')[0].findAll('input')[1].setValue('route-1')
+  await view.findAll('form')[0].trigger('submit')
+  await flushPromises()
+  expect(client.price).toHaveBeenCalledWith('/quotes', 'POST', {
+    cityCode: 'XIAN',
+    routeId: 'route-1',
+    vehicleType: 'STANDARD',
+  })
+  expect(view.text()).toContain('15.00')
+  expect(view.text()).toContain('规则版本 2')
+})
+
+test('司机只看到自己的钱包，未绑定账户时无法提交提现', async () => {
+  const data = {
+    '/wallet': { balanceFen: 1700 },
+    '/summary': {
+      date: '2026-12-12',
+      incomeFen: 2000,
+      refundedFen: 300,
+      netIncomeFen: 1700,
+    },
+    '/ledger': [],
+    '/withdrawals': [],
+  }
+  const client = { finance: vi.fn(async (url) => data[url]) }
+  const view = mount(Driver, { props: { client } })
+  await flushPromises()
+  expect(view.text()).toContain('17.00')
+  expect(view.text()).toContain('暂无提现')
+  expect(
+    view.findAll('button').find((b) => b.text() === '提交提现').element
+      .disabled,
+  ).toBe(true)
+})
+
+test('运营管理页停城要求确认，取消后不会发起修改', async () => {
+  vi.stubGlobal('confirm', () => false)
+  const client = { price: vi.fn().mockResolvedValue([]), finance: vi.fn() }
+  const view = mount(Admin, { props: { client } })
+  await flushPromises()
+  const form = view.get('form')
+  await form.findAll('input')[0].setValue('XIAN')
+  await form.findAll('input')[1].setValue('西安')
+  await form.get('select').setValue('false')
+  await form.trigger('submit')
+  await flushPromises()
+  expect(client.price.mock.calls.every(([, method]) => method !== 'POST')).toBe(
+    true,
+  )
+})
+
+test('访问令牌失效时不渲染资金数据，并清除失效的缓存会话', async () => {
+  sessionStorage.setItem('ride.d.session', 'expired')
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockResolvedValue(
+        new Response(JSON.stringify({ message: '令牌已过期' }), {
+          status: 401,
+        }),
+      ),
+  )
+  const view = mount(App)
+  await flushPromises()
+  expect(view.text()).toContain('令牌已过期')
+  expect(view.text()).not.toContain('可提现余额')
+  expect(sessionStorage.getItem('ride.d.session')).toBeNull()
+})

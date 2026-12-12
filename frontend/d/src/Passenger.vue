@@ -1,0 +1,111 @@
+<script setup>
+import { ref, onMounted } from 'vue'
+import FareDetails from './components/FareDetails.vue'
+import PaymentPanel from './components/PaymentPanel.vue'
+import { channels, orderPath } from './api.js'
+import { useAction } from './action.js'
+const props = defineProps({ client: Object, orderId: String })
+const { busy, failed, message, run } = useAction()
+const city = ref(''),
+  vehicle = ref('STANDARD'),
+  route = ref(new URLSearchParams(location.search).get('routeId') || ''),
+  cities = ref([]),
+  quote = ref(null),
+  bill = ref(null)
+const order = ref(props.orderId || ''),
+  saved = ref(''),
+  choice = ref('WECHAT')
+async function init() {
+  const [list, wallet] = await Promise.all([
+    props.client.price('/cities'),
+    props.client.finance('/wallet'),
+  ])
+  cities.value = list.filter((c) => c.enabled)
+  saved.value = wallet.defaultChannel || 'WECHAT'
+  choice.value = saved.value
+  if (!city.value) city.value = cities.value[0]?.code || ''
+}
+onMounted(() => run(init))
+async function quoteFare() {
+  quote.value = null
+  quote.value = await props.client.price('/quotes', 'POST', {
+    cityCode: city.value,
+    vehicleType: vehicle.value.trim(),
+    routeId: route.value.trim(),
+  })
+}
+async function getBill() {
+  bill.value = null
+  bill.value = await props.client.price(orderPath(order.value) + '/bill')
+}
+async function savePreference() {
+  await props.client.finance('/preference', 'PUT', { channel: choice.value })
+  saved.value = choice.value
+}
+</script>
+<template>
+  <div class="grid">
+    <section class="card">
+      <h2>预估车费</h2>
+      <form @submit.prevent="run(quoteFare)">
+        <label
+          >服务城市<select v-model="city" required>
+            <option disabled value="">请选择城市</option>
+            <option v-for="c in cities" :key="c.code" :value="c.code">
+              {{ c.name }}
+            </option>
+          </select></label
+        >
+        <label>车型<input v-model="vehicle" required /></label
+        ><label>路线编号<input v-model="route" required /></label>
+        <div class="actions">
+          <button :disabled="busy">获取报价</button
+          ><button
+            type="button"
+            class="secondary"
+            :disabled="busy"
+            @click="run(init)"
+          >
+            刷新城市
+          </button>
+        </div>
+      </form>
+      <FareDetails v-if="quote" :fare="quote" />
+    </section>
+    <section class="card">
+      <h2>支付设置</h2>
+      <label
+        >默认方式<select v-model="choice">
+          <option v-for="(v, k) in channels" :key="k" :value="k">
+            {{ v }}
+          </option>
+        </select></label
+      ><button
+        :disabled="busy"
+        @click="run(savePreference, '默认支付方式已保存')"
+      >
+        保存设置
+      </button>
+    </section>
+    <section class="card">
+      <h2>实际账单</h2>
+      <label
+        >订单编号<input
+          v-model.trim="order"
+          inputmode="numeric"
+          @input="bill = null"
+          required /></label
+      ><button :disabled="busy || !order" @click="run(getBill)">查询账单</button
+      ><FareDetails v-if="bill" :fare="bill" />
+    </section>
+    <PaymentPanel
+      :key="order"
+      :client="client"
+      :order-id="order"
+      :default-channel="saved"
+    />
+  </div>
+  <p class="notice" role="status" :class="{ error: failed }">
+    {{ busy ? '正在获取结果…' : message }}
+  </p>
+</template>

@@ -1,0 +1,93 @@
+export function createClient(token, owner, storage = sessionStorage) {
+  async function request(path, method = 'GET', data) {
+    const headers = {
+      Authorization: 'Bearer ' + token,
+      Accept: 'application/json',
+    }
+    const options = { method, headers, cache: 'no-store' }
+    if (data !== undefined) {
+      headers['Content-Type'] = 'application/json'
+      options.body = JSON.stringify(data)
+    }
+    let response
+    try {
+      response = await fetch(path, options)
+    } catch {
+      throw new Error('网络连接中断。资金操作请先查询记录，再重试原请求。')
+    }
+    const body = await response.text()
+    let result
+    try {
+      result = body ? JSON.parse(body) : null
+    } catch {
+      throw new Error('服务暂时无法返回业务结果，请稍后查询。')
+    }
+    if (!response.ok)
+      throw new Error(
+        result?.message ||
+          (response.status === 403
+            ? '当前身份无权操作'
+            : '请求失败（' + response.status + '）'),
+      )
+    return result
+  }
+  const price = (path, method, data) =>
+    request('/pricing/api/pricing' + path, method, data)
+  const finance = (path, method, data) =>
+    request('/payment/api/finance' + path, method, data)
+  const keySlot = (scope) => 'ride.d.intent.' + owner + '.' + scope
+  function requestKey(scope) {
+    const slot = keySlot(scope)
+    const existing = storage.getItem(slot)
+    if (existing) return existing
+    const key = crypto.randomUUID()
+    storage.setItem(slot, key)
+    return key
+  }
+  return {
+    request,
+    price,
+    finance,
+    requestKey,
+    newIntent: (scope) => storage.removeItem(keySlot(scope)),
+  }
+}
+
+export function money(fen) {
+  return fen == null
+    ? '—'
+    : new Intl.NumberFormat('zh-CN', {
+        style: 'currency',
+        currency: 'CNY',
+      }).format(fen / 100)
+}
+export function parseFen(value) {
+  const input = String(value).trim()
+  if (!/^\d+(\.\d{1,2})?$/.test(input))
+    throw new Error('请填写正数金额，最多两位小数')
+  const [whole, cents = ''] = input.split('.')
+  const fen = Number(whole) * 100 + Number(cents.padEnd(2, '0'))
+  if (!Number.isSafeInteger(fen) || fen <= 0)
+    throw new Error('金额超出有效范围')
+  return fen
+}
+export function orderPath(id) {
+  const value = String(id || '').trim()
+  if (!/^[1-9]\d*$/.test(value)) throw new Error('请填写有效订单编号')
+  return '/orders/' + value
+}
+export const channels = {
+  WECHAT: '模拟微信',
+  ALIPAY: '模拟支付宝',
+  BALANCE: '余额',
+}
+const states = {
+  PENDING: '待处理',
+  PROCESSING: '处理中',
+  UNKNOWN: '结果待核实',
+  SUCCESS: '成功',
+  FAILED: '失败',
+  PAID: '已到账',
+  REJECTED: '已驳回',
+}
+export const statusLabel = (code) => states[code] || code

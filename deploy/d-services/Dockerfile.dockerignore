@@ -1,0 +1,8 @@
+**
+!services/
+!services/pricing/
+!services/pricing/target/
+!services/pricing/target/pricing-service.jar
+!services/payment/
+!services/payment/target/
+!services/payment/target/payment-service.jar

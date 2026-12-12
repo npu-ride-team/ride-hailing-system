@@ -1,0 +1,17 @@
+server {
+    listen 80;
+    root /usr/share/nginx/html;
+    location = /api/session {
+        proxy_set_header X-Internal-Token "${D_INTERNAL_TOKEN}";
+        proxy_pass ${D_PEER_URL}/internal/identity;
+    }
+    location ^~ /pricing/api/pricing/ {
+        proxy_set_header X-Internal-Token "";
+        proxy_pass http://pricing:8091/api/pricing/;
+    }
+    location ^~ /payment/api/finance/ {
+        proxy_set_header X-Internal-Token "";
+        proxy_pass http://payment:8092/api/finance/;
+    }
+    location / { try_files $uri $uri/ =404; }
+}

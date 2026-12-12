@@ -4,6 +4,7 @@ import { MapCanvas, locate } from '@rh/map';
 import { RhButton, RhSheet, toast } from '@rh/ui-mobile';
 import { formatDistance, formatDuration } from '@rh/tokens';
 import { get, humanize } from '@rh/api';
+import FinanceEntry from '../../../d/links/FinanceEntry.vue';
 
 /**
  * 乘客端首页（C 的地图能力：定位 → 地址搜索 → 路线规划）。
@@ -133,6 +134,7 @@ function clearDestination() {
     </header>
 
     <section class="search-card">
+      <FinanceEntry class="search-card__row" terminal="passenger" :route-id="routeInfo?.routeId">车费报价与支付</FinanceEntry>
       <div class="search-card__row">
         <i class="dot dot--start" />
         <p class="search-card__text">我的位置</p>

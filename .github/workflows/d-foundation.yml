@@ -1,0 +1,56 @@
+name: D foundation services
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'services/**'
+      - 'frontend/d/**'
+      - 'deploy/d-services/**'
+      - '.github/workflows/d-foundation.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  verify-d-profile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: maven
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify and package D services
+        run: |
+          mvn -B -f services/pricing/pom.xml verify
+          mvn -B -f services/payment/pom.xml verify
+      - name: Verify and build the Vue workbench
+        working-directory: frontend/d
+        run: |
+          npm ci
+          npm test
+          npm run build
+      - name: Build and smoke-test containers on the runner
+        shell: bash
+        run: |
+          export D_INTERNAL_TOKEN=$(openssl rand -hex 32)
+          export D_ADMIN_BEARER=$(openssl rand -hex 24)
+          export D_PASSENGER_BEARER=$(openssl rand -hex 24)
+          export D_PRICING_DB_PASSWORD=$(openssl rand -hex 20)
+          export D_PAYMENT_DB_PASSWORD=$(openssl rand -hex 20)
+          export D_PEER_URL=http://peer:8099
+          export COMPOSE_FILE=deploy/d-services/compose.yml:deploy/d-services/compose.smoke.yml
+          trap 'docker compose -p d-recovery down --volumes; docker compose down --volumes' EXIT
+          docker compose up --build --wait --wait-timeout 240
+          python deploy/d-services/container_smoke.py
+          docker compose stop pricing payment
+          python deploy/d-services/backup.py backup --project ride-d-foundation --revision "$GITHUB_SHA" --directory "$RUNNER_TEMP/d-backup"
+          docker compose -p d-recovery up -d --wait pricing-db payment-db
+          python deploy/d-services/backup.py restore --project d-recovery --directory "$RUNNER_TEMP/d-backup"
+          docker compose -p d-recovery exec -T pricing-db sh -ec 'export MYSQL_PWD="$MYSQL_PASSWORD"; test "$(mysql -N -u "$MYSQL_USER" "$MYSQL_DATABASE" -e "SELECT COUNT(*) FROM pricing_quote")" = 1'
+          sha256sum services/{pricing,payment}/target/*-service.jar

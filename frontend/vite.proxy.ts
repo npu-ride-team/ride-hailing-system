@@ -25,7 +25,16 @@ function sseAware(): ProxyOptions {
 }
 
 export function proxyTable(): Record<string, ProxyOptions> {
+  const dGateway = process.env.D_GATEWAY_URL;
+  const dRoutes: Record<string, ProxyOptions> = {};
+  if (process.env.VITE_D_PORTAL === 'true' && dGateway) {
+    dRoutes['/d-console/'] = { target: dGateway, rewrite: path => path.replace(/^\/d-console\//, '/') };
+    for (const prefix of ['/api/session', '/pricing/', '/payment/']) {
+      dRoutes[prefix] = { target: dGateway };
+    }
+  }
   return {
+    ...dRoutes,
     '/api': sseAware(),
     // 仅开发演示的造单入口；禁止进入生产构建的默认部署路径
     '/__mock__': { target: BACKEND, changeOrigin: true },
