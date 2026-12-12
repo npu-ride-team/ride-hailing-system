@@ -4,7 +4,7 @@ import os
 import secrets
 import sys
 from urllib.request import Request, urlopen
-from run import request
+from api_client import request
 from trace_probe import verify_export
 
 base = "http://127.0.0.1:" + os.environ.get("D_WEB_PORT", "8090")

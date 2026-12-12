@@ -8,31 +8,14 @@ import shutil
 import subprocess
 import tempfile
 import time
-from urllib.error import HTTPError, URLError
-from urllib.request import Request, build_opener, ProxyHandler
+from urllib.error import URLError
 
+from api_client import request
 from demo_peer import DemoState, Fixture, serve
 from gateway import Gateway
 from mysql_lab import HIDDEN, MysqlLab, port
 
 ROOT = Path(__file__).resolve().parents[2]
-REQUEST = build_opener(ProxyHandler({}))
-
-
-def request(base, path, token=None, body=None, method=None, *, traceparent=None):
-    headers = {"Content-Type": "application/json"}
-    if token:
-        headers["Authorization"] = "Bearer " + token
-    if traceparent:
-        headers["traceparent"] = traceparent
-    req = Request(base + path, headers=headers, method=method,
-                  data=None if body is None else json.dumps(body).encode())
-    try:
-        with REQUEST.open(req, timeout=15) as reply:
-            raw = reply.read()
-            return json.loads(raw) if raw else None
-    except HTTPError as err:
-        raise ValueError(f"{req.method if method else req.get_method()} {path}: {err.code} {err.read(400).decode(errors='replace')}") from err
 
 
 class Stack:
