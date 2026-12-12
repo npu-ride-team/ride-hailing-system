@@ -47,8 +47,13 @@ try {
   const passenger = views.PASSENGER
   const admin = views.ADMIN
   const driver = views.DRIVER
+  await passenger.getByLabel('服务城市').selectOption('XIAN')
   await passenger.getByLabel('路线编号').fill('demo-route')
-  await passenger.getByRole('button', { name: '获取报价' }).click()
+  const [quoteResponse] = await Promise.all([
+    passenger.waitForResponse(response => new URL(response.url()).pathname === '/pricing/api/pricing/quotes'),
+    passenger.getByRole('button', { name: '获取报价' }).click(),
+  ])
+  assert.equal(quoteResponse.status(), 200, (await quoteResponse.json()).message)
   await passenger.getByText('¥15.00', { exact: true }).waitFor()
   await shot(passenger, '01-quote')
   await admin.getByLabel('已完成行程的订单编号').fill(orderId)
@@ -61,6 +66,7 @@ try {
   const comparison = passenger.getByRole('table', { name: '订单报价与实际账单对照' })
   assert.match(await comparison.getByRole('row', { name: /超里程费/ }).innerText(), /\+¥4\.00/)
   assert.match(await comparison.getByRole('row', { name: /时长费/ }).innerText(), /\+¥1\.00/)
+  await passenger.locator('.comparison').screenshot({ path: join(output, 'fare-comparison.png') })
   await shot(passenger, '02-bill')
   const paymentURL = '**/orders/' + orderId + '/payments'
   let committed
