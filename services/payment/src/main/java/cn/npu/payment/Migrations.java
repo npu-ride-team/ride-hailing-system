@@ -34,7 +34,7 @@ class Migrations {
     private void applyVersions() throws Exception {
         db.execute("CREATE TABLE IF NOT EXISTS fund_schema_versions (version_id INT PRIMARY KEY, checksum VARCHAR(64) NOT NULL)");
         int version = 0;
-        for (String script : List.of("V1__accounts.sql", "V2__outbox.sql", "V3__withdrawal_review.sql")) {
+        for (String script : List.of("V1__accounts.sql", "V2__outbox.sql", "V3__withdrawal_review.sql","V4__daily_income_index.sql")) {
             version++;
             var resource = new ClassPathResource("db/migration/" + script);
             String checksum;
@@ -48,6 +48,9 @@ class Migrations {
                     boolean applied=false;
                     if(version==3) try(var columns=connection.getMetaData().getColumns(connection.getCatalog(),null,"withdrawals","reviewer_id")){
                         applied=columns.next();
+                    }
+                    if(version==4) try(var indexes=connection.getMetaData().getIndexInfo(connection.getCatalog(),null,"entries",false,false)){
+                        while(indexes.next()) if("ix_entry_owner_kind_date".equalsIgnoreCase(indexes.getString("INDEX_NAME"))) applied=true;
                     }
                     if(!applied) ScriptUtils.executeSqlScript(connection, resource);
                 }

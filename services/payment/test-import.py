@@ -10,7 +10,7 @@ ROOT = SERVICE.parents[1]
 
 
 def check(jar):
-    with tempfile.TemporaryDirectory() as directory:
+    with tempfile.TemporaryDirectory(dir=SERVICE / "target") as directory:
         root = Path(directory)
         old = "jdbc:h2:file:" + (root / "legacy").as_posix() + ";MODE=MySQL;DATABASE_TO_LOWER=TRUE"
         new = "jdbc:h2:file:" + (root / "payment").as_posix() + ";MODE=MySQL;DATABASE_TO_LOWER=TRUE"

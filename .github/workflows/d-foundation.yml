@@ -27,6 +27,7 @@ jobs:
           node-version: 22
       - name: Verify and package D services
         run: |
+          python deploy/d-services/test_peer.py
           mvn -B -f services/pricing/pom.xml verify
           mvn -B -f services/payment/pom.xml verify
       - name: Verify and build the Vue workbench

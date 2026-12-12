@@ -9,6 +9,7 @@ import tempfile
 import time
 
 from run import Stack
+from backup import digest
 
 P = "/pricing/api/pricing"
 F = "/payment/api/finance"
@@ -117,9 +118,12 @@ def verify(stack, rollback, record):
     assert call("DRIVER", F+"/wallet")["balanceFen"] == 1700 + 2000 * len(orders)
     assert not call("ADMIN", F+"/reconciliation")
     record("Concurrent pricing and payment sample completed with zero balance differences")
+    artifacts = {s: digest(stack.root / (s+"-active.jar")) for s in stack.ports}
+    previous = {s: digest(rollback / (s+"-service.jar")) for s in stack.ports} if rollback else {}
     return dict(databaseVersion=db_version, quotedFen=1500, billedFen=2000, refundFen=300,
                 restoredBalanceFen=1700, backupSha256=digests, restoreSeconds=restore_seconds,
-                rollbackTested=bool(rollback), quote=quote_perf, payment=payment_perf)
+                rollbackTested=bool(rollback), artifactsSha256=artifacts, previousArtifactsSha256=previous,
+                quote=quote_perf, payment=payment_perf)
 
 
 def main():

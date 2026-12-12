@@ -34,15 +34,27 @@ class DemoState:
         with self.lock:
             if self.offline:
                 return 503, {"message": "fixture receiver offline"}
-            key = event["eventId"]
+            key = event.get("eventId")
+            kind = event.get("eventType")
+            if (not key or not event.get("paymentId") or not event.get("orderId")
+                    or not isinstance(event.get("amountFen"), int) or event["amountFen"] <= 0
+                    or kind not in ("PAYMENT_SUCCEEDED", "REFUND_SUCCEEDED")
+                    or (kind == "REFUND_SUCCEEDED" and not event.get("refundId"))):
+                return 400, {"message": "invalid funding event"}
             order = self.orders.get(event["orderId"])
             if not order:
                 return 404, {}
             self.deliveries[key] = self.deliveries.get(key, 0) + 1
+            if key in self.events and self.events[key] != event:
+                return 409, {"message": "event ID reused with a different payload"}
             if key not in self.events:
                 self.events[key] = event
-                if event["eventType"] == "PAYMENT_SUCCEEDED":
+                if kind == "PAYMENT_SUCCEEDED":
                     order["status"] = "PAID"
+                # Keep fulfillment and refunds independent: a delayed payment cannot erase a refund.
+                # Refund IDs, like payment IDs, refer to facts even if delivered out of order.
+                if kind == "REFUND_SUCCEEDED":
+                    order.setdefault("refunds", {})[event["refundId"]] = event["amountFen"]
             if self.drop_ack:
                 self.drop_ack = False
                 return 503, {"message": "fixture committed event but acknowledgement was lost"}

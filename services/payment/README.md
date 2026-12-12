@@ -12,7 +12,9 @@
 
 ## 数据与测试
 
-服务返回可用于跟踪的 `X-Request-Id`；资金服务向计价及订单依赖透传它。访问日志只写接口模板、状态和毫秒耗时。管理员的 operations 响应还包含进程启动以来的请求数、5xx 数和平均耗时。安装了 MySQL 8 命令行、Python 以及 Maven 后，从仓库根执行 `python services/payment/test-mysql.py`，脚本会在独立临时目录创建仅绑定回环地址的测试实例并运行资金用例。
+在 MySQL 8.0.44 上用 `python services/payment/explain-mysql.py` 生成 100 个钱包、10 万笔流水，对同一司机某天的收入查询执行 `EXPLAIN ANALYZE`。原索引按司机和种类扫描 250 行，日期过滤后保留 6 行。加入 V4 的 `(owner_id,kind,created_at)` 索引后，范围扫描直接读取 6 行，两次都得到 600 分。这次单机样本的聚合耗时分别约 0.537 和 0.038 毫秒，属于该数据集的一次执行记录。
+
+服务返回可用于跟踪的 `X-Request-Id`；资金服务向计价及订单依赖透传它。访问日志只写接口模板、状态和毫秒耗时。管理员的 operations 响应还包含进程启动以来的请求数、5xx 数和平均耗时。安装 MySQL 8 命令行、Python 以及 Maven 后，从仓库根执行 `python services/payment/test-mysql.py`，脚本会在独立临时目录创建仅绑定回环地址的测试实例并运行资金用例。Maven 可以放在 PATH，也可通过 MAVEN_COMMAND 指定。打包后运行 `python services/payment/test-import.py`，能用两个独立 H2 文件库验证交付 jar 中的导入入口，并以新进程复查已迁移金额。
 
 版本迁移在 `src/main/resources/db/migration`，数据库记录脚本 SHA-256。H2 测试使用 MySQL 模式。使用专门创建的 MySQL 空测试库设置 `TEST_PAYMENT_DB_URL`、`TEST_PAYMENT_DB_USER` 和 `TEST_PAYMENT_DB_PASSWORD` 后执行 `mvn -f services/payment/pom.xml test`。URL 中库名须含 test。测试会清空该测试库内本服务的业务表。共享开发库和运行库应使用不同账户。
 
