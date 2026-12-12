@@ -53,7 +53,7 @@ class Store {
     }
     void event(String type,long order,String payment,String refund,long amount){
         var time=now();
-        db.update("INSERT INTO fund_events(event_id,event_type,order_id,payment_id,refund_id,amount_fen,created_at,state,next_attempt) VALUES(?,?,?,?,?,?,?,'READY',?)",
-            id(),type,order,payment,refund,amount,time,time);
+        db.update("INSERT INTO fund_events(event_id,event_type,order_id,payment_id,refund_id,amount_fen,created_at,state,next_attempt) VALUES(?,?,?,?,?,?,?,'READY',CURRENT_TIMESTAMP(3))",
+            id(),type,order,payment,refund,amount,time);
     }
 }

@@ -3,6 +3,7 @@ package cn.npu.payment;
 import java.time.*;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -14,6 +15,8 @@ import static org.mockito.Mockito.*;
 import static cn.npu.payment.Store.number;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -27,6 +30,8 @@ class FundsTest {
     @Autowired Store store;
     @Autowired Wallets wallets;
     @Autowired Outbox outbox;
+    @Autowired TransactionTemplate transactions;
+    @Autowired Migrations migrations;
     @MockBean Peers peers;
     final Peers.Actor passenger=new Peers.Actor(11,"PASSENGER"), admin=new Peers.Actor(21,"ADMIN");
     final long driver=31,orderId=41;
@@ -113,6 +118,111 @@ class FundsTest {
         outbox.replay((String)row.get("eventId")); outbox.deliver();
         assertEquals("SENT",store.one("SELECT * FROM fund_events").get("state"));
         assertEquals(1,store.count("SELECT COUNT(*) FROM entries"));
+    }
+    @Test void twoWorkersCanDeliverDifferentEventsWhileOneReceiverStalls() throws Exception {
+        pay("pay","ALIPAY","SUCCESS");
+        String paymentEvent = (String)store.one("SELECT event_id FROM fund_events").get("eventId");
+        var stalled = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        doAnswer(invocation -> {
+            assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+            Outbox.Event event = invocation.getArgument(0);
+            if (event.eventId().equals(paymentEvent)) {
+                stalled.countDown();
+                assertTrue(release.await(15, TimeUnit.SECONDS));
+            }
+            return null;
+        }).when(peers).publish(any());
+        var secondWorker = new Outbox(store, peers, transactions, migrations, 30);
+        var pool = Executors.newSingleThreadExecutor();
+        try {
+            var first = pool.submit(outbox::deliver);
+            assertTrue(stalled.await(10, TimeUnit.SECONDS));
+            assertEquals(1L, outbox.operations().get("inFlight"));
+            assertEquals(409, assertThrows(ResponseStatusException.class, () -> outbox.replay(paymentEvent))
+                    .getStatus().value());
+            funds.resolveRefund((String)funds.refund(orderId,admin,refund("r",300)).get("id"),true);
+            secondWorker.deliver();
+            assertEquals(1L, outbox.operations().get("sent"));
+            release.countDown();
+            first.get(10, TimeUnit.SECONDS);
+            verify(peers,times(2)).publish(any());
+            assertEquals(2L, outbox.operations().get("sent"));
+            assertEquals(1700,balance(driver));
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+        }
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans={true,false})
+    void expiredLeaseCannotAcknowledgeOrFailItsReplacementsDelivery(boolean lateFailure) throws Exception {
+        pay("pay","WECHAT","SUCCESS");
+        var firstStarted = new CountDownLatch(1);
+        var firstReturns = new CountDownLatch(1);
+        var secondStarted = new CountDownLatch(1);
+        var secondReturns = new CountDownLatch(1);
+        var deliveries = new AtomicInteger();
+        doAnswer(invocation -> {
+            if (deliveries.getAndIncrement() == 0) {
+                firstStarted.countDown();
+                assertTrue(firstReturns.await(20, TimeUnit.SECONDS));
+                if (lateFailure) throw new IllegalStateException("lost acknowledgement");
+            } else {
+                secondStarted.countDown();
+                assertTrue(secondReturns.await(20, TimeUnit.SECONDS));
+            }
+            return null;
+        }).when(peers).publish(any());
+        var secondWorker = new Outbox(store, peers, transactions, migrations, 30);
+        var pool = Executors.newFixedThreadPool(2);
+        try {
+            var first = pool.submit(outbox::deliver);
+            assertTrue(firstStarted.await(10, TimeUnit.SECONDS));
+            // Move the lease's deadline into the past to model a lost worker without wall-clock sleeps.
+            store.db.update("UPDATE fund_events SET next_attempt=TIMESTAMPADD(SECOND,-1,CURRENT_TIMESTAMP(3))");
+            var second = pool.submit(secondWorker::deliver);
+            assertTrue(secondStarted.await(10, TimeUnit.SECONDS));
+            firstReturns.countDown();
+            first.get(10, TimeUnit.SECONDS);
+            assertEquals(1L, outbox.operations().get("inFlight"));
+            assertEquals(0L, outbox.operations().get("sent"));
+            secondReturns.countDown();
+            second.get(10, TimeUnit.SECONDS);
+            assertEquals(1L, outbox.operations().get("sent"));
+            assertEquals(1L, store.count("SELECT attempts FROM fund_events"));
+            var sent = org.mockito.ArgumentCaptor.forClass(Outbox.Event.class);
+            verify(peers,times(2)).publish(sent.capture());
+            assertEquals(sent.getAllValues().get(0),sent.getAllValues().get(1));
+            assertEquals(1L, store.count("SELECT COUNT(*) FROM entries"));
+        } finally {
+            firstReturns.countDown();
+            secondReturns.countDown();
+            pool.shutdownNow();
+        }
+    }
+
+    @Test void failedDeliveriesBackOffAndEventuallyRequireReplay() {
+        pay("pay","ALIPAY","SUCCESS");
+        doThrow(new IllegalStateException("receiver unavailable")).when(peers).publish(any());
+        for (int failures=1; failures<=8; failures++) {
+            store.db.update("UPDATE fund_events SET next_attempt=CURRENT_TIMESTAMP(3)");
+            var before = store.db.queryForObject("SELECT CURRENT_TIMESTAMP(3)",java.sql.Timestamp.class);
+            outbox.deliver();
+            var after = store.db.queryForObject("SELECT CURRENT_TIMESTAMP(3)",java.sql.Timestamp.class);
+            var next = store.db.queryForObject("SELECT next_attempt FROM fund_events",java.sql.Timestamp.class);
+            long maxMs = 1000L << Math.min(failures,6);
+            assertTrue(next.getTime() >= before.getTime()+maxMs/2);
+            assertTrue(next.getTime() <= after.getTime()+maxMs);
+            assertEquals(failures,store.count("SELECT attempts FROM fund_events"));
+        }
+        assertEquals(1L,outbox.operations().get("dead"));
+        String event = (String)store.one("SELECT event_id FROM fund_events").get("eventId");
+        doNothing().when(peers).publish(any());
+        outbox.replay(event);
+        outbox.deliver();
+        assertEquals(1L,outbox.operations().get("sent"));
     }
     @Test void httpPreventsHeaderSpoofingAndCrossUserReads() throws Exception {
         pay("pay","WECHAT","SUCCESS");
