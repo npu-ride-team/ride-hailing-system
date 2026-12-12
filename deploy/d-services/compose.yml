@@ -4,7 +4,10 @@ x-db: &db
   environment: &mysql-environment
     MYSQL_RANDOM_ROOT_PASSWORD: "yes"
   healthcheck:
-    test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+    # MySQL initializes grants on a temporary socket-only server before enabling TCP.
+    test:
+      - CMD-SHELL
+      - 'MYSQL_PWD="$${MYSQL_PASSWORD}" mysql --protocol=TCP -h 127.0.0.1 -u "$${MYSQL_USER}" "$${MYSQL_DATABASE}" -Nse "SELECT 1"'
     interval: 5s
     timeout: 3s
     retries: 40
@@ -67,6 +70,11 @@ services:
       retries: 15
   web:
     image: nginx:stable-alpine
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1/index.html"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
     depends_on:
       pricing: {condition: service_healthy}
       payment: {condition: service_healthy}

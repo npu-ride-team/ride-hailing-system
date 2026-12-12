@@ -34,7 +34,7 @@ def backup(project, directory, revision):
     for domain in DOMAINS:
         path = directory / (domain+".sql")
         with path.open("xb") as target:
-            database(project, domain, 'mysqldump -u "$MYSQL_USER" --single-transaction --no-tablespaces '
+            database(project, domain, 'mysqldump --protocol=TCP -h 127.0.0.1 -u "$MYSQL_USER" --single-transaction --no-tablespaces '
                      '--set-gtid-purged=OFF --skip-add-drop-table "$MYSQL_DATABASE"', stdout=target)
         hashes[domain] = digest(path)
     manifest = dict(project=project, revision=revision, hashes=hashes,
@@ -50,14 +50,14 @@ def restore(project, directory):
     for domain in DOMAINS:
         if digest(directory/(domain+".sql")) != manifest["hashes"][domain]:
             raise RuntimeError("Checksum mismatch: "+domain)
-        result = database(project, domain, 'mysql -u "$MYSQL_USER" -N "$MYSQL_DATABASE" -e '
+        result = database(project, domain, 'mysql --protocol=TCP -h 127.0.0.1 -u "$MYSQL_USER" -N "$MYSQL_DATABASE" -e '
                           '"SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE()"',
                           capture_output=True)
         if result.stdout.strip() != b"0":
             raise RuntimeError("Restore needs a fresh empty database: "+domain)
     for domain in DOMAINS:
         with (directory/(domain+".sql")).open("rb") as data:
-            database(project, domain, 'mysql -u "$MYSQL_USER" "$MYSQL_DATABASE"', stdin=data)
+            database(project, domain, 'mysql --protocol=TCP -h 127.0.0.1 -u "$MYSQL_USER" "$MYSQL_DATABASE"', stdin=data)
 
 
 if __name__ == "__main__":
