@@ -126,16 +126,15 @@ public class UnifiedDispatchController {
 
     /** 开发演示：把当前登录司机标记为审核通过。 */
     @PostMapping("/api/integration/demo-driver")
-    public ApiResponse<Map<String, Object>> prepareDriver(AuthContext authContext,
-                                                          @RequestHeader(value = "Authorization", required = false) String authorization) {
+    public ApiResponse<Map<String, Object>> prepareDriver(AuthContext authContext) {
         if (!demoEnabled) {
             throw new BizException(ErrorCode.RESOURCE_NOT_FOUND);
         }
         if (!authContext.isDriver()) {
             throw new BizException(ErrorCode.FORBIDDEN, "仅司机账号可使用演示入口");
         }
-        AuthService.User user = auth.user(authorization);
-        db.update("UPDATE ride_users SET approved=TRUE WHERE id=? AND role='DRIVER'", user.id());
+        db.update("UPDATE ride_users SET approved=TRUE WHERE id=? AND role='DRIVER'",
+                Long.parseLong(authContext.userId()));
         return ApiResponse.ok(Map.of("driverId", authContext.userId(), "approved", true));
     }
 
@@ -145,15 +144,15 @@ public class UnifiedDispatchController {
      */
     @PostMapping("/__mock__/order")
     public ResponseEntity<ApiResponse<Map<String, Object>>> createDemoOrder(
-            @RequestHeader(value = "Authorization", required = false) String authorization,
+            AuthContext authContext,
             @RequestBody(required = false) DevOrder request) {
         if (!demoEnabled) {
             throw new BizException(ErrorCode.RESOURCE_NOT_FOUND);
         }
-        AuthService.User actor = auth.user(authorization);
-        if (!"DRIVER".equals(actor.role())) {
+        if (!authContext.isDriver()) {
             throw new BizException(ErrorCode.FORBIDDEN, "演示造单需使用司机账号");
         }
+        long driverId = Long.parseLong(authContext.userId());
 
         String cityCode = trim(request == null ? null : request.cityCode());
         if (cityCode == null) {
@@ -175,7 +174,7 @@ public class UnifiedDispatchController {
         BigDecimal distanceKm = BigDecimal.valueOf(distanceMeters)
                 .divide(BigDecimal.valueOf(1000), 2, RoundingMode.HALF_UP);
 
-        AuthService.User passenger = demoPassenger(actor.id());
+        AuthService.User passenger = demoPassenger(driverId);
         String originAddress = request == null || request.originAddress() == null
                 ? "司机当前位置附近" : request.originAddress();
         String destAddress = request == null || request.destAddress() == null
@@ -213,7 +212,7 @@ public class UnifiedDispatchController {
                     Long.toString(orderId), 1L, cityCode, Long.toString(passenger.id()),
                     originLng, originLat, originAddress, destLng, destLat, destAddress,
                     distanceMeters, durationSeconds, amount.movePointRight(2).longValue(), 30,
-                    Long.toString(actor.id())));
+                    Long.toString(driverId)));
             DispatchTask task = result.task();
             dispatch.put("attempted", true);
             dispatch.put("status", 200);
