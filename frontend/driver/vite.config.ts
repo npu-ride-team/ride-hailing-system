@@ -5,6 +5,8 @@ import { proxyTable } from '../vite.proxy';
 
 /** 司机端（:5174）。代理表与另外两端共用 frontend/vite.proxy.ts。 */
 export default defineConfig({
+  // 三端共用 frontend/.env.local（高德 Key 等）；workspace 下 Vite 默认只从子目录读 .env，需显式指向根目录
+  envDir: fileURLToPath(new URL('..', import.meta.url)),
   plugins: [vue()],
   resolve: {
     alias: [
