@@ -1,0 +1,26 @@
+loki.source.file "ride" {
+  targets = [
+    {__path__ = "/logs/pricing/requests.log", service = "pricing"},
+    {__path__ = "/logs/payment/requests.log", service = "payment"},
+  ]
+  forward_to = [loki.process.safe.receiver]
+}
+
+loki.process "safe" {
+  // Only export the route template, status and elapsed time from the access filters.
+  stage.regex {
+    expression = "(service=pricing requestId=|payment_request id=)[^ ]+ method=(?P<summary>[A-Z]+ route=[^ ]+ status=[0-9]{3} elapsed(Ms|Micros)=[0-9]+)$"
+  }
+  stage.labels { values = {safe = "summary"} }
+  stage.match {
+    selector = "{service=~\".+\", safe=\"\"}"
+    action   = "drop"
+  }
+  stage.output { source = "summary" }
+  stage.label_drop { values = ["safe", "filename"] }
+  forward_to = [loki.write.ride.receiver]
+}
+
+loki.write "ride" {
+  endpoint { url = "http://loki:3100/loki/api/v1/push" }
+}

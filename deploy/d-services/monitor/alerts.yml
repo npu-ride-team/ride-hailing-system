@@ -1,0 +1,22 @@
+groups:
+  - name: ride-d
+    rules:
+      - alert: DServiceDown
+        expr: up{job="ride-d"} == 0
+        for: 1m
+        annotations: {summary: "服务无法采集指标"}
+      - alert: DPaymentProblems
+        expr: sum by (instance) (d_payments_window{state=~"FAILED|UNKNOWN"}) >= 3
+        for: 30s
+        annotations: {summary: "近 15 分钟至少 3 笔支付失败或待确认"}
+      - alert: DOutboxBacklog
+        expr: d_events_pending > 10 or d_events_dead > 0
+        for: 1m
+        annotations: {summary: "资金通知积压或投递失败"}
+      - alert: DBookMismatch
+        expr: d_reconciliation_mismatches > 0
+        annotations: {summary: "最近一次对账不一致"}
+      - alert: DReconciliationLate
+        expr: time() - d_reconciliation_timestamp_seconds > 180 or absent(d_reconciliation_timestamp_seconds)
+        for: 3m
+        annotations: {summary: "请检查对账任务是否正常运行"}

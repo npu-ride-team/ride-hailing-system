@@ -1,0 +1,59 @@
+# Private D profile. Requires D_MONITOR_TOKEN (>=32 chars) and D_GRAFANA_PASSWORD.
+secrets:
+  monitor_token:
+    environment: D_MONITOR_TOKEN
+services:
+  pricing:
+    environment:
+      D_MONITOR_TOKEN: ${D_MONITOR_TOKEN:?generate a monitoring token}
+      LOGGING_FILE_NAME: /var/log/ride/requests.log
+    volumes: [pricing-log:/var/log/ride]
+  payment:
+    environment:
+      D_MONITOR_TOKEN: ${D_MONITOR_TOKEN}
+      LOGGING_FILE_NAME: /var/log/ride/requests.log
+    volumes: [payment-log:/var/log/ride]
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    secrets: [monitor_token]
+    volumes:
+      - ./monitor/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitor/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - d-metrics:/prometheus
+    ports: ["127.0.0.1:9090:9090"]
+  alerts:
+    image: prom/alertmanager:v0.28.1
+    volumes: [./monitor/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro]
+    ports: ["127.0.0.1:9093:9093"]
+  receiver:
+    image: python:3.12-alpine
+    volumes: [./monitor/receiver.py:/receiver.py:ro]
+    command: ["python", "-u", "/receiver.py"]
+  loki:
+    image: grafana/loki:3.5.3
+    command: ["-config.file=/etc/loki/local-config.yaml"]
+    volumes: [d-logs:/loki]
+  alloy:
+    image: grafana/alloy:v1.10.2
+    command: ["run", "--storage.path=/var/lib/alloy", "/etc/alloy/config.alloy"]
+    volumes:
+      - ./monitor/config.alloy:/etc/alloy/config.alloy:ro
+      - pricing-log:/logs/pricing:ro
+      - payment-log:/logs/payment:ro
+      - d-positions:/var/lib/alloy
+  grafana:
+    image: grafana/grafana:12.1.1
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${D_GRAFANA_PASSWORD:?generate an isolated password}
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+    ports: ["127.0.0.1:3000:3000"]
+    volumes:
+      - ./monitor/sources.yml:/etc/grafana/provisioning/datasources/ride.yml:ro
+      - ./monitor/provider.yml:/etc/grafana/provisioning/dashboards/ride.yml:ro
+      - ./monitor/ride.json:/etc/ride/ride.json:ro
+volumes:
+  pricing-log:
+  payment-log:
+  d-logs:
+  d-positions:
+  d-metrics:

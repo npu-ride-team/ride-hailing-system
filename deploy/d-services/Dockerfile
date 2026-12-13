@@ -2,6 +2,7 @@
 FROM eclipse-temurin:17-jre-jammy AS service
 ARG SERVICE
 WORKDIR /app
+RUN mkdir -p /var/log/ride && chown 10001:10001 /var/log/ride
 COPY services/${SERVICE}/target/${SERVICE}-service.jar /app/service.jar
 USER 10001:10001
 ENTRYPOINT ["java","-jar","/app/service.jar"]
