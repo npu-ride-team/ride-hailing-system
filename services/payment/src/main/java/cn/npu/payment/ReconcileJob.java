@@ -3,7 +3,6 @@ package cn.npu.payment;
 import java.time.Instant;
 import java.util.Map;
 import org.slf4j.*;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -18,7 +17,6 @@ class ReconcileJob {
         this.reconciliation = reconciliation;
     }
 
-    @Scheduled(fixedDelayString="${funds.reconcile-delay-ms:60000}",initialDelayString="${funds.reconcile-delay-ms:60000}")
     void inspect(){
         int accounts = wallets.differences().size();
         long items = reconciliation.inspect().count();

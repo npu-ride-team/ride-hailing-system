@@ -1,0 +1,37 @@
+# The public server exposes only existing /api paths. The internal server is not published.
+server {
+    listen 80;
+    root /usr/share/nginx/html;
+    client_max_body_size 64k;
+    location = /api/session {
+        proxy_set_header X-Internal-Token "${D_INTERNAL_TOKEN}";
+        proxy_pass http://peer:8099/internal/identity;
+    }
+    location ~ ^/pricing/api/pricing/quotes/?$ {
+        rewrite ^/pricing/api/pricing/quotes/$ /pricing/api/pricing/quotes break;
+        proxy_set_header X-Internal-Token "";
+        proxy_pass http://lab:8097;
+    }
+    location ~ ^/payment/api/finance/orders/[0-9]+/payments/?$ {
+        rewrite ^(/payment/api/finance/orders/[0-9]+/payments)/$ $1 break;
+        proxy_set_header X-Internal-Token "";
+        proxy_pass http://lab:8097;
+    }
+    location /pricing/api/pricing/ {
+        proxy_set_header X-Internal-Token "";
+        proxy_pass http://pricing:8091/api/pricing/;
+    }
+    location /payment/api/finance/ {
+        proxy_set_header X-Internal-Token "";
+        proxy_pass http://payment:8092/api/finance/;
+    }
+    location / { try_files $uri $uri/ =404; }
+}
+server {
+    listen 8098;
+    location = /internal/events { proxy_pass http://lab:8097; }
+    location ~ ^/internal/channel/(payments|refunds)/ { proxy_pass http://lab:8097; }
+    location = /internal/routes/demo-route { proxy_pass http://lab:8097; }
+    location /internal/ { proxy_pass http://peer:8099; }
+    location / { return 404; }
+}

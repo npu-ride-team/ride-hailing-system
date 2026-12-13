@@ -3,7 +3,6 @@ package cn.npu.payment;
 import java.util.Map;
 import org.slf4j.*;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -17,7 +16,6 @@ class ChannelFollowup {
 
     ChannelFollowup(Store store,Peers peers,Funds funds){this.store=store; this.peers=peers; this.funds=funds;}
 
-    @Scheduled(fixedDelayString="${funds.poll-delay-ms:10000}",initialDelayString="${funds.poll-delay-ms:10000}")
     void poll(){
         paymentCursor=check("payments","UNKNOWN",paymentCursor);
         refundCursor=check("refunds","PROCESSING",refundCursor);

@@ -8,7 +8,6 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 import static cn.npu.payment.Store.conflict;
@@ -40,7 +39,6 @@ class Outbox {
         this.leaseSeconds = leaseSeconds;
     }
 
-    @Scheduled(fixedDelayString="${outbox.delay}", initialDelayString="${outbox.delay}")
     void deliver() {
         List<String> due = store.db.queryForList("""
                 SELECT event_id FROM fund_events WHERE state='READY' AND next_attempt<=CURRENT_TIMESTAMP(3)
