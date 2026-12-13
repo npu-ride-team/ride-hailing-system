@@ -5,6 +5,8 @@ import { proxyTable } from '../vite.proxy';
 
 /** 乘客端（:5173）。C 负责地图选点/路线/车辆跟踪；下单与支付页面由 A/D 挂载。 */
 export default defineConfig({
+  // 三端共用 frontend/.env.local（高德 Key 等）；workspace 下 Vite 默认只从子目录读 .env，需显式指向根目录
+  envDir: fileURLToPath(new URL('..', import.meta.url)),
   plugins: [vue()],
   resolve: {
     alias: [
