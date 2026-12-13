@@ -2,7 +2,7 @@
   <modelVersion>4.0.0</modelVersion>
   <parent><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-parent</artifactId><version>2.7.18</version><relativePath/></parent>
   <groupId>cn.npu.ride</groupId><artifactId>pricing-service</artifactId><version>1.0.0</version>
-  <properties><java.version>17</java.version><pricing.artifactName>pricing-service</pricing.artifactName></properties>
+  <properties><java.version>17</java.version><pricing.artifactName>pricing-service</pricing.artifactName><d.buildDir>target</d.buildDir></properties>
   <dependencies>
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-web</artifactId></dependency>
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-jdbc</artifactId></dependency>
@@ -13,5 +13,57 @@
     <dependency><groupId>com.mysql</groupId><artifactId>mysql-connector-j</artifactId><scope>runtime</scope></dependency>
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-test</artifactId><scope>test</scope></dependency>
   </dependencies>
-  <build><finalName>${pricing.artifactName}</finalName><plugins><plugin><groupId>org.springframework.boot</groupId><artifactId>spring-boot-maven-plugin</artifactId></plugin></plugins></build>
+  <build><directory>${d.buildDir}</directory><finalName>${pricing.artifactName}</finalName><plugins><plugin><groupId>org.springframework.boot</groupId><artifactId>spring-boot-maven-plugin</artifactId></plugin></plugins></build>
+  <profiles>
+    <!-- Only the D lab requests these tools. Normal service builds keep the same classpath. -->
+    <profile>
+      <id>quality</id>
+      <properties><d.buildDir>target/quality</d.buildDir></properties>
+      <dependencies>
+        <dependency><groupId>org.jacoco</groupId><artifactId>org.jacoco.agent</artifactId><classifier>runtime</classifier><version>0.8.12</version><scope>test</scope></dependency>
+        <dependency><groupId>com.tngtech.archunit</groupId><artifactId>archunit</artifactId><version>1.3.0</version><scope>test</scope></dependency>
+        <dependency><groupId>net.jqwik</groupId><artifactId>jqwik</artifactId><version>1.7.4</version><scope>test</scope></dependency>
+      </dependencies>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.codehaus.mojo</groupId><artifactId>build-helper-maven-plugin</artifactId><version>3.6.0</version>
+            <executions><execution><id>lab-tests</id><phase>generate-test-sources</phase>
+              <goals><goal>add-test-source</goal></goals>
+              <configuration><sources><source>src/quality/java</source></sources></configuration>
+            </execution></executions>
+          </plugin>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId><artifactId>maven-surefire-plugin</artifactId>
+            <!-- A relative data path avoids native Java agent argument encoding issues on Windows. -->
+            <configuration>
+              <argLine>"-javaagent:${settings.localRepository}/org/jacoco/org.jacoco.agent/0.8.12/org.jacoco.agent-0.8.12-runtime.jar=destfile=target/quality/jacoco.exec,append=false"</argLine>
+            </configuration>
+          </plugin>
+          <plugin>
+            <groupId>org.jacoco</groupId><artifactId>jacoco-maven-plugin</artifactId><version>0.8.12</version>
+            <executions>
+              <execution><id>report</id><phase>verify</phase><goals><goal>report</goal></goals></execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <groupId>org.cyclonedx</groupId><artifactId>cyclonedx-maven-plugin</artifactId><version>2.9.1</version>
+            <executions><execution><phase>verify</phase><goals><goal>makeBom</goal></goals>
+              <configuration><outputFormat>json</outputFormat><includeTestScope>false</includeTestScope></configuration>
+            </execution></executions>
+          </plugin>
+          <plugin>
+            <groupId>org.pitest</groupId><artifactId>pitest-maven</artifactId><version>1.17.4</version>
+            <dependencies><dependency><groupId>org.pitest</groupId><artifactId>pitest-junit5-plugin</artifactId><version>1.2.1</version></dependency></dependencies>
+            <configuration>
+              <targetClasses><param>cn.npu.pricing.Fares$Rule</param></targetClasses>
+              <targetTests><param>cn.npu.pricing.RoundingBoundaryTest</param></targetTests>
+              <outputFormats><param>HTML</param><param>XML</param></outputFormats>
+              <timestampedReports>false</timestampedReports>
+            </configuration>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+  </profiles>
 </project>

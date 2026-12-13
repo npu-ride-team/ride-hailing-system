@@ -68,6 +68,7 @@ output/
 .agents/
 .aws/
 __pycache__/
+services/pricing/.jqwik-database
 
 # --- 操作系统 ---
 .DS_Store
