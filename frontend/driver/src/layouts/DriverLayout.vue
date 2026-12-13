@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, watch } from 'vue';
 import { useRouter } from 'vue-router';
-import { ToastHost, toast } from '@rh/ui-mobile';
+import { RhIcon, toast } from '@rh/ui-mobile';
 import { get } from '@rh/api';
 import type { CityView } from '@rh/api';
 import { useSession } from '../stores/session';
@@ -164,142 +164,94 @@ async function alignToOperatingCity(): Promise<CityView | null> {
 <template>
   <div class="layout">
     <header class="top">
-      <div class="top__left">
-        <i class="dot" :class="`dot--${workbench.phase.toLowerCase()}`" />
-        <strong>{{ statusText }}</strong>
-      </div>
-      <div class="top__right">
-        <button class="chip" @click="router.push('/cities')">{{ cityLabel }}</button>
-        <span class="sse" :class="`sse--${realtime.state}`">实时 {{ sseLabel }}</span>
-        <button class="chip chip--ghost" @click="signOut">退出</button>
-      </div>
+      <span class="xj-brand">行间</span>
+      <span class="terminal">司机端</span>
+      <button class="city" @click="router.push('/cities')">{{ cityLabel }}</button>
+      <span class="phase">{{ statusText }}</span>
+      <button class="sse" :class="{ connected: realtime.state === 'open' }" @click="router.push('/realtime')">
+        <RhIcon name="pulse" :size="16" /> {{ sseLabel }}
+      </button>
+      <button @click="signOut">退出</button>
     </header>
-
     <main class="content">
       <router-view />
     </main>
-
-    <nav class="tabbar">
-      <router-link to="/workbench" class="tabbar__item">工作台</router-link>
-      <router-link to="/cities" class="tabbar__item">运营城市</router-link>
-      <router-link to="/realtime" class="tabbar__item">实时链路</router-link>
-      <FinanceEntry class="tabbar__item" terminal="driver" :token="session.identity?.token">钱包</FinanceEntry>
+    <nav class="tabbar" aria-label="司机服务">
+      <router-link to="/workbench"><RhIcon name="car" />工作台</router-link>
+      <router-link to="/cities"><RhIcon name="pin" />运营城市</router-link>
+      <router-link to="/realtime"><RhIcon name="pulse" />实时链路</router-link>
+      <FinanceEntry terminal="driver" :token="session.identity?.token"><RhIcon name="wallet" />钱包</FinanceEntry>
     </nav>
-
-    <ToastHost />
   </div>
 </template>
 
 <style scoped>
 .layout {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-rows: auto minmax(0,1fr) auto;
+  background: white;
   height: 100%;
-  background: var(--rh-bg-page);
+}
+.top, .tabbar, .sse, .tabbar > * {
+  display: flex;
+  align-items: center;
 }
 .top {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--rh-space-2);
-  padding: 8px var(--rh-space-3);
-  background: #fff;
+  height: 58px;
+  gap: 14px;
+  padding: 0 18px;
+  font-size: 13px;
   border-bottom: 1px solid var(--rh-line);
-  position: relative;
-  z-index: 10;
 }
-.top__left {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--rh-font-caption);
-}
-.top__right {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--rh-text-4);
-}
-.dot--idle {
-  background: var(--rh-success);
-  box-shadow: 0 0 0 3px rgba(0, 181, 120, 0.15);
-}
-.dot--pushed {
-  background: var(--rh-primary);
-  animation: blink 1s infinite;
-}
-.dot--pickup,
-.dot--arrived,
-.dot--trip,
-.dot--settle {
-  background: var(--rh-info);
-}
-@keyframes blink {
-  50% {
-    opacity: 0.35;
-  }
-}
-.chip {
-  height: 26px;
-  padding: 0 10px;
-  border-radius: var(--rh-radius-pill);
-  background: var(--rh-bg-page);
-  color: var(--rh-text-2);
-  font-size: var(--rh-font-tiny);
-}
-.chip--ghost {
-  background: #fff;
-  border: 1px solid var(--rh-line);
-}
-.sse {
-  height: 26px;
-  display: inline-flex;
-  align-items: center;
-  padding: 0 8px;
-  border-radius: var(--rh-radius-pill);
-  font-size: 10px;
-  background: #f2f3f5;
-  color: var(--rh-text-3);
-}
-.sse--open {
-  background: #e8f9f1;
-  color: var(--rh-success);
-}
-.sse--reconnecting {
-  background: #fff7e6;
-  color: var(--rh-warning);
-}
-.content {
-  flex: 1;
-  min-height: 0;
-  position: relative;
-  overflow: hidden;
-}
+.top button { min-height: 40px; font-size: inherit; }
+.terminal, .city { display: none; }
+.phase { margin-left: auto; font-weight: 600; }
+.sse { gap: 5px; color: var(--rh-text-2); }
+.sse.connected { color: var(--rh-success); }
+.content { overflow: auto; }
 .tabbar {
-  flex: none;
-  display: grid;
-  grid-auto-columns: 1fr;
-  grid-auto-flow: column;
-  height: calc(var(--rh-tabbar-h) + var(--rh-safe-bottom));
+  height: calc(62px + var(--rh-safe-bottom));
   padding-bottom: var(--rh-safe-bottom);
-  background: #fff;
   border-top: 1px solid var(--rh-line);
 }
-.tabbar__item {
-  display: grid;
-  place-items: center;
-  font-size: var(--rh-font-caption);
-  color: var(--rh-text-3);
+.tabbar > * {
+  height: 100%;
+  flex-direction: column;
+  flex: 1;
+  justify-content: center;
+  gap: 4px;
+  color: var(--rh-text-2);
+  font-size: 12px;
   text-decoration: none;
 }
-.tabbar__item.router-link-active {
-  color: var(--rh-primary);
-  font-weight: 600;
+.tabbar .router-link-active, .tabbar > *:hover { color: var(--rh-primary); font-weight: 600; }
+@media (max-width: 365px) {
+  .top { padding: 0 12px; gap: 9px; font-size: 12px; }
+  .sse svg { display: none; }
+}
+@media (min-width: 820px) {
+  .layout {
+    max-width: 1140px;
+    margin: auto;
+    height: min(100%, 574px);
+    grid-template-rows: 68px minmax(0,1fr);
+    grid-template-columns: auto 1fr;
+    border: 1px solid var(--rh-line);
+    border-radius: var(--rh-radius-l);
+    box-shadow: var(--rh-shadow-card);
+    overflow: hidden;
+  }
+  .top, .tabbar { grid-area: 1/1/2/3; height: 68px; }
+  .top { padding: 0 26px; gap: 18px; }
+  .terminal { display: inline; padding-left: 14px; border-left: 1px solid var(--rh-line); color: var(--rh-text-2); }
+  .tabbar { margin-left: 208px; border: 0; justify-self: start; gap: 25px; }
+  .tabbar > * { flex: none; font-size: 14px; border-bottom: 3px solid transparent; padding-top: 3px; }
+  .tabbar svg { display: none; }
+  .tabbar .router-link-active { color: var(--rh-text-1); border-color: var(--rh-primary); }
+  .content { grid-column: span 2; }
+}
+@media (min-width: 1024px) {
+  .city { display: block; margin-left: auto; }
+  .phase { margin-left: 0; }
 }
 </style>

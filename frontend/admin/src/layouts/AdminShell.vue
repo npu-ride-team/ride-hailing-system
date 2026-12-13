@@ -2,26 +2,18 @@
 import { useRouter } from 'vue-router';
 import { useSession } from '../stores/session';
 import FinanceEntry from '../../../d/links/FinanceEntry.vue';
+import LineIcon from '../../../d/src/brand/LineIcon.vue';
+import '../../../d/src/brand/admin.css';
 
-/**
- * 管理端公共布局（C 负责的骨架）。
- *
- * 约定：其他成员在 `src/views/` 下新增页面，并在 `router/index.ts` 的 AdminShell children
- * 里追加一条路由即可；左侧菜单里的"待接入"就是留给他们的位置。
- */
 const router = useRouter();
 const session = useSession();
 
-const menus = [
-  { path: '/dispatch/monitor', label: '派单监控', owner: 'C', enabled: true },
-  { path: '/orders', label: '订单管理', owner: 'A', enabled: false },
-  { path: '/drivers', label: '司机与车辆', owner: 'B', enabled: false },
-  ...(import.meta.env.VITE_D_PORTAL === 'true' ? [] : [{ path: '/cities', label: '城市与价格', owner: 'D', enabled: false }]),
+// 在路由挂载完成后再启用对应入口。
+const pending = [
+  { label: '订单管理', icon: 'orders' },
+  { label: '司机与车辆', icon: 'drivers' },
+  ...(import.meta.env.VITE_D_PORTAL === 'true' ? [] : [{ label: '城市与价格', icon: 'pricing' }]),
 ];
-
-function go(path: string, enabled: boolean) {
-  if (enabled) void router.push(path);
-}
 
 function signOut() {
   session.signOut();
@@ -30,86 +22,95 @@ function signOut() {
 </script>
 
 <template>
-  <div class="shell">
-    <aside class="side">
-      <h1 class="side__brand">网约车 · 管理端</h1>
-      <nav class="side__nav">
-        <button
-          v-for="menu in menus"
-          :key="menu.path"
-          class="side__item"
-          :class="{ 'side__item--disabled': !menu.enabled }"
-          @click="go(menu.path, menu.enabled)"
-        >
-          <span>{{ menu.label }}</span>
-          <small>{{ menu.enabled ? menu.owner : `${menu.owner} 待接入` }}</small>
-        </button>
-      </nav>
-      <FinanceEntry class="side__item" terminal="admin" :token="session.identity?.token">城市与资金</FinanceEntry>
-      <button class="side__signout" @click="signOut">退出登录</button>
-    </aside>
-
-    <main class="main">
-      <RouterView />
-    </main>
-  </div>
+  <header>
+    <div class="page topbar">
+      <span class="xj-brand">行间</span>
+      <span class="role">管理端</span>
+      <span class="account"><span aria-hidden="true">管</span>账号 #{{ session.identity?.userId }}</span>
+      <button @click="signOut"><LineIcon name="exit" />退出登录</button>
+    </div>
+  </header>
+  <main class="page xj-console">
+    <nav aria-label="管理功能">
+      <span class="nav-label">运营</span>
+      <button :aria-current="$route.name === 'dispatch-monitor' ? 'page' : undefined"
+        @click="router.push('/dispatch/monitor')">
+        <LineIcon name="dispatch" />派单监控
+      </button>
+      <FinanceEntry terminal="admin" :token="session.identity?.token">
+        <LineIcon name="pricing" />城市与资金
+      </FinanceEntry>
+      <span class="nav-label">待接入</span>
+      <button v-for="menu in pending" :key="menu.icon" disabled>
+        <LineIcon :name="menu.icon" />{{ menu.label }}
+      </button>
+    </nav>
+    <RouterView />
+  </main>
 </template>
 
 <style scoped>
-.shell {
-  display: grid;
-  grid-template-columns: 220px 1fr;
-  height: 100%;
-  background: var(--rh-bg-page);
+.page {
+  max-width: 1440px;
+  margin-inline: auto;
+  padding-inline: clamp(16px, 3vw, 44px);
 }
-.side {
-  background: #1f2126;
-  color: #fff;
-  display: flex;
-  flex-direction: column;
-  padding: var(--rh-space-4) var(--rh-space-3);
-  gap: var(--rh-space-4);
+header {
+  background: white;
+  border-bottom: 1px solid var(--rh-line);
 }
-.side__brand {
-  margin: 0;
-  font-size: 15px;
-  letter-spacing: 0.5px;
-}
-.side__nav {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  flex: 1;
-}
-.side__item {
+.topbar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 10px 12px;
-  border-radius: var(--rh-radius-s);
-  color: rgba(255, 255, 255, 0.86);
+  height: 64px;
+  gap: 18px;
+}
+.role {
+  border-left: 1px solid var(--rh-line);
+  padding-left: 18px;
   font-size: 14px;
-  text-align: left;
 }
-.side__item:hover {
-  background: rgba(255, 255, 255, 0.08);
-}
-.side__item--disabled {
-  color: rgba(255, 255, 255, 0.38);
-  cursor: not-allowed;
-}
-.side__item small {
-  font-size: 11px;
-  opacity: 0.6;
-}
-.side__signout {
-  color: rgba(255, 255, 255, 0.6);
+.account {
+  margin-left: auto;
+  color: var(--rh-text-2);
   font-size: 13px;
-  text-align: left;
-  padding: 8px 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.main {
-  overflow-y: auto;
-  padding: var(--rh-space-5);
+.account span {
+  display: inline-block;
+  margin-right: 9px;
+  width: 32px;
+  line-height: 32px;
+  border-radius: 50%;
+  text-align: center;
+  font-weight: 600;
+  background: #f8dfcf;
+  color: #813928;
+}
+.topbar button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 42px;
+  white-space: nowrap;
+  color: var(--rh-text-2);
+  font-size: 13px;
+}
+.topbar button:hover { color: var(--rh-primary); }
+main { padding-block: 22px 40px; }
+@media (max-width: 560px) {
+  .topbar { height: 56px; gap: 10px; }
+  .account span { display: none; }
+  .role { padding-left: 10px; font-size: 13px; }
+  main { padding-top: 12px; }
+}
+@media (max-width: 390px) {
+  .topbar button { margin-left: auto; }
+  .account { display: none; }
+}
+@media (max-width: 1023px) {
+  nav:not(:has(button:nth-of-type(2):enabled)) { display: none; }
 }
 </style>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 
-/** 订单/任务状态标签。颜色语义：进行中=橙、成功=绿、危险=红、中性=灰。 */
+/** 订单/任务状态标签。颜色语义：进行中=朱砂红、成功=绿、危险=红、中性=灰。 */
 const props = defineProps<{ status: number | string; text?: string }>();
 
 const label = computed(() => {
@@ -46,7 +46,7 @@ const tone = computed(() => {
 }
 .rh-tag--primary {
   background: var(--rh-primary-weak);
-  color: var(--rh-primary);
+  color: var(--rh-primary-press);
 }
 .rh-tag--warning {
   background: #fff7e6;
@@ -57,7 +57,7 @@ const tone = computed(() => {
   color: var(--rh-success);
 }
 .rh-tag--muted {
-  background: #f2f3f5;
+  background: var(--rh-bg-page);
   color: var(--rh-text-3);
 }
 </style>

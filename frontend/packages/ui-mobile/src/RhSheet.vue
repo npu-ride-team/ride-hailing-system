@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** 底部抽屉：滴滴式（顶部圆角 20 + 把手 + 上滑阴影）。 */
+/** 底部抽屉：手机上拉，桌面居中。 */
 const props = withDefaults(
   defineProps<{ modelValue: boolean; title?: string; closable?: boolean; height?: string }>(),
   { title: '', closable: true, height: 'auto' },
@@ -17,7 +17,7 @@ function close() {
     <Transition name="rh-sheet">
       <div v-if="modelValue" class="rh-sheet-root">
         <div class="rh-sheet-mask" @click="closable && close()" />
-        <div class="rh-sheet" :style="{ height: props.height }">
+        <div class="rh-sheet" role="dialog" aria-modal="true" :aria-label="title" @keydown.esc="closable && close()" :style="{ height: props.height }">
           <div class="rh-sheet__handle" />
           <header v-if="title || $slots.header" class="rh-sheet__header">
             <slot name="header">
@@ -81,6 +81,8 @@ function close() {
   font-weight: 600;
 }
 .rh-sheet__close {
+  width: 38px;
+  height: 38px;
   font-size: 24px;
   line-height: 1;
   color: var(--rh-text-3);
@@ -107,5 +109,10 @@ function close() {
 .rh-sheet-enter-from .rh-sheet,
 .rh-sheet-leave-to .rh-sheet {
   transform: translateY(100%);
+}
+@media (min-width: 600px) {
+  .rh-sheet-root { justify-content: center; align-items: center; }
+  .rh-sheet { width: 466px; border-radius: 16px; padding: 6px 8px; }
+  .rh-sheet__handle { display: none; }
 }
 </style>

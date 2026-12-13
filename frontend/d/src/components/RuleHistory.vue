@@ -103,7 +103,8 @@ function dates({ schedule }) {
 </template>
 
 <style scoped>
-table { width: 100%; table-layout: fixed; font-size: .85rem; overflow-wrap: anywhere; }
-th, td { text-align: right; padding: .35rem .1rem; border-bottom: 1px solid #dbe4e2; }
+thead { background: var(--rh-bg-page); }
+table { border-collapse: collapse; width: 100%; table-layout: fixed; font-size: .85rem; overflow-wrap: anywhere; }
+th, td { text-align: right; padding: .35rem .1rem; border-bottom: 1px solid var(--rh-line); }
 th:first-child { text-align: left; }
 </style>

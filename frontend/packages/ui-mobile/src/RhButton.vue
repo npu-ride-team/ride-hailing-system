@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** 主/次/危险按钮：滴滴风格大圆角 + 52 高 + 按压态。 */
+/** 主/次/危险按钮：使用行间统一尺寸和按压态。 */
 withDefaults(
   defineProps<{
     type?: 'primary' | 'secondary' | 'ghost' | 'danger';
@@ -39,7 +39,7 @@ function onClick() {
   height: var(--rh-btn-h);
   padding: 0 var(--rh-space-5);
   border-radius: var(--rh-btn-radius);
-  font-size: var(--rh-font-subtitle);
+  font-size: var(--rh-font-body);
   font-weight: 600;
   transition: transform 0.08s ease, background 0.15s ease, opacity 0.15s ease;
 }
@@ -52,7 +52,7 @@ function onClick() {
   border-radius: var(--rh-radius-m);
 }
 .rh-btn--small {
-  height: 32px;
+  height: 38px;
   padding: 0 var(--rh-space-3);
   font-size: var(--rh-font-caption);
   border-radius: var(--rh-radius-s);
@@ -61,13 +61,14 @@ function onClick() {
   background: var(--rh-primary);
   color: #fff;
 }
+.rh-btn--primary:hover:not(:disabled) { background: var(--rh-primary-press); }
 .rh-btn--primary:active {
   background: var(--rh-primary-press);
   transform: scale(0.99);
 }
 .rh-btn--secondary {
   background: var(--rh-primary-weak);
-  color: var(--rh-primary);
+  color: var(--rh-primary-press);
 }
 .rh-btn--ghost {
   background: #fff;
@@ -77,7 +78,7 @@ function onClick() {
 .rh-btn--danger {
   background: #fff;
   color: var(--rh-danger);
-  border: 1px solid rgba(255, 49, 65, 0.3);
+  border: 1px solid var(--rh-danger);
 }
 .rh-btn:disabled {
   opacity: 0.5;

@@ -36,12 +36,9 @@ test('乘客按订单查询关联报价，逐项核对五元差额及其计价�
     price: vi.fn(async (path) => (path === '/cities' ? [] : explanation)),
     finance: vi.fn(async () => ({})),
   }
-  const view = mount(Passenger, { props: { client, orderId: '43' } })
+  const view = mount(Passenger, { props: { client, orderId: '43', active: 'bill' } })
   await flushPromises()
-  await view
-    .findAll('button')
-    .find((b) => b.text() === '查询账单')
-    .trigger('click')
+  await view.get('form[aria-label="查询行程账单"]').trigger('submit')
   await flushPromises()
   expect(client.price).toHaveBeenCalledWith('/orders/43/fare-explanation')
   const comparison = view.getComponent(FareComparison)

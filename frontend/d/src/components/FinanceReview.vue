@@ -155,6 +155,8 @@ li {
 .text {
   margin-top: 0.35rem;
   text-decoration: underline;
+  text-decoration-color: #e7b5a8;
+  overflow-wrap: anywhere;
   text-underline-offset: 0.18rem;
 }
 </style>

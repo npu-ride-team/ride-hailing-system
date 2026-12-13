@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
-import { RhButton, toast } from '@rh/ui-mobile';
+import { RhButton, RhIcon, toast } from '@rh/ui-mobile';
 import { http } from '@rh/api';
 import { useSession } from '../../stores/session';
 
@@ -15,6 +15,7 @@ const session = useSession();
 const username = ref('');
 const password = ref('');
 const busy = ref(false);
+const visible = ref(false);
 
 async function login() {
   await authenticate(false);
@@ -65,87 +66,77 @@ async function authenticate(register: boolean) {
 </script>
 
 <template>
-  <div class="login">
-    <header class="login__head">
-      <h1>司机端</h1>
-      <p class="muted">使用统一账号登录，订单、计价与实时链路共用一套后端</p>
-    </header>
-
-    <div class="form">
-      <label class="field">
-        <span>司机账号</span>
-        <input v-model="username" autocomplete="username" placeholder="3–40 位字母、数字或下划线" />
-      </label>
-      <label class="field">
-        <span>密码</span>
-        <input v-model="password" type="password" autocomplete="current-password" placeholder="至少 8 位" />
-      </label>
-      <RhButton :loading="busy" @click="login">登录并进入工作台</RhButton>
-      <button class="register" :disabled="busy" @click="registerAndEnter">注册新司机并进入</button>
-      <p class="hint">
-        本地演示会自动把新司机标记为审核通过。生产环境关闭
-        <code>RH_DEMO_ENABLED</code> 后必须走管理端审核。
-      </p>
-    </div>
-  </div>
+  <main class="login">
+    <section>
+      <header><span class="xj-brand">行间</span><span class="terminal">司机端</span></header>
+      <div class="scene" />
+      <form @submit.prevent="login">
+        <h1>司机登录</h1>
+        <label>
+          司机账号
+          <input v-model="username" autocomplete="username" placeholder="3–40 位字母、数字或下划线" />
+        </label>
+        <label>
+          密码
+          <input v-model="password" :type="visible ? 'text' : 'password'" autocomplete="current-password" placeholder="至少 8 位" />
+          <button type="button" class="eye" :aria-label="visible ? '隐藏密码' : '显示密码'" @click="visible = !visible">
+            <RhIcon :name="visible ? 'hidden' : 'eye'" />
+          </button>
+        </label>
+        <RhButton :loading="busy">登录并进入工作台 <RhIcon name="arrow" /></RhButton>
+        <button type="button" class="register" :disabled="busy" @click="registerAndEnter">注册新司机并进入</button>
+        <p class="muted">出车前需通过资质审核，本地演示可开启自动审核。</p>
+      </form>
+    </section>
+  </main>
 </template>
 
 <style scoped>
-.login {
-  min-height: 100%;
-  padding: var(--rh-space-6) var(--rh-space-4) calc(var(--rh-space-6) + var(--rh-safe-bottom));
+.login { margin: auto; display: grid; place-items: center; }
+section {
+  width: min(100%, 1120px);
+  display: grid;
+  background: white;
+  overflow: hidden;
+}
+header {
   display: flex;
-  flex-direction: column;
-  gap: var(--rh-space-5);
-  background: linear-gradient(180deg, var(--rh-primary-weak), var(--rh-bg-page) 40%);
+  align-items: center;
+  gap: 20px;
+  height: 62px;
+  padding: 0 24px;
+  border-bottom: 1px solid var(--rh-line);
 }
-.login__head h1 {
-  margin: 0;
-  font-size: var(--rh-font-display);
-}
-.login__head p {
-  margin: 6px 0 0;
-}
-.form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--rh-space-3);
-}
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font-size: var(--rh-font-caption);
-  color: var(--rh-text-2);
-}
-.field input {
-  height: 44px;
-  border: 1px solid var(--rh-line);
-  border-radius: var(--rh-radius-m);
-  padding: 0 var(--rh-space-3);
-  background: #fff;
-  outline: none;
-}
-.field input:focus {
-  border-color: var(--rh-primary);
-}
-.register {
-  height: 44px;
-  border: 1px solid var(--rh-primary);
-  border-radius: var(--rh-radius-m);
-  color: var(--rh-primary);
-  background: #fff;
-  font-weight: 600;
-}
-.hint {
-  margin: 0;
-  font-size: var(--rh-font-caption);
-  color: var(--rh-text-2);
-  line-height: 1.6;
-}
-code {
-  padding: 1px 4px;
-  border-radius: 4px;
+.terminal { font-size: 13px; color: var(--rh-text-2); padding-left: 16px; border-left: 1px solid var(--rh-line); }
+.scene { background: 67% center / cover url('../../../../d/src/brand/xian.webp'); height: 46vw; }
+form { display: flex; flex-direction: column; gap: 18px; padding: 24px 26px; }
+h1 { margin: 0 0 4px; font-size: 19px; }
+label { display: grid; gap: 8px; position: relative; font-size: 14px; }
+input {
+  min-width: 0;
+  height: 46px;
+  padding: 0 44px 0 14px;
   background: var(--rh-bg-page);
+  color: var(--rh-text-1);
+  border: 1px solid var(--rh-line);
+  border-radius: 9px;
+}
+.eye { position: absolute; right: 0; bottom: 0; width: 44px; height: 46px; color: var(--rh-text-2); }
+.register { color: var(--rh-primary-press); font-size: 14px; }
+.muted { margin: 0; padding-top: 14px; border-top: 1px dashed var(--rh-line); font-size: 12px; line-height: 1.7; }
+@media (max-width: 819px) {
+  .login, section { min-height: 100%; }
+  section { align-content: start; padding-bottom: var(--rh-safe-bottom); }
+}
+@media (min-width: 820px) {
+  section {
+    grid-template-columns: minmax(352px,39%) 1fr;
+    border: 1px solid var(--rh-line);
+    border-radius: 16px;
+    box-shadow: var(--rh-shadow-card);
+  }
+  header { grid-column: span 2; padding: 0 34px; height: 68px; }
+  form { grid-area: 2/1; padding: 32px 34px; }
+  .scene { height: auto; }
 }
 </style>

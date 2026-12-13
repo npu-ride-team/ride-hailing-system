@@ -86,17 +86,22 @@ function renderMarkers() {
     const existing = markerMap.get(spec.id);
     if (existing) {
       existing.setPosition(position);
-      continue;
+      if (existing.getTitle?.() === spec.label) continue;
+      existing.setMap(null);
+    }
+    const content = document.createElement('div');
+    content.className = 'rh-marker';
+    content.dataset.kind = spec.kind ?? '';
+    if (spec.label) {
+      const label = document.createElement('span');
+      label.textContent = spec.label;
+      content.append(label);
     }
     const marker = new AMap.Marker({
       position,
       title: spec.label,
-      offset: new AMap.Pixel(-13, -30),
-      content: `<div style="display:flex;flex-direction:column;align-items:center">
-        <div style="width:30px;height:30px;border-radius:50%;background:${spec.kind === 'driver' ? '#1677FF' : '#FF7A00'};
-          border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.25)"></div>
-        ${spec.label ? `<span style="margin-top:2px;font-size:11px;color:#141414;background:#fff;padding:1px 5px;border-radius:6px;box-shadow:0 1px 4px rgba(0,0,0,.12)">${spec.label}</span>` : ''}
-      </div>`,
+      offset: new AMap.Pixel(-10, -10),
+      content,
     });
     marker.setMap(map);
     markerMap.set(spec.id, marker);
@@ -124,7 +129,7 @@ function renderPolyline() {
   if (!polylineObj) {
     polylineObj = new AMap.Polyline({
       path: props.polyline,
-      strokeColor: '#FF7A00',
+      strokeColor: getComputedStyle(container.value!).getPropertyValue('--rh-primary').trim() || '#c94c36',
       strokeWeight: 6,
       strokeOpacity: 0.9,
       borderWeight: 2,
@@ -144,10 +149,12 @@ function renderPolyline() {
     <div ref="container" class="rh-map__canvas" />
     <div v-if="failed" class="rh-map__fallback">
       <slot name="fallback" :message="errorText">
-        <div class="rh-map__fallback-box">
-          <strong>地图加载失败</strong>
-          <p>{{ errorText }}</p>
-          <p class="hint">可继续使用地址搜索完成选点，不影响下单。</p>
+        <div class="rh-map__notice" :title="errorText" role="status">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2zm6-2v16m6-14v16" />
+          </svg>
+          地图暂不可用
         </div>
       </slot>
     </div>
@@ -159,8 +166,9 @@ function renderPolyline() {
   position: relative;
   width: 100%;
   height: 100%;
+  isolation: isolate;
   overflow: hidden;
-  background: #eef1f5;
+  background: #dae5e1;
 }
 .rh-map__canvas {
   width: 100%;
@@ -169,25 +177,57 @@ function renderPolyline() {
 .rh-map__fallback {
   position: absolute;
   inset: 0;
-  display: grid;
-  place-items: center;
-  padding: var(--rh-space-6);
-  background: repeating-linear-gradient(45deg, #f7f8fa, #f7f8fa 10px, #eef1f5 10px, #eef1f5 20px);
+  background: 72% center / cover url('../../../d/src/brand/xian.webp');
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-start;
+  padding: 14px;
 }
-.rh-map__fallback-box {
-  background: var(--rh-bg-card);
-  border-radius: var(--rh-radius-m);
-  padding: var(--rh-space-4);
+@media (max-width: 600px) {
+  .rh-map__fallback { background-position-x: 81%; }
+}
+.rh-map__notice {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 7px 10px;
+  font-size: 12px;
   box-shadow: var(--rh-shadow-card);
-  text-align: center;
-  max-width: 280px;
-}
-.rh-map__fallback-box p {
-  margin: var(--rh-space-2) 0 0;
+  border-radius: var(--rh-radius-s);
+  background: rgba(255,255,255,0.92);
   color: var(--rh-text-2);
-  font-size: var(--rh-font-caption);
 }
-.rh-map__fallback-box .hint {
-  color: var(--rh-text-3);
+.rh-map :deep(.rh-marker) {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 20px;
+  color: var(--rh-text-1);
+}
+.rh-map :deep(.rh-marker::before) {
+  content: '';
+  width: 14px;
+  height: 14px;
+  background: var(--rh-primary);
+  border: 3px solid white;
+  box-shadow: 0 2px 7px #202b3540;
+  border-radius: 5px;
+}
+.rh-map :deep(.rh-marker[data-kind='pickup']::before),
+.rh-map :deep(.rh-marker[data-kind='driver']::before) {
+  background: var(--rh-success);
+  border-radius: 50%;
+}
+.rh-map :deep(.rh-marker span) {
+  padding: 3px 7px;
+  background: white;
+  border-radius: 5px;
+  font-size: 12px;
+  margin-top: 5px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  max-width: 140px;
+  overflow: hidden;
+  box-shadow: var(--rh-shadow-card);
 }
 </style>

@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { MapCanvas } from '@rh/map';
-import { RhAmount, RhButton, toast } from '@rh/ui-mobile';
+import { RhAmount, RhButton, RhStops, toast } from '@rh/ui-mobile';
 import { formatDistance, formatDuration } from '@rh/tokens';
 import { get } from '@rh/api';
 import type { TrackView } from '@rh/api';
@@ -107,7 +107,7 @@ async function onPrimary() {
 </script>
 
 <template>
-  <div class="page">
+  <div class="page road-view">
     <MapCanvas
       class="map"
       :center="[position.current.lng, position.current.lat]"
@@ -116,7 +116,7 @@ async function onPrimary() {
       :zoom="15"
     />
 
-    <section class="card">
+    <section class="controls">
       <header class="row">
         <div>
           <p class="muted">{{ order?.orderId }} · v{{ order?.version }}</p>
@@ -125,10 +125,10 @@ async function onPrimary() {
         <RhAmount :fen="order?.estimatedAmountFen" size="large" />
       </header>
 
-      <div class="route">
-        <p class="route__line"><i class="dot dot--start" />{{ order?.originAddress || '上车点' }}</p>
-        <p class="route__line"><i class="dot dot--end" />{{ order?.destAddress || '目的地' }}</p>
-      </div>
+      <RhStops>
+        <template #origin>{{ order?.originAddress || '上车点' }}</template>
+        <template #destination>{{ order?.destAddress || '目的地' }}</template>
+      </RhStops>
 
       <div class="track">
         <span>轨迹点 {{ track?.totalPoints ?? 0 }}</span>
@@ -140,7 +140,7 @@ async function onPrimary() {
       <div class="actions">
         <RhButton
           :loading="workbench.actionPending"
-          :disabled="workbench.primaryAction?.disabled"
+          :disabled="!workbench.primaryAction || workbench.primaryAction.disabled"
           @click="onPrimary"
         >
           {{ workbench.primaryAction?.label ?? '当前无可执行操作' }}
@@ -154,55 +154,15 @@ async function onPrimary() {
 </template>
 
 <style scoped>
-.map {
-  position: absolute;
-  inset: 0;
-}
-.card {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: #fff;
-  border-radius: var(--rh-sheet-radius) var(--rh-sheet-radius) 0 0;
-  box-shadow: var(--rh-shadow-sheet);
-  padding: var(--rh-space-4);
-  display: flex;
-  flex-direction: column;
-  gap: var(--rh-space-3);
-}
-.route {
-  padding: var(--rh-space-2) var(--rh-space-3);
-  background: var(--rh-bg-page);
-  border-radius: var(--rh-radius-s);
-}
-.route__line {
-  display: flex;
-  align-items: center;
-  gap: var(--rh-space-2);
-  margin: 0;
-  font-size: var(--rh-font-caption);
-  line-height: 1.7;
-}
-.dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  flex: none;
-}
-.dot--start {
-  background: var(--rh-success);
-}
-.dot--end {
-  background: var(--rh-danger);
-}
 .track {
+  flex-wrap: wrap;
   display: flex;
   gap: var(--rh-space-3);
   font-size: var(--rh-font-caption);
   color: var(--rh-text-2);
 }
 .actions {
+  margin-top: auto;
   display: flex;
   flex-direction: column;
   gap: var(--rh-space-2);

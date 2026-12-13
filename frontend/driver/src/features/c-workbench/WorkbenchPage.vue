@@ -2,9 +2,9 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { MapCanvas } from '@rh/map';
-import { OrderPushSheet, RhAmount, RhButton, RhStatusTag, toast } from '@rh/ui-mobile';
-import { formatDistance, formatOnlineDuration } from '@rh/tokens';
-import { get, post, humanize } from '@rh/api';
+import { OrderPushSheet, RhAmount, RhButton, RhIcon, RhStops, toast } from '@rh/ui-mobile';
+import { formatOnlineDuration } from '@rh/tokens';
+import { type CityView, get, post, humanize } from '@rh/api';
 import { useWorkbench } from '../../stores/workbench';
 import { usePosition } from '../../stores/position';
 import { describeLocateFailure } from '../../utils/locate';
@@ -12,7 +12,7 @@ import { describeLocateFailure } from '../../utils/locate';
 /**
  * 司机工作台（C 核心页面）。
  *
- * 视觉：全屏地图 + 悬浮信息卡 + 底部操作区，贴近滴滴司机端。
+ * 桌面并排显示地图和操作，手机上操作区位于地图下方。
  * 逻辑：状态全部来自服务端（work-status / dispatch task / order），页面只做投影。
  */
 const router = useRouter();
@@ -24,6 +24,11 @@ const routeLoading = ref(false);
 const devBusy = ref(false);
 const devMode = import.meta.env.DEV;
 const showBackground = ref(false);
+const cities = ref<CityView[]>([]);
+const cityNames = computed(() => {
+  const codes = workbench.workStatus?.operatingCityCodes ?? [];
+  return codes.map(code => cities.value.find(city => city.cityCode === code)?.name || code).join(' / ');
+});
 
 const backgroundLabel = computed(() => {
   const pending = workbench.pendingCount;
@@ -86,10 +91,6 @@ const targetPoint = computed(() => {
 
 const onlineLabel = computed(() => formatOnlineDuration(workbench.workStatus?.onlineSecondsToday));
 const orderAmount = computed(() => workbench.order?.estimatedAmountFen ?? workbench.task?.estimatedAmountFen ?? null);
-const tripDistance = computed(() =>
-  formatDistance(workbench.order ? workbench.task?.distanceMeters : workbench.task?.distanceMeters),
-);
-
 async function loadRoute() {
   const target = targetPoint.value;
   if (!target) {
@@ -115,6 +116,8 @@ async function loadRoute() {
 
 onMounted(() => {
   void loadRoute();
+  // 城市名称只用于展示，获取失败仍保留原始城市编号和设置入口。
+  void get<CityView[]>('/api/cities').catch(() => []).then(list => { cities.value = list ?? []; });
 });
 
 watch(targetPoint, () => void loadRoute());
@@ -186,7 +189,7 @@ async function devCreateOrder() {
 </script>
 
 <template>
-  <div class="page">
+  <div class="page road-view">
     <MapCanvas
       class="map"
       :center="[position.current.lng, position.current.lat]"
@@ -196,112 +199,114 @@ async function devCreateOrder() {
       :fit-view="markers.length > 1"
     />
 
-    <!-- 悬浮信息卡 -->
-    <section class="hud">
-      <div class="hud__row">
-        <RhStatusTag :status="workbench.workStatus?.workStatus ?? 'OFFLINE'" />
-        <span class="muted">今日在线 {{ onlineLabel }}</span>
+    <section class="controls">
+      <div class="row heading">
+        <h1 class="title"><RhIcon name="car" /> {{ workbench.order ? '当前行程' : '今日出车' }}</h1>
+        <button v-if="position.mode === 'sim'" class="locate" @click="relocate">
+          <RhIcon name="locate" :size="16" /> 未定位 · 重试
+        </button>
+        <span v-else class="muted">已定位</span>
       </div>
-      <div class="hud__row hud__row--between">
-        <div>
-          <p class="hud__label">当前状态</p>
-          <p class="hud__value">{{ workbench.phase === 'OFFLINE' ? '已收车' : workbench.phase === 'IDLE' ? '等待派单' : '服务中' }}</p>
+      <div v-if="!workbench.order" class="summary">
+        <div class="row">
+          <div>
+            <p class="muted">今日在线</p>
+            <strong>{{ onlineLabel }}</strong>
+          </div>
+          <img src="../../../../d/src/brand/car.webp" alt="" width="110" />
         </div>
-        <div class="hud__right">
-          <p class="hud__label">运营城市</p>
-          <p class="hud__value">
-            {{ workbench.workStatus?.operatingCityCodes?.length ? workbench.workStatus.operatingCityCodes.join(' / ') : '未设置' }}
-          </p>
-          <button v-if="position.mode === 'sim'" class="hud__locate" @click="relocate">
-            未取到定位 · 重试
-          </button>
-        </div>
-      </div>
-      <div v-if="backgroundLabel" class="hud__row">
-        <button class="hud__background" @click="showBackground = !showBackground">
-          {{ backgroundLabel }} · 点击{{ showBackground ? '收起' : '查看' }}
+        <button class="row city" @click="router.push('/cities')">
+          <RhIcon name="pin" :size="16" /> 运营城市
+          <b>{{ cityNames || '去设置' }}</b>
+          <RhIcon name="chevron" :size="15" />
         </button>
       </div>
+      <button v-if="backgroundLabel" class="row balance" :aria-expanded="showBackground" @click="showBackground = !showBackground">
+        {{ backgroundLabel }}<span>{{ showBackground ? '收起' : '查看' }}</span>
+      </button>
       <div v-if="showBackground && workbench.backgroundOrders.length" class="background-list">
-        <div v-for="o in workbench.backgroundOrders" :key="o.orderId" class="background-list__item">
+        <div v-for="o in workbench.backgroundOrders" :key="o.orderId" class="row">
           <span>订单 {{ o.orderId }}</span>
-          <span class="background-list__amount"><RhAmount :fen="o.estimatedAmountFen" /></span>
-          <span class="background-list__status">{{ backgroundStatus(o) }}</span>
+          <RhAmount :fen="o.estimatedAmountFen" />
+          <span>{{ backgroundStatus(o) }}</span>
         </div>
-        <p class="muted background-list__hint">后台订单不占用接单，乘客支付结果会自动刷新</p>
+        <p class="muted">支付结果会自动刷新，等待收款不影响接单。</p>
       </div>
-    </section>
-
-    <!-- 底部操作区 -->
-    <section class="dock">
-      <!-- 未出车 -->
-      <template v-if="workbench.phase === 'OFFLINE'">
-        <div class="dock__info">
-          <p class="dock__title">开始接单</p>
-          <p class="muted">出车后将接收运营城市内的订单派发</p>
-        </div>
-        <RhButton :loading="workbench.actionPending" @click="workbench.goOnline()">出车接单</RhButton>
-      </template>
-
-      <!-- 已出车、无单 -->
-      <template v-else-if="workbench.phase === 'IDLE' || workbench.phase === 'BOOT'">
-        <div class="dock__info">
-          <p class="dock__title">正在为你派单…</p>
-          <p class="muted">位置每 15 秒上报一次，收到订单会立即提醒</p>
-        </div>
-        <div class="dock__actions">
-          <RhButton type="ghost" class="dock__secondary" @click="workbench.goOffline()">收车</RhButton>
-          <RhButton type="secondary" @click="router.push('/cities')">运营城市</RhButton>
-        </div>
-      </template>
-
-      <!-- 有订单 -->
-      <template v-else-if="workbench.order">
-        <div class="dock__order">
-          <div class="dock__order-head">
-            <div>
-              <p class="muted">
-                订单 {{ workbench.order.orderId }} · v{{ workbench.order.version }}
-              </p>
-              <p class="dock__title">
-                {{ workbench.phase === 'TRIP' ? '前往目的地' : workbench.phase === 'SETTLE' ? '等待乘客支付' : '前往乘客上车点' }}
-              </p>
+      <div v-if="workbench.phase === 'IDLE' || workbench.phase === 'OFFLINE'" class="sync">
+        <div class="row"><RhIcon name="clock" /> 位置更新 <span>每 15 秒</span></div>
+        <div class="row"><RhIcon name="pulse" /> 接单状态 <span>{{ workbench.phase === 'OFFLINE' ? '已关闭' : '已开启' }}</span></div>
+      </div>
+      <section class="dock">
+        <template v-if="workbench.phase === 'BOOT'">
+          <span role="status" class="muted">{{ workbench.lastError || '正在加载出车信息…' }}</span>
+          <RhButton v-if="workbench.lastError" :loading="workbench.loading" @click="workbench.refresh()">重新加载</RhButton>
+        </template>
+        <template v-else-if="workbench.phase === 'OFFLINE'">
+          <p class="muted">出车后，你会收到运营城市内的订单。</p>
+          <RhButton :loading="workbench.actionPending" @click="workbench.goOnline()">
+            出车接单 <RhIcon name="arrow" />
+          </RhButton>
+        </template>
+        <template v-else-if="workbench.phase === 'IDLE'">
+          <div>
+            <h2 class="title">等待派单</h2>
+            <p class="muted">有新订单时将提醒你。</p>
+          </div>
+          <div class="row">
+            <RhButton type="ghost" :loading="workbench.actionPending" @click="workbench.goOffline()">收车</RhButton>
+            <RhButton type="secondary" @click="router.push('/cities')">运营城市</RhButton>
+          </div>
+        </template>
+        <!-- 有订单 -->
+        <template v-else-if="workbench.order">
+          <div class="dock__order">
+            <div class="dock__order-head">
+              <div>
+                <p class="muted">
+                  订单 {{ workbench.order.orderId }} · v{{ workbench.order.version }}
+                </p>
+                <p class="dock__title">
+                  {{ workbench.phase === 'TRIP' ? '前往目的地' : workbench.phase === 'SETTLE' ? '等待乘客支付' : '前往乘客上车点' }}
+                </p>
+              </div>
+              <RhAmount :fen="orderAmount" size="large" />
             </div>
-            <RhAmount :fen="orderAmount" size="large" />
+
+            <RhStops>
+              <template #origin>{{ workbench.order.originAddress || '上车点' }}</template>
+              <template #destination>{{ workbench.order.destAddress || '目的地' }}</template>
+            </RhStops>
+            <p v-if="workbench.order.status === 6 || workbench.order.status === 7" class="muted">已到达终点</p>
+            <router-link v-else-if="workbench.primaryAction" class="details" :to="workbench.phase === 'TRIP' ? '/trip/onboard' : '/trip/pickup'">
+              查看行程轨迹 <RhIcon name="chevron" :size="14" />
+            </router-link>
           </div>
 
-          <div class="route">
-            <p class="route__line"><i class="dot dot--start" />{{ workbench.order.originAddress || '上车点' }}</p>
-            <p class="route__line"><i class="dot dot--end" />{{ workbench.order.destAddress || '目的地' }}</p>
+          <RhButton
+            v-if="workbench.primaryAction"
+            :loading="workbench.actionPending"
+            :disabled="workbench.primaryAction.disabled"
+            @click="onPrimary"
+          >
+            {{ workbench.primaryAction.label }}
+          </RhButton>
+          <RhButton v-else-if="workbench.phase === 'DONE'" type="secondary" @click="workbench.goOffline()">
+            订单已完成，收车休息
+          </RhButton>
+        </template>
+
+        <template v-else>
+          <div class="dock__info">
+            <p class="dock__title">有订单待处理</p>
+            <p class="muted">请在倒计时结束前点击接单</p>
           </div>
+        </template>
 
-          <p class="muted">
-            行程约 {{ tripDistance }}
-            <span v-if="workbench.order.status === 6 || workbench.order.status === 7"> · 已到达终点</span>
-          </p>
-        </div>
-
-        <RhButton
-          v-if="workbench.primaryAction"
-          :loading="workbench.actionPending"
-          :disabled="workbench.primaryAction.disabled"
-          @click="onPrimary"
-        >
-          {{ workbench.primaryAction.label }}
-        </RhButton>
-        <RhButton v-else-if="workbench.phase === 'DONE'" type="secondary" @click="workbench.goOffline()">
-          订单已完成，收车休息
-        </RhButton>
-      </template>
-
-      <template v-else>
-        <div class="dock__info">
-          <p class="dock__title">有订单待处理</p>
-          <p class="muted">请在倒计时结束前点击接单</p>
-        </div>
-      </template>
-
-      <p v-if="routeLoading" class="muted dock__hint">路线规划中…</p>
+        <p v-if="routeLoading" class="muted dock__hint">路线规划中…</p>
+      </section>
+      <button v-if="devMode" class="dev" :disabled="devBusy" @click="devCreateOrder">
+        {{ devBusy ? '造单中…' : '开发工具 · 造一单' }}
+      </button>
     </section>
 
     <!-- 派单弹窗 -->
@@ -313,168 +318,59 @@ async function devCreateOrder() {
       @reject="workbench.rejectTask()"
       @expired="workbench.clearTask()"
     />
-
-    <!-- 开发工具（仅 dev）：一键造单，方便演示与自测 -->
-    <button v-if="devMode" class="dev" :disabled="devBusy" @click="devCreateOrder">
-      {{ devBusy ? '造单中…' : '造一单' }}
-    </button>
   </div>
 </template>
 
 <style scoped>
-.map {
-  position: absolute;
-  inset: 0;
-}
-.hud {
-  position: absolute;
-  top: var(--rh-space-3);
-  left: var(--rh-space-3);
-  right: var(--rh-space-3);
-  background: rgba(255, 255, 255, 0.96);
-  backdrop-filter: blur(8px);
-  border-radius: var(--rh-radius-m);
-  box-shadow: var(--rh-shadow-card);
-  padding: var(--rh-space-3);
-  z-index: 20;
-}
-.hud__row {
+.heading .title, .locate, .details {
   display: flex;
   align-items: center;
-  gap: var(--rh-space-2);
+  gap: 6px;
 }
-.hud__row--between {
-  justify-content: space-between;
-  margin-top: var(--rh-space-2);
+.locate, .details, .balance {
+  color: var(--rh-primary-press);
+  font-size: 13px;
+  text-decoration: none;
 }
-.hud__label {
-  margin: 0;
-  font-size: var(--rh-font-tiny);
-  color: var(--rh-text-3);
-}
-.hud__value {
-  margin: 2px 0 0;
-  font-size: var(--rh-font-body);
-  font-weight: 600;
-}
-.hud__right {
-  text-align: right;
-  max-width: 55%;
-}
-.hud__locate {
-  margin-top: 2px;
-  font-size: var(--rh-font-tiny);
-  color: var(--rh-primary);
-  text-decoration: underline;
-}
-.hud__background {
-  margin-top: var(--rh-space-2);
-  font-size: var(--rh-font-caption);
-  color: var(--rh-primary);
+.summary {
   background: var(--rh-bg-page);
-  border: none;
-  border-radius: var(--rh-radius-pill);
-  padding: 4px 10px;
-  cursor: pointer;
+  padding: 18px 18px 0;
+  border-radius: var(--rh-radius-m);
 }
-.background-list {
-  margin-top: var(--rh-space-2);
-  padding-top: var(--rh-space-2);
-  border-top: 1px solid var(--rh-bg-page);
-  max-height: 140px;
-  overflow-y: auto;
+.summary strong { display: block; font-size: 22px; margin-top: 5px; font-variant-numeric: tabular-nums; }
+.city {
+  width: 100%;
+  margin-top: 16px;
+  min-height: 46px;
+  border-top: 1px dashed var(--rh-text-4);
+  font-size: 13px;
 }
-.background-list__item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--rh-space-2);
-  padding: 3px 0;
-  font-size: var(--rh-font-caption);
+.city b { margin-left: auto; max-width: 55%; }
+.sync {
+  display: grid;
+  gap: 16px;
+  margin-top: 8px;
+  font-size: 14px;
+  color: var(--rh-text-2);
 }
-.background-list__status {
-  color: var(--rh-text-3);
+.sync span { margin-left: auto; color: var(--rh-text-1); font-weight: 600; }
+@media (max-height: 700px) and (max-width: 819px) {
+  .sync { display: none; }
 }
-.background-list__hint {
-  margin: 4px 0 0;
-  font-size: var(--rh-font-tiny);
-}
-.dock {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: #fff;
-  border-radius: var(--rh-sheet-radius) var(--rh-sheet-radius) 0 0;
-  box-shadow: var(--rh-shadow-sheet);
-  padding: var(--rh-space-4) var(--rh-space-4) var(--rh-space-4);
-  z-index: 30;
+.background-list .row { font-size: 13px; margin-bottom: 8px; }
+.background-list .row > :first-child { flex: 1; }
+.dock, .dock__order {
   display: flex;
   flex-direction: column;
-  gap: var(--rh-space-3);
+  gap: 14px;
 }
-.dock__title {
-  margin: 0;
-  font-size: var(--rh-font-subtitle);
-  font-weight: 600;
-}
-.dock__info .muted {
-  margin: 4px 0 0;
-}
-.dock__actions {
-  display: flex;
-  gap: var(--rh-space-3);
-}
-.dock__secondary {
-  width: 96px;
-  flex: none;
-}
+.dock { margin-top: auto; }
 .dock__order-head {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--rh-space-3);
-}
-.route {
-  margin: var(--rh-space-3) 0 var(--rh-space-2);
-  padding: var(--rh-space-2) var(--rh-space-3);
-  background: var(--rh-bg-page);
-  border-radius: var(--rh-radius-s);
-}
-.route__line {
-  display: flex;
   align-items: center;
-  gap: var(--rh-space-2);
-  margin: 0;
-  font-size: var(--rh-font-caption);
-  color: var(--rh-text-1);
-  line-height: 1.6;
+  gap: 10px;
+  justify-content: space-between;
 }
-.dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  flex: none;
-}
-.dot--start {
-  background: var(--rh-success);
-}
-.dot--end {
-  background: var(--rh-danger);
-}
-.dock__hint {
-  margin: 0;
-  text-align: center;
-}
-.dev {
-  position: absolute;
-  right: var(--rh-space-3);
-  top: 110px;
-  z-index: 40;
-  background: rgba(20, 20, 20, 0.7);
-  color: #fff;
-  font-size: var(--rh-font-tiny);
-  padding: 6px 10px;
-  border-radius: var(--rh-radius-pill);
-}
+.dock__title { margin: 0; font-size: 16px; font-weight: 600; }
+.dev { color: var(--rh-text-3); font-size: 12px; }
 </style>

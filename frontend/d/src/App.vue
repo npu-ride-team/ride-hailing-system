@@ -6,19 +6,22 @@ import Admin from './Admin.vue'
 import { createClient } from './api.js'
 import { useAction } from './action.js'
 const roles = {
-  PASSENGER: { title: '乘客行程账单', component: Passenger },
+  PASSENGER: { title: '乘客端', component: Passenger },
   DRIVER: { title: '司机钱包', component: Driver },
-  ADMIN: { title: '城市与资金管理', component: Admin },
+  ADMIN: { title: '管理端', component: Admin },
 }
 const query = new URLSearchParams(location.search)
 const expectedRole = query.get('terminal')?.toUpperCase()
 const orderId = query.get('orderId') || ''
+const tabs = { quote: '车费试算', bill: '行程账单', settings: '支付设置' }
+const active = ref(orderId ? 'bill' : 'quote')
 const token = ref(''),
   identity = ref(null),
   client = shallowRef(null)
 const { busy, failed, message, run } = useAction()
 function signOut() {
   sessionStorage.removeItem('ride.d.session')
+  active.value = orderId ? 'bill' : 'quote'
   token.value = ''
   identity.value = null
   client.value = null
@@ -51,38 +54,33 @@ onMounted(() => {
 })
 </script>
 <template>
-  <main>
-    <header>
-      <div>
-        <p class="brand">网约车 · 城市与资金</p>
-        <h1>{{ identity ? roles[identity.role].title : '登录业务工作台' }}</h1>
-      </div>
+  <main :class="identity?.role.toLowerCase() || 'signed-out'">
+    <header class="masthead">
+      <h1>
+        <span class="xj-brand">行间</span>
+        <span class="terminal">{{ identity ? roles[identity.role].title : '城市与资金' }}</span>
+      </h1>
+      <nav v-if="identity?.role === 'PASSENGER'" aria-label="乘客功能">
+        <button v-for="(name, key) in tabs" :key="key" :aria-current="active === key ? 'page' : undefined"
+          @click="active = key">{{ name }}</button>
+      </nav>
       <div v-if="identity" class="session">
-        <span>账号 #{{ identity.id }}</span
-        ><button class="secondary" @click="signOut">退出</button>
+        <span class="avatar" aria-hidden="true">{{ roles[identity.role].title[0] }}</span>
+        <span>账号 #{{ identity.id }}</span>
+        <button class="text" @click="signOut">退出</button>
       </div>
     </header>
-    <section v-if="!identity" class="card login">
-      <h2>验证身份</h2>
+    <section v-if="!identity" class="login">
+      <img src="./brand/xian.webp" alt="" />
       <form @submit.prevent="run(() => signIn(token.trim()))">
-        <label
-          >访问令牌<input
-            v-model="token"
-            type="password"
-            placeholder="输入当前环境签发的令牌"
-            autocomplete="off"
-            required /></label
-        ><button :disabled="busy">
-          {{ busy ? '正在验证…' : '进入工作台' }}
-        </button>
+        <h2>验证身份</h2>
+        <label>访问令牌<input v-model="token" type="password" placeholder="输入当前环境签发的令牌"
+          autocomplete="off" required /></label>
+        <button :disabled="busy || !token.trim()">{{ busy ? '正在验证…' : '进入工作台' }}</button>
+        <p role="status" :class="{ error: failed }">{{ message }}</p>
       </form>
-      <p role="status" :class="{ error: failed }">{{ message }}</p>
     </section>
-    <component
-      v-else
-      :is="roles[identity.role].component"
-      :client="client"
-      :order-id="orderId"
-    />
+    <component v-else :is="roles[identity.role].component" :client="client" :order-id="orderId"
+      v-bind="identity.role === 'PASSENGER' ? { active } : {}" />
   </main>
 </template>

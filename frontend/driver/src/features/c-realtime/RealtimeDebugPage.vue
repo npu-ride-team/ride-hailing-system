@@ -91,15 +91,16 @@ function formatExtra(extra: unknown): string {
 .realtime {
   height: 100%;
   overflow-y: auto;
-  padding: var(--rh-space-3);
-  background: var(--rh-bg-page);
+  padding: 18px;
+  max-width: 840px;
+  margin: auto;
 }
 .stats {
   display: flex;
   gap: var(--rh-space-4);
   text-align: right;
 }
-.stats p {
+.panel p {
   margin: 0;
 }
 .actions {
@@ -111,11 +112,15 @@ function formatExtra(extra: unknown): string {
 .logs {
   margin-top: var(--rh-space-3);
 }
+.actions button { padding: 0 10px; font-size: 13px; }
+.logs p { margin-bottom: 12px; }
+.stats strong { font-family: var(--rh-number); }
 .log {
   display: grid;
   grid-template-columns: 62px 1fr;
-  gap: 2px 8px;
-  padding: 6px 0;
+  gap: 5px 8px;
+  overflow-wrap: anywhere;
+  padding: 12px 0;
   border-bottom: 1px dashed var(--rh-line);
   font-size: 12px;
 }
@@ -130,7 +135,7 @@ function formatExtra(extra: unknown): string {
   grid-column: 2;
   color: var(--rh-text-3);
   word-break: break-all;
-  font-size: 11px;
+  font-size: 12px;
 }
 .log--warn .log__msg {
   color: var(--rh-warning);

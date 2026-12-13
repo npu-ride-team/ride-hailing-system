@@ -201,10 +201,12 @@ async function resolve(id, approved) {
 
 <style scoped>
 .stats {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  background: var(--rh-bg-page);
   padding: 1rem;
   font-size: 0.875rem;
 }
+.stats > div:last-child strong { color: var(--rh-primary-press); }
 .stats strong {
   font-size: 1.125rem;
 }

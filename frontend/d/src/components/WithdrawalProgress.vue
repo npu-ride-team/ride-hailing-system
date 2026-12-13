@@ -46,7 +46,7 @@ ol {
 li {
   position: relative;
   border: 0;
-  border-left: 2px solid #acc2bd;
+  border-left: 2px solid var(--rh-line);
   padding: 0 0 0.75rem 1rem;
 }
 li::before {
@@ -57,9 +57,9 @@ li::before {
   width: 0.55rem;
   height: 0.55rem;
   border-radius: 50%;
-  background: #78aba4;
+  background: var(--rh-text-4);
 }
 li:last-child::before {
-  background: #125451;
+  background: var(--rh-primary);
 }
 </style>

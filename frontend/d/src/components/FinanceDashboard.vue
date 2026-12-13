@@ -129,6 +129,21 @@ onMounted(() => run(load))
 .toolbar {
   align-items: end;
 }
+.stats > div {
+  min-width: 0;
+}
+.stats > div:nth-child(3) strong {
+  color: var(--rh-primary-press);
+}
+thead {
+  background: var(--rh-bg-page);
+  color: var(--rh-text-2);
+}
+tbody tr:hover { background: var(--rh-primary-weak); }
+@media (max-width: 520px) {
+  .toolbar label { flex: 1 1 auto; }
+  .stats strong { font-size: 20px; }
+}
 .scroll {
   overflow-x: auto;
 }
@@ -142,7 +157,7 @@ table {
 th,
 td {
   padding: 0.65rem 0.5rem;
-  border-bottom: 1px solid #dbe4e2;
+  border-bottom: 1px solid var(--rh-line);
 }
 th:first-child {
   text-align: left;

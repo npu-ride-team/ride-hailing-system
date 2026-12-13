@@ -86,7 +86,7 @@ th,
 td {
   padding: 0.5rem 0.15rem;
   text-align: right;
-  border-bottom: 1px solid #dbe4e2;
+  border-bottom: 1px solid var(--rh-line);
 }
 th:first-child {
   text-align: left;
@@ -96,12 +96,14 @@ tbody th {
 }
 tbody tr:last-child {
   font-weight: bold;
+  background: var(--rh-primary-weak);
+  color: var(--rh-primary-press);
 }
 details {
   margin-top: 0.8rem;
 }
 summary {
-  color: #174f50;
+  color: var(--rh-primary-press);
   cursor: pointer;
 }
 .details {

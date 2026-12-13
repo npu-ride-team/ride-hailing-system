@@ -75,7 +75,7 @@ async function save() {
   <div class="cities">
     <header class="cities__head">
       <h2 class="title">运营城市</h2>
-      <p class="muted">只能接收所选城市内的订单；保存时会与平台开城、车辆可运营城市取交集。</p>
+      <p class="muted">选择接单范围。可保存的城市需同时满足平台和车辆的运营条件。</p>
     </header>
 
     <p v-if="loading" class="muted">加载中…</p>
@@ -86,16 +86,17 @@ async function save() {
         :key="city.cityCode"
         class="city-list__item"
         :class="{ 'city-list__item--active': selected.includes(city.cityCode) }"
-        @click="toggle(city.cityCode)"
       >
-        <div>
-          <p class="city-list__name">{{ city.name }}</p>
-          <p class="muted">
-            {{ city.cityCode }}
-            <span v-if="!city.opened"> · 未开通（保存会被拒绝）</span>
-          </p>
-        </div>
-        <i class="city-list__check" />
+        <button :aria-pressed="selected.includes(city.cityCode)" @click="toggle(city.cityCode)">
+          <div>
+            <p class="city-list__name">{{ city.name }}</p>
+            <p class="muted">
+              {{ city.cityCode }}
+              <span v-if="!city.opened"> · 未开通（保存会被拒绝）</span>
+            </p>
+          </div>
+          <i class="city-list__check" />
+        </button>
       </li>
     </ul>
 
@@ -105,7 +106,7 @@ async function save() {
     </footer>
 
     <p v-if="degraded" class="muted cities__note">
-      当前为降级列表：开城数据来自行政区，不代表平台已开通。
+      暂时显示行政区列表，能否运营以保存结果为准。
     </p>
   </div>
 </template>
@@ -113,9 +114,12 @@ async function save() {
 <style scoped>
 .cities {
   height: 100%;
-  overflow-y: auto;
-  padding: var(--rh-space-4) var(--rh-space-4) 120px;
-  background: var(--rh-bg-page);
+  display: flex;
+  flex-direction: column;
+  padding: 24px;
+  max-width: 850px;
+  margin: auto;
+  overflow: auto;
 }
 .cities__head h2 {
   margin: 0 0 4px;
@@ -124,22 +128,26 @@ async function save() {
   list-style: none;
   margin: var(--rh-space-3) 0 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--rh-space-2);
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 218px), 1fr));
+  gap: 12px;
 }
-.city-list__item {
+.city-list__item button {
+  width: 100%;
+  height: 100%;
+  font-size: 15px;
+  text-align: left;
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: var(--rh-space-3);
   background: #fff;
   border-radius: var(--rh-radius-m);
-  border: 1.5px solid transparent;
+  border: 1px solid var(--rh-line);
 }
-.city-list__item--active {
+.city-list__item--active button {
   border-color: var(--rh-primary);
-  background: #fffaf5;
+  background: var(--rh-primary-weak);
 }
 .city-list__name {
   margin: 0;
@@ -151,7 +159,7 @@ async function save() {
 .city-list__check {
   width: 18px;
   height: 18px;
-  border-radius: 50%;
+  border-radius: 5px;
   border: 1.5px solid var(--rh-line);
 }
 .city-list__item--active .city-list__check {
@@ -160,18 +168,17 @@ async function save() {
   box-shadow: inset 0 0 0 3px #fff;
 }
 .cities__footer {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: calc(var(--rh-tabbar-h) + var(--rh-safe-bottom));
-  background: #fff;
-  padding: var(--rh-space-3) var(--rh-space-4);
-  box-shadow: var(--rh-shadow-sheet);
+  position: sticky;
+  bottom: -24px;
+  padding: 18px 0 22px;
+  margin-top: auto;
   display: flex;
-  flex-direction: column;
-  gap: var(--rh-space-2);
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: white;
 }
-.cities__note {
-  margin-top: var(--rh-space-3);
-}
+.cities__footer button { width: min(48%, 210px); }
+.cities__head .muted { line-height: 1.6; }
+.cities__note { color: var(--rh-warning); }
 </style>

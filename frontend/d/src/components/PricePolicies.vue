@@ -142,3 +142,13 @@ async function change(item, action) {
     <p v-if="message || busy" role="status" class="notice" :class="{ error: failed }">{{ busy ? '正在处理…' : message }}</p>
   </section>
 </template>
+
+<style scoped>
+.fields { align-items: end; }
+form + form {
+  margin-top: 20px;
+  border-top: 1px solid var(--rh-line);
+}
+li { line-height: 1.75; }
+li b { color: var(--rh-primary-press); }
+</style>

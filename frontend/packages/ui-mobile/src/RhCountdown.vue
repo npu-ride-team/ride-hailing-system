@@ -56,7 +56,9 @@ onBeforeUnmount(stop);
   border-radius: 50%;
   display: grid;
   place-items: center;
-  background: conic-gradient(var(--rh-primary) var(--percent), rgba(255, 122, 0, 0.15) 0);
+  align-content: center;
+  gap: 2px;
+  background: conic-gradient(var(--rh-primary) var(--percent), var(--rh-primary-weak) 0);
   position: relative;
 }
 .rh-countdown__ring::before {
@@ -69,6 +71,7 @@ onBeforeUnmount(stop);
 .rh-countdown__ring span {
   position: relative;
   font-size: 20px;
+  font-family: var(--rh-number);
   font-weight: 700;
   color: var(--rh-primary);
   line-height: 1;

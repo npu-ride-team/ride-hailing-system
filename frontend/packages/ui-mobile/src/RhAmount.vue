@@ -20,6 +20,8 @@ const display = computed(() => (props.fen === null || props.fen === undefined ? 
 <style scoped>
 .rh-amount {
   font-weight: 700;
+  font-family: var(--rh-number);
+  white-space: nowrap;
   color: var(--rh-text-1);
   font-variant-numeric: tabular-nums;
 }

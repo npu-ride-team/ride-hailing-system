@@ -30,6 +30,12 @@ async function inspect() {
   </details>
 </template>
 <style scoped>
-details { margin-bottom: 1rem; overflow-wrap: anywhere; }
+details {
+  margin-bottom: 1rem;
+  overflow-wrap: anywhere;
+  padding: 14px;
+  background: var(--rh-bg-page);
+  border-radius: 9px;
+}
 summary { cursor: pointer; font-weight: 600; }
 </style>

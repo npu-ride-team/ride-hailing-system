@@ -1,0 +1,56 @@
+/* 行间的品牌、表意色与字标，由三端和独立工作台共同加载。 */
+:root {
+  --rh-primary: #c94c36;
+  --rh-primary-press: #a73826;
+  --rh-primary-weak: #fff2ec;
+  --rh-success: #107357;
+  --rh-danger: #af2338;
+  --rh-warning: #955510;
+  --rh-info: #32628b;
+  --rh-text-1: #202b35;
+  --rh-text-2: #505c66;
+  --rh-text-3: #67727c;
+  --rh-text-4: #9ba1a6;
+  --rh-line: #e5e4df;
+  --rh-bg-page: #f6f5f1;
+  --rh-bg-card: #fff;
+  --rh-bg-mask: rgb(27 35 42 / 40%);
+  --rh-font: 'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
+  --rh-number: Bahnschrift, 'DIN Alternate', 'Helvetica Neue', Arial, sans-serif;
+}
+
+.xj-brand {
+  display: inline-flex;
+  align-items: center;
+  position: relative;
+  flex-shrink: 0;
+  padding-left: 33px;
+  white-space: nowrap;
+  font: 800 20px/1.2 var(--rh-font);
+  letter-spacing: 1px;
+  color: var(--rh-text-1);
+  transform: skewX(-9deg);
+}
+
+.xj-brand::before, .xj-brand::after {
+  content: '';
+  position: absolute;
+  left: 4px;
+  width: 9px;
+  height: 18px;
+  margin-top: -3px;
+  border-radius: 2px 7px 2px 1px;
+  background: var(--rh-primary);
+  transform: skewX(-17deg);
+}
+
+.xj-brand::after {
+  left: 15px;
+  margin-top: 3px;
+  transform: skewX(-17deg) rotate(180deg);
+}
+
+:focus-visible {
+  outline: 2px solid var(--rh-primary-press);
+  outline-offset: 3px;
+}

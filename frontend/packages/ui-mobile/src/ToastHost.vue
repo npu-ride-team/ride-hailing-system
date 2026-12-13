@@ -6,7 +6,7 @@ const state = useToastState();
 
 <template>
   <Teleport to="body">
-    <div class="rh-toast-host">
+    <div class="rh-toast-host" role="status" aria-live="polite">
       <TransitionGroup name="rh-toast">
         <div v-for="item in state.items" :key="item.id" class="rh-toast" :class="`rh-toast--${item.type}`">
           {{ item.message }}
@@ -21,7 +21,7 @@ const state = useToastState();
   position: fixed;
   left: 0;
   right: 0;
-  top: 18%;
+  top: 8%;
   z-index: 1200;
   display: flex;
   flex-direction: column;
@@ -34,7 +34,7 @@ const state = useToastState();
   max-width: 320px;
   padding: 10px 16px;
   border-radius: var(--rh-radius-m);
-  background: rgba(20, 20, 20, 0.86);
+  background: var(--rh-text-1);
   color: #fff;
   font-size: var(--rh-font-body);
   line-height: 1.4;
@@ -42,10 +42,10 @@ const state = useToastState();
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
 }
 .rh-toast--error {
-  background: rgba(255, 49, 65, 0.92);
+  background: var(--rh-danger);
 }
 .rh-toast--success {
-  background: rgba(0, 181, 120, 0.92);
+  background: var(--rh-success);
 }
 .rh-toast-enter-active,
 .rh-toast-leave-active {

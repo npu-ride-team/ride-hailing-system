@@ -120,7 +120,7 @@ test('乘客从当前城市请求报价，显示规则版本、费用分项与�
   }
   const view = mount(Passenger, { props: { client } })
   await flushPromises()
-  await view.findAll('form')[0].findAll('input')[1].setValue('route-1')
+  await view.get('input[name=routeId]').setValue('route-1')
   await view.findAll('form')[0].trigger('submit')
   await flushPromises()
   expect(client.price).toHaveBeenCalledWith('/quotes', 'POST', {

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import { useRouter } from 'vue-router';
-import { http } from '@rh/api';
+import { http, humanize } from '@rh/api';
+import LineIcon from '../../../d/src/brand/LineIcon.vue';
 import { useSession } from '../stores/session';
 
 const router = useRouter();
@@ -30,88 +31,103 @@ async function signIn() {
     }
     session.signIn(String(data.user.id), data.token);
     void router.replace('/dispatch/monitor');
-  } catch (err: any) {
-    error.value = err?.response?.data?.message ?? '登录失败';
+  } catch (err) {
+    error.value = humanize(err);
   } finally {
     busy.value = false;
   }
 }
 </script>
 
+
 <template>
-  <div class="login">
-    <div class="login__card">
-      <h1>管理端登录</h1>
-      <p class="muted">管理员账号由启动环境变量 <code>RIDE_ADMIN_PASSWORD</code> 初始化</p>
-      <label class="field">
-        <span>管理员账号</span>
-        <input v-model="username" autocomplete="username" />
-      </label>
-      <label class="field">
-        <span>密码</span>
-        <input v-model="password" type="password" autocomplete="current-password" @keyup.enter="signIn" />
-      </label>
-      <p v-if="error" class="error">{{ error }}</p>
-      <button class="submit" :disabled="busy" @click="signIn">{{ busy ? '登录中…' : '进入后台' }}</button>
+  <main class="login">
+    <div class="entry">
+      <form @submit.prevent="signIn">
+        <span class="xj-brand">行间</span>
+        <h1>管理端登录</h1>
+        <label>管理员账号
+          <input v-model="username" autocomplete="username" placeholder="输入账号" />
+        </label>
+        <label>密码
+          <input v-model="password" type="password" autocomplete="current-password" placeholder="输入密码" />
+        </label>
+        <p v-if="error" role="alert">{{ error }}</p>
+        <button :disabled="busy">{{ busy ? '登录中…' : '进入后台' }}</button>
+        <small><LineIcon name="lock" />仅限已授权的管理员使用</small>
+      </form>
+      <div class="city" aria-hidden="true"></div>
     </div>
-  </div>
+  </main>
 </template>
 
 <style scoped>
 .login {
-  height: 100%;
+  min-height: 100%;
   display: grid;
   place-items: center;
-  background: linear-gradient(160deg, #23262c, #101216);
+  padding: 24px;
 }
-.login__card {
-  width: 340px;
-  background: #fff;
-  border-radius: var(--rh-radius-m);
-  padding: var(--rh-space-6);
-  display: flex;
-  flex-direction: column;
-  gap: var(--rh-space-3);
-}
-.login__card h1 {
-  margin: 0;
-  font-size: 20px;
-}
-.login__card p {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.6;
-}
-code {
-  padding: 1px 4px;
-  border-radius: 4px;
-  background: #f2f3f5;
-}
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font-size: 13px;
-  color: var(--rh-text-2);
-}
-.field input {
-  height: 40px;
-  border-radius: var(--rh-radius-s);
+.entry {
+  width: min(1100px, 100%);
+  display: grid;
+  grid-template-columns: 38% 1fr;
+  border-radius: 18px;
+  overflow: hidden;
+  background: white;
   border: 1px solid var(--rh-line);
-  padding: 0 12px;
-  outline: none;
+  box-shadow: 0 12px 40px rgb(40 34 26 / 7%);
 }
-.field input:focus {
-  border-color: var(--rh-primary);
+.city {
+  background: url(../../../d/src/brand/xian.webp) no-repeat 77% center / cover;
 }
-.error {
-  color: #d92d20;
-}
-.submit {
+form { padding: clamp(24px, 3.4vw, 50px); }
+h1 { margin: 36px 0 22px; font-size: 18px; }
+label { display: grid; gap: 8px; font-size: 14px; margin-bottom: 18px; }
+input {
+  width: 100%;
+  min-width: 0;
   height: 44px;
-  border-radius: var(--rh-radius-m);
+  border-radius: 8px;
+  border: 1px solid var(--rh-line);
+  padding-inline: 12px;
+  color: var(--rh-text-1);
+}
+input::placeholder { color: var(--rh-text-3); }
+p { font-size: 13px; color: var(--rh-danger); }
+button {
   background: var(--rh-primary);
-  color: #fff;
+  color: white;
   font-weight: 600;
+  font-size: 15px;
+  margin-top: 6px;
+  border-radius: 10px;
+  width: 100%;
+  min-height: 46px;
+}
+button:hover { background: var(--rh-primary-press); }
+button:disabled { cursor: progress; }
+small {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  justify-content: center;
+  margin-top: 22px;
+  font-size: 12px;
+  color: var(--rh-text-3);
+}
+small svg { width: 14px; }
+@media (max-width: 800px) {
+  .login { padding: 16px; }
+  .entry { grid-template-columns: minmax(0, 1fr); max-width: 440px; }
+  .city { grid-row: 1; aspect-ratio: 2.2; }
+  h1 {
+    display: inline;
+    padding-left: 12px;
+    margin-left: 12px;
+    border-left: 1px solid var(--rh-line);
+    font-size: 15px;
+  }
+  label:first-of-type { margin-top: 22px; }
 }
 </style>

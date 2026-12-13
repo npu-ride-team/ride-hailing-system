@@ -125,7 +125,7 @@ onMounted(() => load())
 <style scoped>
 .queue {
   padding: 0.75rem;
-  background: #eff6f3;
+  background: var(--rh-bg-page);
   border-radius: 0.65rem;
   margin-bottom: 0.75rem;
 }

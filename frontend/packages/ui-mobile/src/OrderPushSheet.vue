@@ -2,6 +2,7 @@
 import { computed } from 'vue';
 import { fenToYuan, formatDistance } from '@rh/tokens';
 import type { DispatchTask } from '@rh/api';
+import RhStops from './RhStops.vue';
 import RhButton from './RhButton.vue';
 import RhCountdown from './RhCountdown.vue';
 
@@ -18,7 +19,7 @@ const tripDistance = computed(() => formatDistance(props.task?.distanceMeters));
     <Transition name="push">
       <div v-if="visible && task" class="push-root">
         <div class="push-mask" />
-        <div class="push-card">
+        <div class="push-card" role="dialog" aria-modal="true" aria-label="新订单">
           <div class="push-head">
             <div>
               <p class="push-head__eyebrow">新订单 · 第 {{ task.round }} 轮</p>
@@ -33,22 +34,14 @@ const tripDistance = computed(() => formatDistance(props.task?.distanceMeters));
             />
           </div>
 
-          <div class="push-route">
-            <div class="push-route__row">
-              <i class="dot dot--start" />
-              <div>
-                <p class="push-route__label">上车点</p>
-                <p class="push-route__text">{{ task.origin?.address || '乘客上车点' }}</p>
-              </div>
-            </div>
-            <div v-if="task.dest" class="push-route__row">
-              <i class="dot dot--end" />
-              <div>
-                <p class="push-route__label">目的地</p>
-                <p class="push-route__text">{{ task.dest.address || '乘客目的地' }}</p>
-              </div>
-            </div>
-          </div>
+          <RhStops>
+            <template #origin>
+              <div class="stop"><small>上车点</small>{{ task.origin?.address || '乘客上车点' }}</div>
+            </template>
+            <template #destination>
+              <div class="stop"><small>目的地</small>{{ task.dest?.address || '乘客目的地' }}</div>
+            </template>
+          </RhStops>
 
           <div class="push-meta">
             <span>行程约 {{ tripDistance }}</span>
@@ -56,7 +49,7 @@ const tripDistance = computed(() => formatDistance(props.task?.distanceMeters));
           </div>
 
           <div class="push-actions">
-            <RhButton type="ghost" :block="false" @click="emit('reject')">拒单</RhButton>
+            <RhButton type="ghost" :disabled="accepting" :block="false" @click="emit('reject')">拒单</RhButton>
             <RhButton :loading="accepting" @click="emit('accept')">立即接单</RhButton>
           </div>
         </div>
@@ -72,15 +65,18 @@ const tripDistance = computed(() => formatDistance(props.task?.distanceMeters));
   z-index: 1000;
   display: flex;
   align-items: flex-end;
+  justify-content: center;
 }
 .push-mask {
   position: absolute;
   inset: 0;
-  background: rgba(0, 0, 0, 0.35);
+  background: var(--rh-bg-mask);
 }
 .push-card {
   position: relative;
-  width: 100%;
+  width: min(100%, 470px);
+  max-height: 98%;
+  overflow: auto;
   background: #fff;
   border-radius: 24px 24px 0 0;
   padding: var(--rh-space-4) var(--rh-space-4) calc(var(--rh-space-4) + var(--rh-safe-bottom));
@@ -89,6 +85,9 @@ const tripDistance = computed(() => formatDistance(props.task?.distanceMeters));
 .push-head {
   display: flex;
   align-items: flex-start;
+  padding-bottom: 16px;
+  margin-bottom: 16px;
+  border-bottom: 1px dashed var(--rh-line);
   justify-content: space-between;
 }
 .push-head__eyebrow {
@@ -98,7 +97,8 @@ const tripDistance = computed(() => formatDistance(props.task?.distanceMeters));
 }
 .push-head__amount {
   margin: 2px 0 0;
-  font-size: 34px;
+  font-size: 36px;
+  font-family: var(--rh-number);
   font-weight: 800;
   color: var(--rh-text-1);
   line-height: 1.1;
@@ -107,44 +107,8 @@ const tripDistance = computed(() => formatDistance(props.task?.distanceMeters));
   font-size: 18px;
   margin-right: 2px;
 }
-.push-route {
-  margin: var(--rh-space-4) 0 0;
-  padding: var(--rh-space-3);
-  background: var(--rh-bg-page);
-  border-radius: var(--rh-radius-m);
-}
-.push-route__row {
-  display: flex;
-  gap: var(--rh-space-3);
-  align-items: flex-start;
-}
-.push-route__row + .push-route__row {
-  margin-top: var(--rh-space-3);
-}
-.dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  margin-top: 6px;
-  flex: none;
-}
-.dot--start {
-  background: var(--rh-success);
-}
-.dot--end {
-  background: var(--rh-danger);
-}
-.push-route__label {
-  margin: 0;
-  font-size: var(--rh-font-tiny);
-  color: var(--rh-text-3);
-}
-.push-route__text {
-  margin: 2px 0 0;
-  font-size: var(--rh-font-body);
-  color: var(--rh-text-1);
-  line-height: 1.35;
-}
+.stop { padding: 10px 0; font-weight: 600; }
+.stop small { display: block; font-size: 12px; font-weight: 400; color: var(--rh-text-2); }
 .push-meta {
   display: flex;
   gap: var(--rh-space-4);
@@ -172,5 +136,9 @@ const tripDistance = computed(() => formatDistance(props.task?.distanceMeters));
 .push-enter-from .push-card,
 .push-leave-to .push-card {
   transform: translateY(100%);
+}
+@media (min-width: 600px) {
+  .push-root { align-items: center; }
+  .push-card { padding: 26px; border-radius: 16px; }
 }
 </style>

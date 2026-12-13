@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { channels, money, orderPath, statusLabel } from '../api.js'
 import PaymentReceipt from './PaymentReceipt.vue'
+import LineIcon from '../brand/LineIcon.vue'
 const props = defineProps({
   client: { type: Object, required: true },
   orderId: [String, Number],
@@ -121,8 +122,9 @@ function clearIntent() {
 }
 </script>
 <template>
-  <section class="card">
-    <h2>支付订单</h2>
+  <section class="card payment-panel">
+    <h2><LineIcon name="wallet" />支付订单</h2>
+    <p v-if="!orderId" class="meta">输入订单编号后可查询支付记录。</p>
     <form @submit.prevent="run(pay)">
       <label
         >支付方式<select v-model="channel" :disabled="channelLocked">
@@ -154,7 +156,7 @@ function clearIntent() {
       </div>
     </form>
     <p v-if="error" role="alert" class="error">{{ error }}</p>
-    <p v-if="records && blocked" role="status">
+    <p v-if="records && blocked" role="status" class="outcome" :class="{ paid: records.some(r => r.status === 'SUCCESS') }">
       {{
         records.some((r) => r.status === 'SUCCESS')
           ? '订单已支付，无需重复付款。'
@@ -187,3 +189,10 @@ function clearIntent() {
     </button>
   </section>
 </template>
+<style scoped>
+h2 { display: flex; align-items: center; gap: 8px; }
+.actions button { flex: 1 1 116px; }
+.outcome { padding: 12px; border-radius: 9px; color: var(--rh-warning); background: #fff5e4; }
+.paid { color: var(--rh-success); background: #eaf5ef; }
+li > small { margin-bottom: 10px; }
+</style>

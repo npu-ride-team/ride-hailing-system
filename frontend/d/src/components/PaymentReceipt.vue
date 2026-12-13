@@ -57,9 +57,25 @@ function download() {
   <p v-if="failed" class="error" role="alert">{{ message }}</p>
   <article v-if="receipt">
     <h3>模拟支付凭证 · {{ money(receipt.amountFen) }}</h3>
-    <small v-for="[field, value] in rows" :key="field"
-      >{{ field }}　{{ value }}</small
-    >
+    <dl>
+      <div v-for="[field, value] in rows" :key="field">
+        <dt>{{ field }}</dt><dd>{{ value }}</dd>
+      </div>
+    </dl>
     <button @click="download">下载支付凭证 CSV</button>
   </article>
 </template>
+<style scoped>
+article { background: var(--rh-bg-page); padding: 18px; border-radius: 12px; }
+h3 { margin-top: 0; }
+dl { padding: 12px 0; border-block: 1px dashed #c9c8c2; }
+dl div {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+  font-size: 13px;
+  padding: 4px 0;
+}
+dt { color: var(--rh-text-2); }
+dd { text-align: right; }
+</style>

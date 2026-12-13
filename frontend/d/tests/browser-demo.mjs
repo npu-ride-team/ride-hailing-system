@@ -25,7 +25,7 @@ try {
   await mkdir(output, { recursive: true })
   for (const role of ['PASSENGER', 'ADMIN', 'DRIVER']) {
     const page = await browser.newPage({
-      viewport: { width: 1050, height: 820 },
+      viewport: { width: 1280, height: 800 },
       locale: 'zh-CN',
     })
     page.on('pageerror', (error) => appErrors.push(error.message))
@@ -39,11 +39,28 @@ try {
     await page.getByRole('button', { name: '退出', exact: true }).waitFor()
     views[role] = page
   }
-  const shot = (page, name) =>
-    page.screenshot({
+  const shot = async (page, name) => {
+    await page.evaluate(() => document.fonts.ready)
+    assert.equal(await page.locator('svg path:not([d])').count(), 0, name + ' should render all icons')
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true,
+      name + ' must fit the viewport')
+    await page.screenshot({
       path: join(output, name + '.png'),
       mask: [page.locator('input[type=password]')],
+      maskColor: '#ebe9e5',
+      animations: 'disabled',
+      fullPage: true,
     })
+  }
+  async function phone(page, name) {
+    const desktop = page.viewportSize()
+    await page.setViewportSize({ width: 320, height: 690 })
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true,
+      name + ' must fit a 320px screen')
+    await page.setViewportSize({ width: 390, height: 844 })
+    await shot(page, name + '-mobile')
+    await page.setViewportSize(desktop)
+  }
   const passenger = views.PASSENGER
   const admin = views.ADMIN
   const driver = views.DRIVER
@@ -55,14 +72,22 @@ try {
   ])
   assert.equal(quoteResponse.status(), 200, (await quoteResponse.json()).message)
   await passenger.getByText('¥15.00', { exact: true }).waitFor()
-  await passenger.getByRole('timer').filter({ hasText: /报价剩余 \d+ 秒/ }).waitFor()
+  await passenger.getByRole('timer', { name: /报价剩余 \d+ 秒/ }).filter({ hasText: /\d+:\d{2}/ }).waitFor()
   await shot(passenger, '01-quote')
+  await phone(passenger, '01-quote')
+  await passenger.getByRole('button', { name: '支付设置' }).click()
+  await passenger.getByRole('radio', { name: /模拟微信/ }).waitFor()
+  await shot(passenger, '01-settings')
+  await passenger.getByRole('button', { name: '车费试算' }).click()
+  await passenger.getByRole('timer').waitFor()
   await passenger.getByLabel('路线编号').fill('changed-route')
   await passenger.getByRole('timer').waitFor({ state: 'detached' })
   await passenger.getByLabel('路线编号').fill('demo-route')
   assert.equal(await passenger.getByText('¥15.00', { exact: true }).count(), 0)
   // The demo gateway has just created an unpaid order. Closing its city must fail.
   await admin.getByRole('button', { name: '西安 · XIAN · 开通' }).click()
+  await shot(admin, '01-city')
+  await phone(admin, '01-city')
   const cities = admin.locator('section').filter({ has: admin.getByRole('heading', { name: '服务城市' }) })
   const status = cities.getByLabel('状态')
   await status.selectOption('false')
@@ -89,6 +114,7 @@ try {
   await rates.getByLabel('车型').fill('STANDARD')
   await versions.waitFor({ state: 'detached' })
   console.log('PASS: route change invalidates quote and version comparison shows 200 fen difference')
+  await passenger.getByRole('button', { name: '行程账单' }).click()
   await passenger.getByLabel('订单编号').fill(orderId)
   await passenger.getByRole('button', { name: '查询账单' }).click()
   await passenger.getByText('¥20.00', { exact: true }).waitFor()
@@ -102,6 +128,11 @@ try {
   assert.match(await comparison.getByRole('row', { name: /时长费/ }).innerText(), /\+¥1\.00/)
   await passenger.locator('.comparison').screenshot({ path: join(output, 'fare-comparison.png') })
   await shot(passenger, '02-bill')
+  await phone(passenger, '02-bill')
+  const repeatedBill = passenger.waitForResponse(response => response.url().endsWith('/fare-explanation'))
+  await passenger.getByLabel('订单编号').press('Enter')
+  assert.ok((await repeatedBill).ok())
+  await comparison.waitFor()
   const paymentURL = '**/orders/' + orderId + '/payments'
   let committed
   let paymentPosts = 0
@@ -170,6 +201,10 @@ try {
   await driver.getByLabel('流水类型').selectOption('')
   await ledger.locator('li').filter({ hasText: '退款冻结' }).waitFor()
   await shot(driver, '06-wallet')
+  await phone(driver, '06-wallet')
+  await driver.getByRole('button', { name: '隐藏余额' }).click()
+  assert.equal(await stat('钱包总额').innerText(), '••••')
+  await driver.getByRole('button', { name: '显示余额' }).click()
   await admin.getByRole('button', { name: '核对余额与流水' }).click()
   await admin.getByText('本次核对无差额').waitFor()
   await admin.getByRole('button', { name: '资金核查', exact: true }).click()
@@ -202,13 +237,16 @@ try {
   assert.equal(workbook.readUInt32LE(0), 0x04034b50)
   assert.ok(workbook.includes('xl/worksheets/sheet1.xml'))
   await shot(admin, '08-finance')
+  await phone(admin, '08-finance')
   await admin.getByRole('button', { name: '异常处理' }).click()
   await admin.getByText('未发现对应单据差异').waitFor()
+  await driver.getByRole('button', { name: /收款账户/ }).click()
   const account = driver.locator('section').filter({ hasText: '绑定演示收款账户' })
   await account.getByLabel('账户标识').fill('demo-driver')
   await account.getByLabel('二次验证密码').fill(password)
   await account.getByRole('button', { name: '保存账户' }).click()
   await driver.getByText('收款账户已绑定', { exact: true }).waitFor({ timeout: 15000 })
+  await driver.getByRole('button', { name: '提现', exact: true }).click()
   const apply = driver.locator('section').filter({ hasText: '提交提现' })
   await apply.getByLabel('金额（元）').fill('1')
   await apply.getByLabel('二次验证密码').fill(password)

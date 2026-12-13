@@ -136,6 +136,11 @@ onMounted(() => run(search))
   </section>
 </template>
 <style scoped>
+h3 {
+  border-bottom: 1px solid var(--rh-line);
+  padding-bottom: 10px;
+}
+li:first-child { border-top: none; }
 li {
   line-height: 1.75;
   font-variant-numeric: tabular-nums;
