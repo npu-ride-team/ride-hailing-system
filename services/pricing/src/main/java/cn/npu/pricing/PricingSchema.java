@@ -15,6 +15,7 @@ class PricingSchema {
         apply(db,1,"V1__pricing.sql");
         apply(db,2,"V2__import_evidence.sql");
         apply(db,3,"V3__used_quotes.sql");
+        apply(db,4,"V4__city_stop_check.sql");
     }
     static void apply(JdbcTemplate db,int version,String filename) throws Exception {
         var script = new ClassPathResource("db/migrations/" + filename);

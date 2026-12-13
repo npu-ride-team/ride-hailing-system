@@ -123,6 +123,34 @@ test('乘客从当前城市请求报价，显示规则版本、费用分项与�
   expect(view.text()).toContain('规则版本 2')
 })
 
+test('刷新后原城市不可用，清除报价并等待乘客重新选城', async () => {
+  const shanghai = { code: 'SH', name: '上海', enabled: true }
+  const client = {
+    price: vi
+      .fn()
+      .mockResolvedValueOnce([
+        { code: 'XIAN', name: '西安', enabled: true },
+        shanghai,
+      ])
+      .mockResolvedValueOnce({ amountFen: 1500, ruleVersion: 1 })
+      .mockResolvedValue([shanghai]),
+    finance: vi.fn().mockResolvedValue({}),
+  }
+  const view = mount(Passenger, { props: { client } })
+  await flushPromises()
+  const form = view.get('form')
+  expect(form.get('select').element.value).toBe('XIAN')
+  await form.trigger('submit')
+  await flushPromises()
+  expect(view.text()).toContain('15.00')
+  await form.get('button.secondary').trigger('click')
+  await flushPromises()
+  expect(view.text()).not.toContain('15.00')
+  expect(form.get('select').element.value).toBe('')
+  expect(form.get('button').element.disabled).toBe(true)
+  expect(view.text()).toContain('请重新选择服务城市')
+})
+
 test('司机只看到自己的钱包，未绑定账户时无法提交提现', async () => {
   const data = {
     '/wallet': { balanceFen: 1700 },
@@ -160,6 +188,42 @@ test('运营管理页停城要求确认，取消后不会发起修改', async ()
   expect(client.price.mock.calls.every(([, method]) => method !== 'POST')).toBe(
     true,
   )
+})
+
+test('核验期间禁止重复停城，刷新后可重试且占用错误保留开通状态', async () => {
+  const xian = { code: 'XIAN', name: '西安', enabled: true, status: 'ENABLED' }
+  const price = vi
+    .fn()
+    .mockResolvedValueOnce([{ ...xian, enabled: false, status: 'CHECKING' }])
+    .mockResolvedValueOnce([xian])
+    .mockRejectedValueOnce(new Error('城市仍有订单、司机或车辆占用'))
+    .mockResolvedValueOnce([xian])
+  vi.stubGlobal('confirm', () => true)
+  const view = mount(Admin, { props: { client: { price } } })
+  await flushPromises()
+  const form = view.get('form')
+  expect(view.get('li').text()).toContain('停用核验中')
+  await view.get('li button').trigger('click')
+  expect(form.text()).toContain('停用核验中')
+  expect(form.get('button').element.disabled).toBe(true)
+  await form.trigger('submit')
+  expect(price).toHaveBeenCalledTimes(1)
+  await view
+    .findAll('button')
+    .find((b) => b.text() === '刷新城市')
+    .trigger('click')
+  await flushPromises()
+  expect(form.get('select').element.value).toBe('true')
+  await form.get('select').setValue('false')
+  await form.trigger('submit')
+  await flushPromises()
+  expect(price).toHaveBeenCalledWith('/cities', 'POST', {
+    code: 'XIAN',
+    name: '西安',
+    enabled: false,
+  })
+  expect(view.text()).toContain('城市仍有订单、司机或车辆占用')
+  expect(form.get('select').element.value).toBe('true')
 })
 
 test('访问令牌失效时不渲染资金数据，并清除失效的缓存会话', async () => {

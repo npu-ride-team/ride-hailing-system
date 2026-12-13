@@ -16,7 +16,7 @@
 
 | 方法与路径 | 权限与输入 | 结果 |
 | --- | --- | --- |
-| GET /api/pricing/cities | 各角色，page 从 0 开始，size 1–100，sort 取 code 或 name | 城市数组，管理员可见已停用城市 |
+| GET /api/pricing/cities | 各角色，page 从 0 开始，size 1–100，sort 取 code 或 name | 管理员可见开通、停用核验中、停用三种状态，其他角色只看到可用城市 |
 | POST /api/pricing/cities | 管理员，code、name、enabled | 城市；停城遇到占用、核验失败或正在建单时保留开通状态 |
 | POST /api/pricing/rules | 管理员，cityCode、vehicleType、baseFen、includedMeters、perKmFen、perMinuteFen | 新增不可变规则版本；页面在发布后刷新列表核对版本 |
 | GET /api/pricing/rules | 各角色，cityCode、page、size | 由新到旧的规则数组 |
@@ -38,6 +38,14 @@
 | 上游 GET /internal/cities/{code}/occupancy | 汇总 A/B/C 的未处理订单数 orders、运营车辆数 vehicles、司机数 drivers。依赖失败时停城也失败 |
 
 内部请求一律携带 X-Internal-Token。B/C 的真实车辆和司机准入与停城之间的互斥协议、A 的建单预留/释放，以及跨域身份凭据由各方切换时联合确认。本地测试使用契约替身。HTTP 401 表示身份失效，403 表示无权，404 表示引用不存在，409 表示业务冲突，502/503 表示依赖失败。结算失败时调用方保留待结算状态，重试相同的订单号。
+
+## 停用核验与并发
+
+V4 新增 `pricing_city_stop_check`。城市列表的只读字段 `status` 取 `ENABLED`、`CHECKING` 或 `DISABLED`，仅开通时 `enabled=true`。管理员保存时仍提交 `code`、`name`、`enabled`。核验期间同城新报价、报价可用性查询、新订单预留及重复改城返回 409。已提交的同一订单可重试原绑定，历史行程仍可结算。
+
+计价服务先在短事务中确认没有预留中的订单并登记核验，再释放行锁查询占用。只有本次核验仍有效、无占用且复查无预留时才能停城。占用或超时会撤销本次核验。进程中断时按数据库时间到期恢复，`D_CITY_STOP_LEASE_SECONDS` 默认 15 秒。旧响应不能撤销新核验。升级或回退时先暂停停城操作，等在途核验结束后统一切换计价实例，旧版本只识别开通标记。
+
+在仓库根目录构建后运行 `python services/pricing/test-city-stop.py`，脚本用本机 MySQL 8 工具创建临时实例，并启动本地 HTTP 替身和计价进程。复测旧版本时给脚本追加 `--baseline-jar <旧版计价包路径>`。测试说明与实测数据见 [D 技术增强](../../docs/D技术增强.md)。
 
 ## 观测与回退复验
 

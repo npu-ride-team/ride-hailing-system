@@ -20,7 +20,8 @@ class PricingTests {
     final Peers.Identity driver = new Peers.Identity(10L,"DRIVER");
 
     @BeforeEach void setup() {
-        for (String table : new String[]{"pricing_booking_guard","pricing_order_binding","pricing_bill","pricing_quote","pricing_rule","pricing_city"})
+        for (String table : new String[]{"pricing_city_stop_check","pricing_booking_guard","pricing_order_binding",
+                "pricing_bill","pricing_quote","pricing_rule","pricing_city"})
             db.update("DELETE FROM " + table);
         pricing.updateCity(new City("XIAN","西安",true));
         pricing.publish(new RateInput("XIAN","STANDARD",1000L,3000L,200L,10L));
@@ -85,10 +86,57 @@ class PricingTests {
                 new Peers.Occupancy(0L,1L,0L),new Peers.Occupancy(0L,0L,1L)}) {
             when(peers.occupancy("XIAN")).thenReturn(occupied);
             assertEquals(409,assertThrows(PricingError.class,()->pricing.updateCity(close)).status);
+            assertEquals("ENABLED", pricing.cities(false, 0, 2, "code").get(0).status());
         }
         when(peers.occupancy("XIAN")).thenThrow(new PricingError(503,"timeout"));
         assertEquals(503,assertThrows(PricingError.class,()->pricing.updateCity(close)).status);
-        assertEquals(1,pricing.cities(false,0,2,"code").size());
+        assertEquals("ENABLED", pricing.cities(false, 0, 2, "code").get(0).status());
+    }
+    @Test void occupancyCheckReleasesTransactionAndRejectsNewWorkBeforeRouteLookup() {
+        var quote = orderReady();
+        var bound = pricing.quote(2L, new QuoteInput("XIAN", "STANDARD", "route-1"));
+        pricing.claim(bound.id(), 44L);
+        pricing.release(bound.id(), 44L, false);
+        var stop = new City("XIAN", "西安", false);
+        when(peers.occupancy("XIAN")).thenAnswer(invocation -> {
+            assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+            var city = pricing.cities(true, 0, 2, "code").get(0);
+            assertEquals("CHECKING", city.status());
+            assertFalse(city.enabled());
+            assertTrue(pricing.cities(false, 0, 2, "code").isEmpty());
+            assertEquals(409, assertThrows(PricingError.class, () -> pricing.usableQuote(quote.id())).status);
+            assertEquals(409, assertThrows(PricingError.class, () -> pricing.claim(quote.id(), 43L)).status);
+            assertEquals(bound, pricing.claim(bound.id(), 44L));
+            assertEquals(409, assertThrows(PricingError.class,
+                    () -> pricing.quote(2L, new QuoteInput("XIAN", "STANDARD", "new-route"))).status);
+            return new Peers.Occupancy(0L, 0L, 0L);
+        });
+        pricing.updateCity(stop);
+        verify(peers, never()).route("new-route");
+        assertEquals("DISABLED", pricing.cities(true, 0, 2, "code").get(0).status());
+    }
+    @Test void routeResponseCannotCreateAQuoteIfCityClosedDuringLookup() {
+        when(peers.occupancy("XIAN")).thenReturn(new Peers.Occupancy(0L, 0L, 0L));
+        when(peers.route("in-flight")).thenAnswer(invocation -> {
+            pricing.updateCity(new City("XIAN", "西安", false));
+            return new Peers.Route("in-flight", "XIAN", 5000L, 600L, null);
+        });
+        assertEquals(409, assertThrows(PricingError.class,
+                () -> pricing.quote(2L, new QuoteInput("XIAN", "STANDARD", "in-flight"))).status);
+        assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM pricing_quote", Integer.class));
+    }
+    @Test void lateSuccessCannotCloseCityOrClearReplacementLease() {
+        when(peers.occupancy("XIAN")).thenAnswer(invocation -> {
+            // Simulate another instance taking ownership before the original response arrives.
+            assertEquals(1, db.update("UPDATE pricing_city_stop_check SET token=? WHERE city_code=?",
+                    java.util.UUID.randomUUID().toString(), "XIAN"));
+            return new Peers.Occupancy(0L, 0L, 0L);
+        });
+        var stop = new City("XIAN", "西安", false);
+        assertEquals(409, assertThrows(PricingError.class, () -> pricing.updateCity(stop)).status);
+        assertEquals("CHECKING", pricing.cities(true, 0, 2, "code").get(0).status());
+        db.update("UPDATE pricing_city_stop_check SET expires_at='2000-01-01 00:00:00' WHERE city_code='XIAN'");
+        assertEquals("ENABLED", pricing.cities(false, 0, 2, "code").get(0).status());
     }
     @Test void aBookingGuardPreventsClosingWhileOrderCreationIsInFlight() {
         var quote = orderReady();

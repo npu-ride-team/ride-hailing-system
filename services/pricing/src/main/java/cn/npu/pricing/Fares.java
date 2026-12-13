@@ -1,5 +1,6 @@
 package cn.npu.pricing;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
@@ -8,7 +9,14 @@ import javax.validation.constraints.*;
 /** Fees in fen, distances in metres, elapsed time in seconds. */
 final class Fares {
     static final String CODE = "[A-Z0-9_]{2,20}";
+    @JsonIgnoreProperties("status")
     record City(@NotBlank @Pattern(regexp=CODE) String code, @NotBlank @Size(max=60) String name, @NotNull Boolean enabled) {}
+    record CityInfo(String code, String name, boolean enabled, String status) {
+        void requireOpen() {
+            PricingError.check(!"CHECKING".equals(status), 409, "城市正在核验停用，请稍后重试");
+            PricingError.check(enabled, 409, "城市已停用");
+        }
+    }
     record RateInput(@NotBlank @Pattern(regexp=CODE) String cityCode, @NotBlank @Pattern(regexp=CODE) String vehicleType,
                      @NotNull @Min(1) @Max(9999999) Long baseFen, @NotNull @Min(0) @Max(1000000) Long includedMeters,
                      @NotNull @Min(0) @Max(999999) Long perKmFen, @NotNull @Min(0) @Max(999999) Long perMinuteFen) {}

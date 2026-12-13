@@ -16,7 +16,16 @@ passenger = os.environ["D_PASSENGER_BEARER"]
 assert request(base, "/api/session", admin)["role"] == "ADMIN"
 with urlopen(base, timeout=10) as reply:
     assert b'<div id="app"' in reply.read()
-request(base, "/pricing/api/pricing/cities", admin, {"code":"XIAN","name":"西安","enabled":True})
+city_path = "/pricing/api/pricing/cities"
+xian = {"code": "XIAN", "name": "西安", "enabled": True}
+request(base, city_path, admin, xian)
+if traced:
+    # The private fixture has no orders yet. Exercise the MySQL stop and reopen path.
+    request(base, city_path, admin, dict(xian, enabled=False))
+    assert request(base, city_path, admin)[0]["status"] == "DISABLED"
+    assert not request(base, city_path, passenger)
+    request(base, city_path, admin, xian)
+    assert request(base, city_path, passenger)[0]["status"] == "ENABLED"
 request(base, "/pricing/api/pricing/rules", admin, dict(cityCode="XIAN",vehicleType="STANDARD",
         baseFen=1000, includedMeters=3000, perKmFen=200,perMinuteFen=10))
 quote = request(base, "/pricing/api/pricing/quotes", passenger,

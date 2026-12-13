@@ -22,8 +22,8 @@ A 的 Vue 订单页可导入 `src/components/PaymentPanel.vue` 或 `src/componen
 python tests/browser_lab.py ../../tmp/d-ui-captures
 ```
 
-默认使用已安装的 Microsoft Edge，也可设置 `D_BROWSER_EXE` 指向本机 Chromium 可执行文件。`--pricing-jar` 和 `--payment-jar` 可分别指定已构建的测试制品。此脚本与 `npm test` 的 9 项组件及请求测试分别运行。
+默认使用已安装的 Microsoft Edge，也可设置 `D_BROWSER_EXE` 指向本机 Chromium 可执行文件。`--pricing-jar` 和 `--payment-jar` 可分别指定已构建的测试制品。浏览器脚本和 `npm test` 的组件及请求测试分别运行。
 
-验收脚本先验证 15 元报价和 20 元结算。第一次付款在服务端完成后，脚本中断响应，再点击付款并核对返回的支付编号。随后申请并确认 3 元退款，检查司机净收入、余额和对账结果。动图由本次真实浏览器的六张结果截图组成。输入密码的区域已遮盖。
+验收脚本先获取 15 元报价，验证有待支付订单时管理员停城被拒、城市恢复开通，再按实际行程结算 20 元。第一次付款在服务端完成后，脚本中断响应，再点击付款并核对返回的支付编号。随后申请并确认 3 元退款，检查司机净收入、余额和对账结果。下方动图展示支付和退款流程，输入密码的区域已遮盖。
 
 ![模拟支付响应丢失、重试与退款的浏览器验收](./evidence/payment-recovery.webp)

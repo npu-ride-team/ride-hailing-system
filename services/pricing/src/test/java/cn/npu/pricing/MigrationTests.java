@@ -45,7 +45,8 @@ class MigrationTests {
         target.update("INSERT INTO pricing_city VALUES ('XIAN','西安',TRUE)");
         new PricingSchema(target);
         new PricingSchema(target);
-        assertEquals(3,target.queryForObject("SELECT COUNT(*) FROM pricing_schema_version",Integer.class));
+        assertEquals(4,target.queryForObject("SELECT COUNT(*) FROM pricing_schema_version",Integer.class));
+        assertEquals(0,target.queryForObject("SELECT COUNT(*) FROM pricing_city_stop_check",Integer.class));
         assertEquals("XIAN",target.queryForObject("SELECT code FROM pricing_city",String.class));
         target.update("UPDATE pricing_schema_version SET checksum='changed' WHERE version_no=1");
         assertThrows(IllegalStateException.class,()->new PricingSchema(target));

@@ -1,5 +1,5 @@
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted } from 'vue'
 import { money, orderPath, parseFen, statusLabel } from './api.js'
 import FareDetails from './components/FareDetails.vue'
 import RefundPanel from './components/RefundPanel.vue'
@@ -29,19 +29,34 @@ const password = ref(''),
   topup = ref(''),
   topped = ref(false)
 const { busy, failed, message, run } = useAction()
+const submittedStop = ref('')
+const selectedCity = computed(() =>
+  cities.value.find((item) => item.code === city.code),
+)
+const checkingCity = computed(
+  () => !!submittedStop.value || selectedCity.value?.status === 'CHECKING',
+)
+function cityLabel(item) {
+  if (item.status === 'CHECKING' || item.code === submittedStop.value)
+    return '停用核验中'
+  return item.enabled ? '开通' : '停用'
+}
 async function listCities() {
+  const wasChecking = selectedCity.value?.status === 'CHECKING'
   cities.value = await props.client.price(
     '/cities?page=' + page.value + '&size=20&sort=' + sort.value,
   )
+  if (selectedCity.value) city.enabled = selectedCity.value.enabled
+  else if (wasChecking) Object.assign(city, { code: '', name: '', enabled: true })
 }
 onMounted(() => run(listCities))
 function changeSort() {
   page.value = 0
   return run(listCities)
 }
-function editCity(selected) {
-  Object.assign(city, selected)
-  rule.cityCode = selected.code
+function editCity({ code, name, enabled }) {
+  Object.assign(city, { code, name, enabled })
+  rule.cityCode = code
   rules.value = []
 }
 async function movePage(change) {
@@ -55,6 +70,7 @@ async function movePage(change) {
   }
 }
 async function saveCity() {
+  if (checkingCity.value) return
   if (
     !city.enabled &&
     !window.confirm(
@@ -62,7 +78,20 @@ async function saveCity() {
     )
   )
     return
-  await props.client.price('/cities', 'POST', { ...city })
+  if (!city.enabled) submittedStop.value = city.code
+  try {
+    await props.client.price('/cities', 'POST', { ...city })
+  } catch (error) {
+    // Another admin may have started a check since this page last loaded.
+    try {
+      await listCities()
+    } catch {
+      throw new Error(error.message + '。城市状态未更新，请稍后刷新。')
+    }
+    throw error
+  } finally {
+    submittedStop.value = ''
+  }
   await listCities()
 }
 async function listRules() {
@@ -139,18 +168,20 @@ function nextTopup() {
     <section class="card">
       <h2>服务城市</h2>
       <form @submit.prevent="run(saveCity)">
-        <label>城市编码<input v-model.trim="city.code" required /></label
-        ><label>城市名称<input v-model.trim="city.name" required /></label
-        ><label
-          >状态<select v-model="city.enabled">
+        <label>城市编码<input v-model.trim="city.code" :disabled="busy" required /></label>
+        <label>城市名称<input v-model.trim="city.name" :disabled="busy || checkingCity" required /></label>
+        <p v-if="checkingCity" role="status">停用核验中</p>
+        <label v-else
+          >状态<select v-model="city.enabled" :disabled="busy">
             <option :value="true">开通</option>
             <option :value="false">停用</option>
           </select></label
-        ><button :disabled="busy">保存城市</button>
+        ><button :disabled="busy || checkingCity">保存城市</button>
       </form>
       <label
         >排序<select
           v-model="sort"
+          :disabled="busy"
           @change="changeSort"
         >
           <option value="code">按编码</option>
@@ -161,14 +192,16 @@ function nextTopup() {
         <li v-for="c in cities" :key="c.code">
           <button
             class="text"
+            :disabled="busy"
             @click="editCity(c)"
           >
-            {{ c.name }} · {{ c.code }} · {{ c.enabled ? '开通' : '停用' }}
+            {{ c.name }} · {{ c.code }} · {{ cityLabel(c) }}
           </button>
         </li>
       </ul>
       <p v-if="!cities.length">本页无城市</p>
       <div class="actions">
+        <button class="secondary" :disabled="busy" @click="run(listCities)">刷新城市</button>
         <button
           class="secondary"
           :disabled="busy || !page"
@@ -362,6 +395,6 @@ function nextTopup() {
     </div>
   </div>
   <p class="notice" role="status" :class="{ error: failed }">
-    {{ busy ? '正在获取结果…' : message }}
+    {{ submittedStop ? '正在核验订单、司机及车辆占用…' : busy ? '正在获取结果…' : message }}
   </p>
 </template>

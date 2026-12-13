@@ -19,7 +19,6 @@ import static cn.npu.pricing.PricingError.check;
 @Service
 @DependsOn("pricingSchema")
 class Pricing {
-    private static final RowMapper<City> CITY = (r,n) -> new City(r.getString("code"),r.getString("name"),r.getBoolean("enabled"));
     private static final RowMapper<Rule> RULE = (r,n) -> new Rule(r.getString("id"),r.getString("city_code"),
             r.getString("vehicle_type"),r.getInt("rule_version"),r.getLong("base_fen"),r.getLong("included_meters"),
             r.getLong("per_km_fen"),r.getLong("per_minute_fen"));
@@ -34,12 +33,15 @@ class Pricing {
             """;
     private final JdbcTemplate db;
     private final Peers peers;
+    private final CityRegistry registry;
     private final long quoteSeconds;
     private final TransactionTemplate writes;
 
-    Pricing(JdbcTemplate db, Peers peers, @Value("${d.quote-seconds}") long quoteSeconds, TransactionTemplate writes) {
+    Pricing(JdbcTemplate db, Peers peers, CityRegistry registry,
+            @Value("${d.quote-seconds}") long quoteSeconds, TransactionTemplate writes) {
         this.db = db;
         this.peers = peers;
+        this.registry = registry;
         if (quoteSeconds <= 0 || quoteSeconds > 86400) throw new IllegalArgumentException("Invalid quote validity");
         this.quoteSeconds = quoteSeconds;
         this.writes = writes;
@@ -51,29 +53,12 @@ class Pricing {
     private static void pageBounds(int page, int size) {
         check(page >= 0 && page < 1000000 && size >= 1 && size <= 100,400,"分页参数无效");
     }
-    List<City> cities(boolean admin, int page, int size, String sort) {
+    List<CityInfo> cities(boolean admin, int page, int size, String sort) {
         pageBounds(page,size);
-        check(Set.of("name","code").contains(sort),400,"排序字段无效");
-        String visible = admin ? "" : " WHERE enabled=TRUE";
-        return db.query("SELECT * FROM pricing_city" + visible + " ORDER BY " + sort + " LIMIT ? OFFSET ?", CITY,size,page*size);
+        return registry.list(admin, page, size, sort);
     }
-    private City lockCity(String code) {
-        return first(db.query("SELECT * FROM pricing_city WHERE code=? FOR UPDATE",CITY,code),"城市不存在");
-    }
-    @Transactional
     public City updateCity(City city) {
-        var existing = db.query("SELECT * FROM pricing_city WHERE code=? FOR UPDATE",CITY,city.code());
-        if (existing.isEmpty()) {
-            db.update("INSERT INTO pricing_city(code,name,enabled) VALUES (?,?,?)",city.code(),city.name(),city.enabled());
-        } else {
-            if (existing.get(0).enabled() && !city.enabled()) {
-                Integer pending = db.queryForObject("SELECT COUNT(*) FROM pricing_booking_guard WHERE city_code=?",Integer.class,city.code());
-                check(pending == 0,409,"城市有正在创建的订单");
-                check(peers.occupancy(city.code()).empty(),409,"城市仍有订单、司机或车辆占用");
-            }
-            db.update("UPDATE pricing_city SET name=?,enabled=? WHERE code=?",city.name(),city.enabled(),city.code());
-        }
-        return city;
+        return registry.save(city);
     }
     List<Rule> rules(String city, int page, int size) {
         pageBounds(page,size);
@@ -82,7 +67,7 @@ class Pricing {
     }
     @Transactional
     public Rule publish(RateInput input) {
-        lockCity(input.cityCode());
+        registry.get(input.cityCode(), true);
         int version = db.queryForObject("SELECT COALESCE(MAX(rule_version),0)+1 FROM pricing_rule WHERE city_code=? AND vehicle_type=?",
                 Integer.class,input.cityCode(),input.vehicleType());
         Rule rule = new Rule(UUID.randomUUID().toString(),input.cityCode(),input.vehicleType(),version,input.baseFen(),
@@ -94,12 +79,13 @@ class Pricing {
         return rule;
     }
     public Document quote(long passenger, QuoteInput input) {
+        registry.get(input.cityCode(), false).requireOpen();
         Peers.Route route = peers.route(input.routeId());
         check(input.cityCode().equals(route.cityCode()),409,"路线城市与报价城市不符");
         return writes.execute(status -> storeQuote(passenger, input, route));
     }
     private Document storeQuote(long passenger, QuoteInput input, Peers.Route route) {
-        check(lockCity(input.cityCode()).enabled(),409,"城市未开通");
+        registry.get(input.cityCode(), true).requireOpen();
         Rule rule = first(db.query("SELECT * FROM pricing_rule WHERE city_code=? AND vehicle_type=? ORDER BY rule_version DESC LIMIT 1",
                 RULE,input.cityCode(),input.vehicleType()),"该城市车型没有价格规则");
         Fee fee = rule.calculate(route.distanceMeters(),route.durationSeconds());
@@ -117,15 +103,15 @@ class Pricing {
     Document usableQuote(String id) {
         Document quote = findQuote(id);
         check(Instant.now().isBefore(quote.expiresAt()),409,"报价已过期");
-        check(Boolean.TRUE.equals(db.queryForObject("SELECT enabled FROM pricing_city WHERE code=?",Boolean.class,quote.cityCode())),
-                409,"城市已停用");
+        registry.get(quote.cityCode(), false).requireOpen();
         return quote;
     }
     /** Caller retains the guard until A has committed or aborted its order. Stop-city fails closed across process failures. */
     @Transactional
     public Document claim(String id, long orderId) {
         Document quote = findQuote(id);
-        check(lockCity(quote.cityCode()).enabled(),409,"城市已停用");
+        var city = registry.get(quote.cityCode(), true);
+        check(!"DISABLED".equals(city.status()), 409, "城市已停用");
         var billed = db.queryForList("SELECT order_id FROM pricing_bill WHERE quote_id=? FOR UPDATE",Long.class,id);
         if (!billed.isEmpty()) {
             check(billed.get(0) == orderId,409,"报价已经出账");
@@ -141,6 +127,7 @@ class Pricing {
             check(active.get(0) == orderId,409,"报价正被其他订单使用");
             return quote;
         }
+        city.requireOpen();
         check(Instant.now().isBefore(quote.expiresAt()),409,"报价已过期");
         db.update("INSERT INTO pricing_booking_guard(quote_id,order_id,city_code) VALUES (?,?,?)",id,orderId,quote.cityCode());
         return quote;
@@ -148,7 +135,7 @@ class Pricing {
     @Transactional
     public void release(String id,long orderId,boolean aborted) {
         Document quote = findQuote(id);
-        lockCity(quote.cityCode());
+        registry.get(quote.cityCode(), true);
         int deleted = db.update("DELETE FROM pricing_booking_guard WHERE quote_id=? AND order_id=?",id,orderId);
         if (deleted == 1 && !aborted) {
             db.update("INSERT INTO pricing_order_binding(quote_id,order_id) VALUES (?,?)",id,orderId);

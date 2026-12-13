@@ -36,7 +36,7 @@ class PricingApi {
         return result;
     }
     @GetMapping("/api/pricing/cities")
-    List<City> cities(@RequestHeader(name="Authorization",required=false) String auth,
+    List<CityInfo> cities(@RequestHeader(name="Authorization",required=false) String auth,
                       @RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size,
                       @RequestParam(defaultValue="code") String sort) {
         return pricing.cities(peers.identity(auth).role().equals("ADMIN"),page,size,sort);

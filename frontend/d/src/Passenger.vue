@@ -16,15 +16,23 @@ const city = ref(''),
 const order = ref(props.orderId || ''),
   saved = ref(''),
   choice = ref('WECHAT')
+async function listCities(initial = false) {
+  const list = await props.client.price('/cities')
+  cities.value = list.filter((c) => c.enabled)
+  if (initial) city.value = cities.value[0]?.code || ''
+  if (city.value && !cities.value.some((item) => item.code === city.value)) {
+    city.value = ''
+    quote.value = null
+    throw new Error('原城市暂不可用，请重新选择服务城市')
+  }
+}
 async function init() {
-  const [list, wallet] = await Promise.all([
-    props.client.price('/cities'),
+  const [, wallet] = await Promise.all([
+    listCities(true),
     props.client.finance('/wallet'),
   ])
-  cities.value = list.filter((c) => c.enabled)
   saved.value = wallet.defaultChannel || 'WECHAT'
   choice.value = saved.value
-  if (!city.value) city.value = cities.value[0]?.code || ''
 }
 onMounted(() => run(init))
 async function quoteFare() {
@@ -52,7 +60,7 @@ async function savePreference() {
       <h2>预估车费</h2>
       <form @submit.prevent="run(quoteFare)">
         <label
-          >服务城市<select v-model="city" required>
+          >服务城市<select v-model="city" required :disabled="busy" @change="quote = null">
             <option disabled value="">请选择城市</option>
             <option v-for="c in cities" :key="c.code" :value="c.code">
               {{ c.name }}
@@ -62,12 +70,12 @@ async function savePreference() {
         <label>车型<input v-model="vehicle" required /></label
         ><label>路线编号<input v-model="route" required /></label>
         <div class="actions">
-          <button :disabled="busy">获取报价</button
+          <button :disabled="busy || !city">获取报价</button
           ><button
             type="button"
             class="secondary"
             :disabled="busy"
-            @click="run(init)"
+            @click="run(listCities)"
           >
             刷新城市
           </button>
