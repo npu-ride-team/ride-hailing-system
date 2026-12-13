@@ -44,7 +44,10 @@ function trip(fare) {
       </thead>
       <tbody>
         <tr v-for="[label, key] in feeRows" :key="key">
-          <th scope="row">{{ label }}</th>
+          <th scope="row">
+            {{ key === 'baseFen' && (explanation.quote.nightFen || explanation.quote.holidayFen)
+              ? '起步费及附加费' : label }}
+          </th>
           <td>{{ money(explanation.quote[key]) }}</td>
           <td>{{ money(explanation.bill[key]) }}</td>
           <td>

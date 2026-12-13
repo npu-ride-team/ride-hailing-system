@@ -2,7 +2,10 @@
 import { ref, reactive, computed, onMounted } from 'vue'
 import { money, orderPath, parseFen, withdrawalStatus } from './api.js'
 import FareDetails from './components/FareDetails.vue'
+import PricePolicies from './components/PricePolicies.vue'
 import FinanceReview from './components/FinanceReview.vue'
+import FinanceDashboard from './components/FinanceDashboard.vue'
+import FinanceIncidents from './components/FinanceIncidents.vue'
 import RefundPanel from './components/RefundPanel.vue'
 import { useAction } from './action.js'
 const props = defineProps({ client: Object, orderId: String })
@@ -170,6 +173,12 @@ function nextTopup() {
     >
       资金核查
     </button>
+    <button :class="{ selected: section === 'dashboard' }" @click="section = 'dashboard'">
+      财务报表
+    </button>
+    <button :class="{ selected: section === 'incidents' }" @click="section = 'incidents'">
+      异常处理
+    </button>
   </nav>
   <div v-if="section === 'pricing'" class="grid">
     <section class="card">
@@ -300,6 +309,7 @@ function nextTopup() {
       </form>
       <FareDetails v-if="bill" :fare="bill" />
     </section>
+    <PricePolicies :client="client" :rate="rule" @changed="run(listRules)" />
   </div>
   <div v-else-if="section === 'finance'">
     <label class="order-selector"
@@ -401,8 +411,10 @@ function nextTopup() {
       </section>
     </div>
   </div>
+  <FinanceDashboard v-else-if="section === 'dashboard'" :client="client" />
+  <FinanceIncidents v-else-if="section === 'incidents'" :client="client" />
   <FinanceReview v-else :client="client" />
-  <p v-if="section !== 'review'" class="notice" role="status" :class="{ error: failed }">
+  <p v-if="section === 'pricing' || section === 'finance'" class="notice" role="status" :class="{ error: failed }">
     {{ submittedStop ? '正在核验订单、司机及车辆占用…' : busy ? '正在获取结果…' : message }}
   </p>
 </template>

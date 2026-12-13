@@ -1,6 +1,7 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import { ledgerLabel, money, parseFen, withdrawalStatus } from './api.js'
+import WithdrawalProgress from './components/WithdrawalProgress.vue'
 import { useAction } from './action.js'
 const props = defineProps({ client: Object })
 const wallet = ref(null),
@@ -150,6 +151,7 @@ function newWithdrawal() {
         <li v-for="row in withdrawals" :key="row.id">
           <b>{{ money(row.amountFen) }} · {{ withdrawalStatus(row.status) }}</b
           ><small>提现单 {{ row.id }}</small>
+          <WithdrawalProgress :key="row.status" :client="client" :id="row.id" />
         </li>
       </ul>
       <p v-else>暂无提现</p>

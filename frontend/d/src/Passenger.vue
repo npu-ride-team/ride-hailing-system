@@ -2,7 +2,9 @@
 import { ref, onMounted } from 'vue'
 import FareDetails from './components/FareDetails.vue'
 import FareComparison from './components/FareComparison.vue'
+import FareAssistant from './components/FareAssistant.vue'
 import PaymentPanel from './components/PaymentPanel.vue'
+import TripDownloads from './components/TripDownloads.vue'
 import { channels, orderPath } from './api.js'
 import { useAction } from './action.js'
 const props = defineProps({ client: Object, orderId: String })
@@ -108,6 +110,8 @@ async function savePreference() {
           required /></label
       ><button :disabled="busy || !order" @click="run(getBill)">查询账单</button
       ><FareComparison v-if="explanation" :explanation="explanation" />
+      <FareAssistant v-if="explanation" :key="explanation.bill.id" :order="order" :client="client" />
+      <TripDownloads v-if="explanation" :explanation="explanation" />
     </section>
     <PaymentPanel
       :key="order"

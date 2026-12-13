@@ -96,10 +96,16 @@ class ItemReconciliation {
             """;
 
     Report inspect() {
+        return inspect(null);
+    }
+
+    // Apply the order filter before the display limit so older errors remain searchable.
+    Report inspect(Long orderId) {
         return db.query(CHECK, rows -> {
             var items = new ArrayList<Difference>();
             long count = 0;
             while (rows.next()) {
+                if (orderId != null && !orderId.equals(rows.getObject("order_id", Long.class))) continue;
                 Difference problem = compare(rows);
                 if (problem != null) {
                     count++;

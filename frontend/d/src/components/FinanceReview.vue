@@ -1,5 +1,6 @@
 <script setup>
 import { onMounted, ref } from 'vue'
+import RiskReview from './RiskReview.vue'
 import { useAction } from '../action.js'
 import { channels, ledgerLabel, money, statusLabel, withdrawalStatus } from '../api.js'
 
@@ -69,6 +70,7 @@ onMounted(() => run(() => search('')))
   <div class="grid">
     <section class="card">
       <h2>逐笔对账</h2>
+      <RiskReview :client="client" />
       <button :disabled="busy" @click="run(reconcile)">核对单据与账本</button>
       <p v-if="differences?.length === 0">逐笔核对无差异</p>
       <p v-if="differences?.length === 100">仅展示前 100 条差异</p>

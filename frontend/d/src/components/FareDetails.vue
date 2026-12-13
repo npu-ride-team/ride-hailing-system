@@ -5,7 +5,15 @@ defineProps({ fare: { type: Object, required: true } })
 <template>
   <dl class="details">
     <dt>起步费</dt>
-    <dd>{{ money(fare.baseFen) }}</dd>
+    <dd>{{ money(fare.baseFen - (fare.nightFen || 0) - (fare.holidayFen || 0)) }}</dd>
+    <template v-if="fare.nightFen">
+      <dt>夜间附加费</dt>
+      <dd>{{ money(fare.nightFen) }}</dd>
+    </template>
+    <template v-if="fare.holidayFen">
+      <dt>节假日附加费</dt>
+      <dd>{{ money(fare.holidayFen) }}</dd>
+    </template>
     <dt>超里程费</dt>
     <dd>{{ money(fare.distanceFen) }}</dd>
     <dt>时长费</dt>
