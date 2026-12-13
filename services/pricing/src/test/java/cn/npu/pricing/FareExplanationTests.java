@@ -14,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 import static cn.npu.pricing.Fares.*;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @SpringBootTest(properties = {"d.internal-token=test-secret",
@@ -44,6 +45,31 @@ class FareExplanationTests {
 
     ResultActions explain(String user) throws Exception {
         return http.perform(get("/api/pricing/orders/43/fare-explanation").header("Authorization", "Bearer " + user));
+    }
+
+    @Test
+    void assistantCitesPinnedRuleAndRejectsForeignBills() throws Exception {
+        var rule = pricing.publish(new RateInput("XIAN", "STANDARD", 1000L, 3000L, 200L, 10L));
+        var quote = trip(5000,600,7000,1200);
+        pricing.publish(new RateInput("XIAN","STANDARD",3000L,0L,300L,20L));
+        var endpoint = "/api/pricing/orders/43/assistant";
+        String input = "{\"question\":\"为什么实际车费和预估不一样？\"}";
+        http.perform(post(endpoint).header("Authorization","Bearer rider")
+                        .contentType("application/json").content(input))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.intent").value("TOTAL"))
+                .andExpect(jsonPath("$.answer").value(org.hamcrest.Matchers.containsString("增加5.00元")))
+                .andExpect(jsonPath("$.citation.quoteId").value(quote.id()))
+                .andExpect(jsonPath("$.citation.ruleId").value(rule.id()));
+        http.perform(post(endpoint).header("Authorization","Bearer outsider")
+                        .contentType("application/json").content(input))
+                .andExpect(status().isForbidden());
+        http.perform(post(endpoint).header("Authorization","Bearer rider")
+                        .contentType("application/json").content("{\"question\":\"天气怎么样\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.intent").value("OTHER"))
+                .andExpect(jsonPath("$.citation").doesNotExist());
+        http.perform(post(endpoint).header("Authorization","Bearer rider")
+                        .contentType("application/json").content("{\"question\":\"  \"}"))
+                .andExpect(status().isBadRequest());
     }
 
     @Test
