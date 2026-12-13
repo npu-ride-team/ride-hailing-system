@@ -66,5 +66,12 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <div ref="host" style="height: 18rem" role="img" aria-label="收入、退款和净收入趋势，数据见下表"></div>
+  <div ref="host" class="trend" role="img" aria-label="收入、退款和净收入趋势，数据见下表"></div>
 </template>
+<style scoped>
+.trend {
+  height: 18rem;
+  /* ECharts keeps the previous SVG width until ResizeObserver runs. */
+  overflow: hidden;
+}
+</style>

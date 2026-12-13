@@ -54,10 +54,18 @@ try {
   }
   async function phone(page, name) {
     const desktop = page.viewportSize()
-    await page.setViewportSize({ width: 320, height: 690 })
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true,
-      name + ' must fit a 320px screen')
-    await page.setViewportSize({ width: 390, height: 844 })
+    for (const viewport of [{ width: 320, height: 690 }, { width: 390, height: 844 }]) {
+      await page.setViewportSize(viewport)
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true,
+        name + ' must fit a ' + viewport.width + 'px screen immediately after resizing')
+      // Confirm that the chart itself reflows before capture, even if its container clips overflow.
+      await page.waitForFunction(() => {
+        const chart = document.querySelector('[aria-label^="收入、退款和净收入趋势"]')
+        if (!chart) return true
+        const svg = chart.querySelector('svg')
+        return svg && chart.clientWidth > 0 && Math.abs(svg.getBoundingClientRect().width - chart.clientWidth) <= 1
+      })
+    }
     await shot(page, name + '-mobile')
     await page.setViewportSize(desktop)
   }
