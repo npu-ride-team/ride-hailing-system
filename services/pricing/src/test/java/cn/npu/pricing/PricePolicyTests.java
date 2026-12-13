@@ -1,0 +1,156 @@
+package cn.npu.pricing;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.annotation.Transactional;
+
+import static cn.npu.pricing.Fares.*;
+import static cn.npu.pricing.PricePolicies.*;
+import static cn.npu.pricing.PricePolicies.Action.*;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+@SpringBootTest(properties={"d.internal-token=local","D_POLICY_INDEPENDENT_REVIEW=true",
+        "spring.datasource.url=jdbc:h2:mem:policies;MODE=MySQL;DB_CLOSE_DELAY=-1"})
+@AutoConfigureMockMvc
+@Transactional
+class PricePolicyTests {
+    @Autowired Pricing pricing;
+    @Autowired PricePolicies policies;
+    @Autowired JdbcTemplate db;
+    @Autowired MockMvc http;
+    @Autowired ObjectMapper json;
+    @MockBean Peers peers;
+    @MockBean Clock clock;
+
+    final Instant at = Instant.parse("2027-01-01T22:00:00+08:00");
+    final RateInput rate = new RateInput("XIAN","STANDARD",1100L,3000L,200L,10L);
+    final Schedule times = new Schedule(22,6,200L,List.of(LocalDate.parse("2027-01-01")),300L);
+    final Draft proposal = new Draft(rate,times,at);
+    final QuoteInput trip = new QuoteInput("XIAN","STANDARD","route");
+
+    private void setTime(Instant now) {
+        when(clock.instant()).thenReturn(now);
+        when(clock.millis()).thenReturn(now.toEpochMilli());
+    }
+
+    @BeforeEach void prepare() {
+        setTime(at.minusSeconds(10));
+        pricing.updateCity(new City("XIAN","西安",true));
+        pricing.publish(new RateInput("XIAN","STANDARD",1000L,3000L,200L,10L));
+        when(peers.route("route")).thenReturn(new Peers.Route("route","XIAN",5000L,600L,null));
+        when(peers.identity("Bearer rider")).thenReturn(new Peers.Identity(2L,"PASSENGER"));
+        when(peers.identity("Bearer author")).thenReturn(new Peers.Identity(7L,"ADMIN"));
+        when(peers.identity("Bearer reviewer")).thenReturn(new Peers.Identity(8L,"ADMIN"));
+    }
+
+    private Policy publish(Draft draft) {
+        var id = policies.draft(draft,7).id();
+        policies.change(id,APPROVE,8);
+        return policies.change(id,PUBLISH,7);
+    }
+
+    @Test void halfOpenNightUsesLocalDatesAcrossMidnight() {
+        assertEquals(new Supplement(0,300),times.at(at.minusMillis(1)));
+        assertEquals(new Supplement(200,300),times.at(at));
+        assertEquals(new Supplement(200,0),times.at(at.plusSeconds(7200)));
+        assertEquals(new Supplement(200,0),times.at(at.plusSeconds(28800).minusMillis(1)));
+        assertEquals(new Supplement(0,0),times.at(at.plusSeconds(28800)));
+        var evening = new Schedule(20,23,100L,List.of(),0L);
+        assertEquals(100,evening.at(at).nightFen());
+        assertEquals(0,evening.at(at.plusSeconds(3600)).nightFen());
+    }
+
+    @Test void scheduledRateAndItsSupplementsRemainFixedAfterWithdrawal() {
+        Policy published = publish(proposal);
+        assertEquals(2,published.ruleVersion());
+        assertEquals(1,pricing.rules("XIAN",0,20).size());
+        assertEquals(1500,pricing.quote(2,trip).amountFen());
+        setTime(at);
+        Document quote = pricing.quote(2,trip);
+        assertEquals(2,quote.ruleVersion());
+        assertEquals(2100,quote.amountFen());
+        assertEquals(1600,quote.baseFen());
+        assertEquals(200,quote.nightFen());
+        assertEquals(300,quote.holidayFen());
+        policies.change(published.id(),WITHDRAW,8);
+        setTime(at.plusSeconds(86400));
+        assertEquals(1500,pricing.quote(2,trip).amountFen());
+        when(peers.order(43)).thenReturn(new Peers.Order(43L,2L,10L,"FINISHED",quote.id(),"XIAN"));
+        when(peers.measurement(43)).thenReturn(new Peers.Route("route","XIAN",7000L,1200L,"actual"));
+        Document bill = pricing.settle(43,null);
+        assertEquals(2600,bill.amountFen());
+        assertEquals(2,bill.ruleVersion());
+        assertEquals(quote.baseFen(),bill.baseFen());
+        assertEquals(quote.nightFen(),bill.nightFen());
+        assertEquals(quote.holidayFen(),bill.holidayFen());
+        assertEquals(bill,pricing.settle(43,null));
+        assertEquals(1,policies.list("XIAN","STANDARD",0).size());
+    }
+
+    @Test void simulationUsesSameAlgorithmAndNeverWritesRatesOrQuotes() {
+        Trial trial = new Trial(proposal,at,5000L,600L);
+        Comparison result = policies.simulate(trial);
+        assertEquals(1500,result.current().amountFen());
+        assertEquals(2100,result.proposed().amountFen());
+        assertEquals(600,result.changeFen());
+        assertEquals(0,db.queryForObject("SELECT COUNT(*) FROM pricing_quote",Integer.class));
+        assertEquals(0,db.queryForObject("SELECT COUNT(*) FROM pricing_policy",Integer.class));
+        assertEquals(1,db.queryForObject("SELECT COUNT(*) FROM pricing_rule",Integer.class));
+        publish(proposal);
+        setTime(at);
+        assertEquals(result.proposed().amountFen(),pricing.quote(2,trip).amountFen());
+    }
+
+    @Test void workflowRequiresApprovedImmutableDraftAndGuardsDirectPublish() throws Exception {
+        String path = "/api/pricing/policies";
+        String body = json.writeValueAsString(proposal);
+        http.perform(post(path).contentType("application/json").content(body).header("Authorization","Bearer rider"))
+                .andExpect(status().isForbidden());
+        var response = http.perform(post(path).contentType("application/json").content(body)
+                        .header("Authorization","Bearer author"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.state").value("DRAFT")).andReturn();
+        String uri = path + "/" + json.readTree(response.getResponse().getContentAsString()).get("id").asText();
+        http.perform(post(uri + "/PUBLISH").header("Authorization","Bearer author")).andExpect(status().isConflict());
+        http.perform(post(uri + "/APPROVE").header("Authorization","Bearer author")).andExpect(status().isForbidden());
+        http.perform(post(uri + "/APPROVE").header("Authorization","Bearer reviewer")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.approvedBy").value(8));
+        http.perform(post(uri + "/PUBLISH").header("Authorization","Bearer author")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.ruleVersion").value(2));
+        http.perform(post(uri + "/PUBLISH").header("Authorization","Bearer author")).andExpect(status().isConflict());
+        assertEquals(409,assertThrows(PricingError.class,()->pricing.publish(rate)).status);
+    }
+
+    @Test void invalidSchedulesAndPublishingAfterDeadlineAreRejected() throws Exception {
+        var bad = new Draft(rate,new Schedule(22,22,1L,List.of(),0L),at);
+        assertEquals(400,assertThrows(PricingError.class,()->policies.draft(bad,7)).status);
+        badHoliday();
+        var badHour = new Draft(rate,new Schedule(24,5,1L,List.of(),0L),at);
+        http.perform(post("/api/pricing/policies").contentType("application/json")
+                .content(json.writeValueAsString(badHour)).header("Authorization","Bearer author"))
+                .andExpect(status().isBadRequest());
+        var id = policies.draft(proposal,7).id();
+        policies.change(id,APPROVE,8);
+        setTime(at.plusSeconds(1));
+        assertEquals(409,assertThrows(PricingError.class,()->policies.change(id,PUBLISH,7)).status);
+        assertEquals(1500,pricing.quote(2,trip).amountFen());
+    }
+
+    private void badHoliday() {
+        var missing = new Draft(rate,new Schedule(20,5,0L,List.of(),300L),at);
+        assertEquals(400,assertThrows(PricingError.class,()->policies.draft(missing,7)).status);
+    }
+}

@@ -39,6 +39,15 @@ final class Fares {
     record Fee(long baseFen, long distanceFen, long timeFen, long amountFen) {}
     record Document(String id, String quoteId, Long orderId, long passengerId, String routeId, String measurementRef,
                     String cityCode, String vehicleType, int ruleVersion, long distanceMeters, long durationSeconds,
-                    long baseFen, long distanceFen, long timeFen, long amountFen, Instant expiresAt) {}
+                    long baseFen, long distanceFen, long timeFen, long amountFen, Instant expiresAt,
+                    long nightFen, long holidayFen) {
+        // baseFen includes the two fixed supplements, preserving the original three-part total.
+        Document(String id, String quoteId, Long orderId, long passengerId, String routeId, String measurementRef,
+                 String cityCode, String vehicleType, int ruleVersion, long distanceMeters, long durationSeconds,
+                 long baseFen, long distanceFen, long timeFen, long amountFen, Instant expiresAt) {
+            this(id,quoteId,orderId,passengerId,routeId,measurementRef,cityCode,vehicleType,ruleVersion,
+                    distanceMeters,durationSeconds,baseFen,distanceFen,timeFen,amountFen,expiresAt,0L,0L);
+        }
+    }
     private Fares() {}
 }

@@ -2,6 +2,7 @@ package cn.npu.pricing;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
@@ -9,7 +10,6 @@ import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.DependsOn;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -19,29 +19,32 @@ import static cn.npu.pricing.PricingError.check;
 @Service
 @DependsOn("pricingSchema")
 class Pricing {
-    private static final RowMapper<Rule> RULE = (r,n) -> new Rule(r.getString("id"),r.getString("city_code"),
-            r.getString("vehicle_type"),r.getInt("rule_version"),r.getLong("base_fen"),r.getLong("included_meters"),
-            r.getLong("per_km_fen"),r.getLong("per_minute_fen"));
     private static final String QUOTE_SELECT = """
-            SELECT q.*, r.city_code,r.vehicle_type,r.rule_version
-            FROM pricing_quote q JOIN pricing_rule r ON r.id=q.rule_id WHERE q.id=?
+            SELECT q.*, r.city_code,r.vehicle_type,r.rule_version,s.night_fen,s.holiday_fen
+            FROM pricing_quote q JOIN pricing_rule r ON r.id=q.rule_id
+            LEFT JOIN pricing_quote_supplement s ON s.quote_id=q.id WHERE q.id=?
             """;
     private static final String BILL_SELECT = """
-            SELECT b.*,q.route_id,q.passenger_id,r.city_code,r.vehicle_type,r.rule_version
+            SELECT b.*,q.route_id,q.passenger_id,r.city_code,r.vehicle_type,r.rule_version,s.night_fen,s.holiday_fen
             FROM pricing_bill b JOIN pricing_quote q ON q.id=b.quote_id JOIN pricing_rule r ON r.id=q.rule_id
+            LEFT JOIN pricing_quote_supplement s ON s.quote_id=q.id
             WHERE b.order_id=?
             """;
     private final JdbcTemplate db;
     private final Peers peers;
     private final CityRegistry registry;
+    private final PricePolicies policies;
+    private final Clock clock;
     private final long quoteSeconds;
     private final TransactionTemplate writes;
 
-    Pricing(JdbcTemplate db, Peers peers, CityRegistry registry,
+    Pricing(JdbcTemplate db, Peers peers, CityRegistry registry, PricePolicies policies, Clock clock,
             @Value("${d.quote-seconds}") long quoteSeconds, TransactionTemplate writes) {
         this.db = db;
         this.peers = peers;
         this.registry = registry;
+        this.policies = policies;
+        this.clock = clock;
         if (quoteSeconds <= 0 || quoteSeconds > 86400) throw new IllegalArgumentException("Invalid quote validity");
         this.quoteSeconds = quoteSeconds;
         this.writes = writes;
@@ -62,21 +65,11 @@ class Pricing {
     }
     List<Rule> rules(String city, int page, int size) {
         pageBounds(page,size);
-        return db.query("SELECT * FROM pricing_rule WHERE city_code=? ORDER BY rule_version DESC,vehicle_type LIMIT ? OFFSET ?",
-                RULE,city,size,page*size);
+        return policies.history(city,page,size);
     }
     @Transactional
     public Rule publish(RateInput input) {
-        registry.get(input.cityCode(), true);
-        int version = db.queryForObject("SELECT COALESCE(MAX(rule_version),0)+1 FROM pricing_rule WHERE city_code=? AND vehicle_type=?",
-                Integer.class,input.cityCode(),input.vehicleType());
-        Rule rule = new Rule(UUID.randomUUID().toString(),input.cityCode(),input.vehicleType(),version,input.baseFen(),
-                input.includedMeters(),input.perKmFen(),input.perMinuteFen());
-        db.update("""
-                INSERT INTO pricing_rule(id,city_code,vehicle_type,rule_version,base_fen,included_meters,per_km_fen,per_minute_fen)
-                VALUES (?,?,?,?,?,?,?,?)
-                """,rule.id(),rule.cityCode(),rule.vehicleType(),version,rule.baseFen(),rule.includedMeters(),rule.perKmFen(),rule.perMinuteFen());
-        return rule;
+        return policies.immediate(input);
     }
     public Document quote(long passenger, QuoteInput input) {
         registry.get(input.cityCode(), false).requireOpen();
@@ -86,15 +79,20 @@ class Pricing {
     }
     private Document storeQuote(long passenger, QuoteInput input, Peers.Route route) {
         registry.get(input.cityCode(), true).requireOpen();
-        Rule rule = first(db.query("SELECT * FROM pricing_rule WHERE city_code=? AND vehicle_type=? ORDER BY rule_version DESC LIMIT 1",
-                RULE,input.cityCode(),input.vehicleType()),"该城市车型没有价格规则");
-        Fee fee = rule.calculate(route.distanceMeters(),route.durationSeconds());
+        Instant now = clock.instant();
+        var rate = policies.active(input.cityCode(),input.vehicleType(),now);
+        Fee fee = rate.calculate(route.distanceMeters(),route.durationSeconds());
         String id = UUID.randomUUID().toString();
         db.update("""
                 INSERT INTO pricing_quote(id,passenger_id,route_id,rule_id,distance_meters,duration_seconds,base_fen,distance_fen,
                                          time_fen,amount_fen,expires_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)
-                """,id,passenger,route.routeId(),rule.id(),route.distanceMeters(),route.durationSeconds(),fee.baseFen(),
-                fee.distanceFen(),fee.timeFen(),fee.amountFen(),Instant.now().plusSeconds(quoteSeconds).toEpochMilli());
+                """,id,passenger,route.routeId(),rate.rule().id(),route.distanceMeters(),route.durationSeconds(),fee.baseFen(),
+                fee.distanceFen(),fee.timeFen(),fee.amountFen(),now.plusSeconds(quoteSeconds).toEpochMilli());
+        if (rate.managed()) {
+            db.update("""
+                    INSERT INTO pricing_quote_supplement(quote_id,priced_at,night_fen,holiday_fen) VALUES (?,?,?,?)
+                    """,id,now.toEpochMilli(),rate.supplement().nightFen(),rate.supplement().holidayFen());
+        }
         return findQuote(id);
     }
     Document findQuote(String id) {
@@ -102,7 +100,7 @@ class Pricing {
     }
     Document usableQuote(String id) {
         Document quote = findQuote(id);
-        check(Instant.now().isBefore(quote.expiresAt()),409,"报价已过期");
+        check(clock.instant().isBefore(quote.expiresAt()),409,"报价已过期");
         registry.get(quote.cityCode(), false).requireOpen();
         return quote;
     }
@@ -128,7 +126,7 @@ class Pricing {
             return quote;
         }
         city.requireOpen();
-        check(Instant.now().isBefore(quote.expiresAt()),409,"报价已过期");
+        check(clock.instant().isBefore(quote.expiresAt()),409,"报价已过期");
         db.update("INSERT INTO pricing_booking_guard(quote_id,order_id,city_code) VALUES (?,?,?)",id,orderId,quote.cityCode());
         return quote;
     }
@@ -168,8 +166,10 @@ class Pricing {
         check(binding.isEmpty() || binding.get(0) == orderId,409,"报价仅适用于原订单");
         Document previous = previousBill(orderId, quote.id(), true);
         if (previous != null) return previous;
-        Rule rule = db.queryForObject("SELECT * FROM pricing_rule WHERE id=?",RULE,ruleId);
-        Fee fee = rule.calculate(actual.distanceMeters(),actual.durationSeconds());
+        Rule rule = db.queryForObject("SELECT * FROM pricing_rule WHERE id=?",PricePolicies.RULE,ruleId);
+        var extra = new PricePolicies.Supplement(quote.nightFen(),quote.holidayFen());
+        Fee fee = extra.apply(rule.calculate(actual.distanceMeters(),actual.durationSeconds()));
+        check(fee.baseFen()==quote.baseFen(),409,"报价附加费快照不一致，无法结算");
         db.update("""
                 INSERT INTO pricing_bill(id,order_id,quote_id,measurement_ref,distance_meters,duration_seconds,
                     base_fen,distance_fen,time_fen,amount_fen) VALUES (?,?,?,?,?,?,?,?,?,?)
@@ -191,6 +191,7 @@ class Pricing {
         return new Document(id,bill?r.getString("quote_id"):id,bill?r.getLong("order_id"):null,r.getLong("passenger_id"),
                 r.getString("route_id"),bill?r.getString("measurement_ref"):null,r.getString("city_code"),r.getString("vehicle_type"),
                 r.getInt("rule_version"),r.getLong("distance_meters"),r.getLong("duration_seconds"),r.getLong("base_fen"),
-                r.getLong("distance_fen"),r.getLong("time_fen"),r.getLong("amount_fen"),bill?null:Instant.ofEpochMilli(r.getLong("expires_at")));
+                r.getLong("distance_fen"),r.getLong("time_fen"),r.getLong("amount_fen"),bill?null:Instant.ofEpochMilli(r.getLong("expires_at")),
+                r.getLong("night_fen"),r.getLong("holiday_fen"));
     }
 }

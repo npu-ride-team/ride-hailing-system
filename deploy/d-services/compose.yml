@@ -39,6 +39,7 @@ services:
       D_PEER_URL: ${D_PEER_URL:?set peer contract base URL}
       D_INTERNAL_TOKEN: ${D_INTERNAL_TOKEN:?set internal token}
       D_CITY_STOP_LEASE_SECONDS: ${D_CITY_STOP_LEASE_SECONDS:-15}
+      D_POLICY_INDEPENDENT_REVIEW: ${D_POLICY_INDEPENDENT_REVIEW:-false}
       DB_URL: jdbc:mysql://pricing-db:3306/pricing?serverTimezone=UTC&allowPublicKeyRetrieval=true&useSSL=false
       DB_USER: pricing
       DB_PASSWORD: ${D_PRICING_DB_PASSWORD}
