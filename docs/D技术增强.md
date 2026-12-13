@@ -2,6 +2,31 @@
 
 应用范围为 D 的独立计价服务、资金服务和 Vue 工作台。金额以分记账，演示使用模拟支付。
 
+## 第 44–53 项和第 111 项
+
+| 编号与应用 | 技术和解决的问题 | 代码位置 | 参考 |
+| --- | --- | --- | --- |
+| 44 乘客支付恢复 | 保存原请求号。响应丢失或刷新后先查询，成功或待核实的订单阻止再次付款 | [支付面板](../frontend/d/src/components/PaymentPanel.vue) · [查询接口][documents] | [Stripe 幂等请求](https://docs.stripe.com/api/idempotent_requests) |
+| 45 报价失效 | 城市、车型、路线一变就清空报价，用请求序号忽略迟到的结果 | [乘客页][passenger] | [Vue 侦听器](https://vuejs.org/guide/essentials/watchers.html) |
+| 46 报价倒计时 | 按服务端到期时间计算剩余秒数，切回页面时校准，到期可一键重报 | [乘客页][passenger] · [费用明细](../frontend/d/src/components/FareDetails.vue) | [MDN 页面可见性](https://developer.mozilla.org/en-US/docs/Web/API/Page_Visibility_API) |
+| 47 支付与退款补查 | 补查和签名回调共用核验。类型、单号、订单、渠道、金额须吻合，余额不走外部渠道 | [补查](../services/payment/src/main/java/cn/npu/payment/ChannelFollowup.java) · [事务](../services/payment/src/main/java/cn/npu/payment/Funds.java) | [Stripe 回调与重复事件](https://docs.stripe.com/webhooks) |
+| 48 司机流水 | 按北京时间和类型筛选，以时间和编号作游标，避免同毫秒漏行 | [司机页](../frontend/d/src/Driver.vue) · [查询][history] | [MySQL 分页][limit] |
+| 49 提现审核 | 默认待审核，按状态或单号查历史。审核与打款分别计时，默认 30 分钟提醒 | [提现列表](../frontend/d/src/components/WithdrawalList.vue) · [查询][history] | [MySQL 组合索引](https://dev.mysql.com/doc/refman/8.0/en/multiple-column-indexes.html) |
+| 50 模拟渠道 | SQLite 事务和唯一键保存回执。重启时同号重放原结果，参数改变则拒绝 | [渠道账本](../deploy/d-services/channel_book.py) · [重启测试](../services/payment/test-funds-integrity.py) | [SQLite 事务](https://www.sqlite.org/lang_transaction.html) |
+| 51 管理员退款 | 实付扣除已退和在途金额得到剩余额度，提交时在订单锁内复核 | [退款面板](../frontend/d/src/components/RefundPanel.vue) · [额度][documents] | [Stripe 部分退款](https://docs.stripe.com/refunds) |
+| 52 乘客凭证 | 仅付款人可查成功支付，按实际入账时间生成模拟交易凭证并下载 CSV | [凭证](../frontend/d/src/components/PaymentReceipt.vue) · [接口][documents] | [Stripe 收据](https://docs.stripe.com/receipts) |
+| 53 城市与价格 | 按名称或编码搜索城市，管理员分页查看规则快照、跨页比较费率与时段 | [城市搜索](../services/pricing/src/main/java/cn/npu/pricing/CityRegistry.java) · [版本查询](../services/pricing/src/main/java/cn/npu/pricing/PricePolicies.java) · [对比](../frontend/d/src/components/RuleHistory.vue) | [MySQL 分页][limit] |
+| 111 依赖复核 | 保留 Java 17，两个独立服务迁移至 Spring Boot 4.1.3、Jackson 3。限定前端测试工具的间接依赖版本，校验清单新鲜度 | [计价](../services/pricing/pom.xml) · [资金](../services/payment/pom.xml) · [前端](../frontend/d/package.json) · [复查](../deploy/d-services/check-osv.py) | [Spring Boot 迁移](https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-4.0-Migration-Guide) · [OSV](https://google.github.io/osv.dev/post-v1-querybatch/) · [npm overrides](https://docs.npmjs.com/cli/v11/configuring-npm/package-json/#overrides) |
+
+[passenger]: ../frontend/d/src/Passenger.vue
+[documents]: ../services/payment/src/main/java/cn/npu/payment/PaymentDocuments.java
+[history]: ../services/payment/src/main/java/cn/npu/payment/WalletHistory.java
+[limit]: https://dev.mysql.com/doc/refman/8.0/en/limit-optimization.html
+
+**独立复验（2026-12-13）**　[浏览器测试](../frontend/d/tests/browser-demo.mjs)模拟 20 元支付成功后丢失响应，只提交一次。退款 3 元后可退 17 元，司机余额 17 元。临时 MySQL 中打款响应丢失，渠道和资金服务重启后只结算一次。使用本地替身，未与 A/B/C 联调。
+
+**依赖复查**　计价和资金各从 17 个组件匹配公告降至 0，前端完整审计从 5 项降至 0。范围和命令见[质量记录](./testing/d-quality.md)。
+
 ## 第 8–43 项实现与复验索引
 
 各行链接列出技术依据、代码位置、复验命令与限制。2026-12-13 使用本机独立数据库和 A/B/C 接口替身，未进行跨组联调。团队默认应用保留原有入口。
@@ -11,7 +36,7 @@
 | [8–15 分布式服务](./testing/d-distributed.md) | 可选实验环境中的服务发现、异步通知、消费去重、缓存限流、任务调度和接口契约 | 侧车 7 项、契约 4 项通过。临时 MySQL 上两个资金实例竞争同一任务时只执行一次。Redis 限流使用模拟服务测试 |
 | [16–19 监控与告警](./testing/d-observability.md) | 服务指标、Grafana 看板、异常支付告警、脱敏日志 | 5 条看板指标查询通过。模拟 3 笔失败触发本地告警。Loki 仅返回 2 条脱敏样例 |
 | [20–22 压测与故障恢复](./testing/d-resilience.md) | Testcontainers 环境、k6 报价支付提现、超时和故障注入 | 8 个虚拟用户、144 次请求通过，账务无差异。网络延迟、数据库拒写和资金进程中断均有恢复记录 |
-| [23–27 测试与依赖](./testing/d-quality.md) | 覆盖率、架构边界、属性测试、变异测试、软件物料清单与公告核查 | 计价 30 项、资金 44 项测试通过。计价核心捕获 10/10 个变异。两个服务各有 17 个组件匹配 OSV 公告，需复核 |
+| [23–27 测试与依赖](./testing/d-quality.md) | 覆盖率、架构边界、属性测试、变异测试、软件物料清单与公告核查 | 第 111 项升级后，计价 32 项、资金 54 项质量测试通过，计价核心捕获 10/10 个变异 |
 | [28–33 账单与资金分析](./testing/d-assistant.md) | 乘客账单助手、管理员异常分析、测试生成与评测 | 14 个固定问答样例通过，11 个计费回答均引用原规则。自动生成的 2,035 组输入通过独立算式校验 |
 | [34–38 计价策略](./testing/d-price-policy.md) | 管理端「城市与计价」可试算、审批、定时发布及撤回夜间与节假日方案 | 试算和发布后报价均为 21 元，撤回后新报价恢复 15 元，原订单保留原费率 |
 | [39–43 财务与单据](./testing/d-finance-plus.md) | 管理端报表与异常处理、乘客账单和行程单、司机提现进度 | 前端 23 项测试通过。浏览器验证图表、Excel、CSV、PDF 以及提现驳回后余额恢复。[查看截图](../frontend/d/evidence/finance-dashboard.png) |
