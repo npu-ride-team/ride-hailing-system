@@ -3,18 +3,20 @@ import { ref, reactive, computed, onMounted } from 'vue'
 import { money, orderPath, parseFen, withdrawalStatus } from './api.js'
 import FareDetails from './components/FareDetails.vue'
 import PricePolicies from './components/PricePolicies.vue'
+import RuleHistory from './components/RuleHistory.vue'
+import CitySearch from './components/CitySearch.vue'
+import { useCityPages } from './cityPages.js'
 import FinanceReview from './components/FinanceReview.vue'
 import FinanceDashboard from './components/FinanceDashboard.vue'
 import FinanceIncidents from './components/FinanceIncidents.vue'
 import RefundPanel from './components/RefundPanel.vue'
+import WithdrawalList from './components/WithdrawalList.vue'
 import { useAction } from './action.js'
 const props = defineProps({ client: Object, orderId: String })
 const section = ref('pricing'),
   order = ref(props.orderId || ''),
-  city = reactive({ code: '', name: '', enabled: true }),
-  cities = ref([]),
-  page = ref(0),
-  sort = ref('code')
+  city = reactive({ code: '', name: '', enabled: true })
+const { cities, page, sort, load } = useCityPages(props.client)
 const rule = reactive({
     cityCode: '',
     vehicleType: 'STANDARD',
@@ -23,11 +25,12 @@ const rule = reactive({
     perKmFen: 200,
     perMinuteFen: 10,
   }),
-  rules = ref([]),
+  history = ref(null),
   bill = ref(null)
 const password = ref(''),
   paymentId = ref(''),
-  withdrawals = ref([]),
+  withdrawals = ref(null),
+  reviewed = ref(null),
   differences = ref(null),
   payee = ref(''),
   topup = ref(''),
@@ -45,33 +48,16 @@ function cityLabel(item) {
     return '停用核验中'
   return item.enabled ? '开通' : '停用'
 }
-async function listCities() {
+async function listCities(next, query) {
   const wasChecking = selectedCity.value?.status === 'CHECKING'
-  cities.value = await props.client.price(
-    '/cities?page=' + page.value + '&size=20&sort=' + sort.value,
-  )
+  await load(next, query)
   if (selectedCity.value) city.enabled = selectedCity.value.enabled
   else if (wasChecking) Object.assign(city, { code: '', name: '', enabled: true })
 }
 onMounted(() => run(listCities))
-function changeSort() {
-  page.value = 0
-  return run(listCities)
-}
 function editCity({ code, name, enabled }) {
   Object.assign(city, { code, name, enabled })
   rule.cityCode = code
-  rules.value = []
-}
-async function movePage(change) {
-  const prior = page.value
-  page.value += change
-  try {
-    await listCities()
-  } catch (e) {
-    page.value = prior
-    throw e
-  }
 }
 async function saveCity() {
   if (checkingCity.value) return
@@ -98,14 +84,9 @@ async function saveCity() {
   }
   await listCities()
 }
-async function listRules() {
-  rules.value = await props.client.price(
-    '/rules?cityCode=' + encodeURIComponent(rule.cityCode.trim()),
-  )
-}
 async function publish() {
   await props.client.price('/rules', 'POST', { ...rule })
-  await listRules()
+  history.value?.reload()
 }
 async function settle() {
   bill.value = null
@@ -125,14 +106,12 @@ async function financeAction(path, data) {
     password.value = ''
   }
 }
-async function listWithdrawals() {
-  withdrawals.value = await props.client.finance('/withdrawals')
-}
 async function review(id, approved) {
-  await financeAction('/withdrawals/' + encodeURIComponent(id) + '/review', {
+  reviewed.value = null
+  reviewed.value = await financeAction('/withdrawals/' + encodeURIComponent(id) + '/review', {
     approved,
   })
-  await listWithdrawals()
+  await withdrawals.value?.refresh()
 }
 async function resolve(approved) {
   await financeAction(
@@ -194,11 +173,12 @@ function nextTopup() {
           </select></label
         ><button :disabled="busy || checkingCity">保存城市</button>
       </form>
+      <CitySearch :busy="busy" @search="(query) => run(() => listCities(0, query))" />
       <label
         >排序<select
           v-model="sort"
           :disabled="busy"
-          @change="changeSort"
+          @change="run(() => listCities(0))"
         >
           <option value="code">按编码</option>
           <option value="name">按名称</option>
@@ -221,14 +201,14 @@ function nextTopup() {
         <button
           class="secondary"
           :disabled="busy || !page"
-          @click="run(() => movePage(-1))"
+          @click="run(() => listCities(page - 1))"
         >
           上一页</button
         ><span>第 {{ page + 1 }} 页</span
         ><button
           class="secondary"
           :disabled="busy || cities.length < 20"
-          @click="run(() => movePage(1))"
+          @click="run(() => listCities(page + 1))"
         >
           下一页
         </button>
@@ -240,8 +220,7 @@ function nextTopup() {
         <label
           >城市编码<input
             v-model.trim="rule.cityCode"
-            required
-            @input="rules = []" /></label
+            required /></label
         ><label>车型<input v-model.trim="rule.vehicleType" required /></label>
         <div class="fields">
           <label
@@ -279,22 +258,15 @@ function nextTopup() {
           ><button
             class="secondary"
             type="button"
-            :disabled="busy || !rule.cityCode"
-            @click="run(listRules)"
+            :disabled="busy || !rule.cityCode || !rule.vehicleType || history?.loading"
+            @click="history.reload()"
           >
             查询历史版本
           </button>
         </div>
       </form>
-      <ul>
-        <li v-for="r in rules" :key="r.id">
-          <b>{{ r.vehicleType }} · 版本 {{ r.version ?? r.ruleVersion }}</b
-          ><small
-            >起步 {{ money(r.baseFen) }} · {{ r.includedMeters }} 米 · 每公里
-            {{ money(r.perKmFen) }} · 每分钟 {{ money(r.perMinuteFen) }}</small
-          >
-        </li>
-      </ul>
+      <RuleHistory ref="history" :key="rule.cityCode + ':' + rule.vehicleType"
+        :client="client" :city-code="rule.cityCode" :vehicle-type="rule.vehicleType" />
     </section>
     <section class="card">
       <h2>行程结算</h2>
@@ -309,7 +281,7 @@ function nextTopup() {
       </form>
       <FareDetails v-if="bill" :fare="bill" />
     </section>
-    <PricePolicies :client="client" :rate="rule" @changed="run(listRules)" />
+    <PricePolicies :client="client" :rate="rule" @changed="history?.reload()" />
   </div>
   <div v-else-if="section === 'finance'">
     <label class="order-selector"
@@ -340,30 +312,17 @@ function nextTopup() {
           </button>
         </div>
         <h3>提现审核</h3>
-        <button
-          class="secondary"
-          :disabled="busy"
-          @click="run(listWithdrawals)"
-        >
-          查询申请
-        </button>
-        <ul>
-          <li v-for="w in withdrawals" :key="w.id">
-            <b>{{ money(w.amountFen) }} · {{ withdrawalStatus(w.status) }}</b
-            ><small>{{ w.id }}</small>
-            <div class="actions" v-if="w.status === 'PENDING'">
-              <button :disabled="busy" @click="run(() => review(w.id, true))">
-                批准</button
-              ><button
-                class="secondary"
-                :disabled="busy"
-                @click="run(() => review(w.id, false))"
-              >
-                驳回
-              </button>
-            </div>
-          </li>
-        </ul>
+        <p v-if="reviewed" role="status">
+          上次审核结果 · {{ money(reviewed.amountFen) }} · {{ withdrawalStatus(reviewed.status) }}
+          <small>{{ reviewed.id }}</small>
+        </p>
+        <WithdrawalList
+          ref="withdrawals"
+          admin
+          :client="client"
+          :busy="busy"
+          @review="(id, approved) => run(() => review(id, approved))"
+        />
       </section>
       <section class="card">
         <h2>钱包对账</h2>

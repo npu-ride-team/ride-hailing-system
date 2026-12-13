@@ -21,5 +21,11 @@
     "prettier": "3.6.2",
     "vite": "^7.2.0",
     "vitest": "4.1.12"
+  },
+  "overrides": {
+    "js-beautify": {
+      "glob": "14.0.6",
+      "minimatch": "11.0.13"
+    }
   }
 }

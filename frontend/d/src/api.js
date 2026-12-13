@@ -9,26 +9,33 @@ export function createClient(token, owner, storage = sessionStorage) {
       headers['Content-Type'] = 'application/json'
       options.body = JSON.stringify(data)
     }
-    let response
+    // Read back a timed-out payment before attempting any retry. Also bound that read.
+    if (/\/(payments|payment-attempts)(\?|$)/.test(path))
+      options.signal = AbortSignal.timeout(15000)
+    let response, body
     try {
       response = await fetch(path, options)
+      body = await response.text()
     } catch {
+      if (options.signal?.aborted) throw new Error('支付请求超时')
       throw new Error('网络连接中断。资金操作请先查询记录，再重试原请求。')
     }
-    const body = await response.text()
     let result
     try {
       result = body ? JSON.parse(body) : null
     } catch {
       throw new Error('服务暂时无法返回业务结果，请稍后查询。')
     }
-    if (!response.ok)
-      throw new Error(
+    if (!response.ok) {
+      const error = new Error(
         result?.message ||
           (response.status === 403
             ? '当前身份无权操作'
             : '请求失败（' + response.status + '）'),
       )
+      error.status = response.status
+      throw error
+    }
     return result
   }
   const price = (path, method, data) =>
@@ -44,12 +51,29 @@ export function createClient(token, owner, storage = sessionStorage) {
     storage.setItem(slot, key)
     return key
   }
+  const lastOrder = keySlot('last-payment-order')
+  function paymentIntent(order, details) {
+    const scope = orderPath(order) + '/payments'
+    const slot = keySlot(scope) + '.details'
+    const current = storage.getItem(slot)
+    if (current) return JSON.parse(current)
+    if (!details) return null
+    const intent = { ...details, requestKey: requestKey(scope) }
+    storage.setItem(slot, JSON.stringify(intent))
+    storage.setItem(lastOrder, String(order))
+    return intent
+  }
   return {
     request,
     price,
     finance,
     requestKey,
-    newIntent: (scope) => storage.removeItem(keySlot(scope)),
+    paymentIntent,
+    lastPaymentOrder: () => storage.getItem(lastOrder),
+    newIntent(scope) {
+      storage.removeItem(keySlot(scope))
+      storage.removeItem(keySlot(scope) + '.details')
+    },
   }
 }
 

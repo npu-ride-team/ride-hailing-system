@@ -42,12 +42,12 @@ async function openReview(finance) {
 test('司机区分可提现、冻结、其中提现以及打款失败返还', async () => {
   const data = {
     '/wallet': { balanceFen: 1100, totalFen: 2000, frozenFen: 900, withdrawalFrozenFen: 600 },
-    '/summary': { incomeFen: 2000, refundedFen: 0, netIncomeFen: 2000 },
-    '/ledger': [{ kind: 'WITHDRAW_RELEASE', referenceId: 'w1', deltaFen: 700 }],
-    '/withdrawals': [
+    '/summary': { date: '2026-12-12', incomeFen: 2000, refundedFen: 0, netIncomeFen: 2000 },
+    '/ledger/page?date=2026-12-12': { balanceChangeFen: 700, items: [{ kind: 'WITHDRAW_RELEASE', referenceId: 'w1', deltaFen: 700 }] },
+    '/withdrawals/page': { items: [
       { id: 'w1', amountFen: 700, status: 'FAILED' },
       { id: 'w2', amountFen: 600, status: 'PROCESSING' },
-    ],
+    ] },
   }
   const client = { finance: vi.fn(async path => data[path]) }
   const view = mount(Driver, { props: { client } })

@@ -55,9 +55,12 @@ test('模拟断网后重试原支付；成功前界面没有成功凭证', async
   const client = createClient('x', 'PASSENGER:3')
   client.finance = vi
     .fn()
+    .mockResolvedValueOnce([])
     .mockRejectedValueOnce(new Error('网络中断'))
+    .mockResolvedValueOnce([])
     .mockResolvedValue({ id: 'p42', status: 'SUCCESS', amountFen: 2000 })
   const view = mount(PaymentPanel, { props: { client, orderId: '1' } })
+  await flushPromises()
   await view.get('form').trigger('submit')
   await flushPromises()
   expect(view.text()).toContain('网络中断')
@@ -65,16 +68,22 @@ test('模拟断网后重试原支付；成功前界面没有成功凭证', async
   await view.get('form').trigger('submit')
   await flushPromises()
   expect(view.text()).toContain('p42')
-  expect(client.finance.mock.calls[0][2].requestKey).toBe(
-    client.finance.mock.calls[1][2].requestKey,
+  expect(client.finance.mock.calls[1][2]).toEqual(
+    client.finance.mock.calls[3][2],
+  )
+  expect(client.finance.mock.calls[2][0]).toBe(
+    '/orders/1/payment-attempts?requestKey=' +
+      client.finance.mock.calls[1][2].requestKey,
   )
 })
 
 test('退款明确区分申请与成功，清除验证密码', async () => {
   const client = createClient('x', 'ADMIN:1')
-  client.finance = vi
-    .fn()
-    .mockResolvedValue({ id: 'r01', amountFen: 300, status: 'PROCESSING' })
+  client.finance = vi.fn(async (path) =>
+    path.endsWith('refund-quota')
+      ? { paidFen: 2000, refundedFen: 0, processingFen: 0, remainingFen: 2000 }
+      : { id: 'r01', amountFen: 300, status: 'PROCESSING' },
+  )
   const view = mount(RefundPanel, { props: { client, orderId: 7 } })
   const inputs = view.findAll('input')
   await inputs[0].setValue('3.00')
@@ -160,8 +169,8 @@ test('司机只看到自己的钱包，未绑定账户时无法提交提现', as
       refundedFen: 300,
       netIncomeFen: 1700,
     },
-    '/ledger': [],
-    '/withdrawals': [],
+    '/ledger/page?date=2026-12-12': { items: [], balanceChangeFen: 0 },
+    '/withdrawals/page': { items: [] },
   }
   const client = { finance: vi.fn(async (url) => data[url]) }
   const view = mount(Driver, { props: { client } })
@@ -230,13 +239,11 @@ test('访问令牌失效时不渲染资金数据，并清除失效的缓存会�
   sessionStorage.setItem('ride.d.session', 'expired')
   vi.stubGlobal(
     'fetch',
-    vi
-      .fn()
-      .mockResolvedValue(
-        new Response(JSON.stringify({ message: '令牌已过期' }), {
-          status: 401,
-        }),
-      ),
+    vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ message: '令牌已过期' }), {
+        status: 401,
+      }),
+    ),
   )
   const view = mount(App)
   await flushPromises()

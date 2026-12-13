@@ -55,7 +55,12 @@ try {
   ])
   assert.equal(quoteResponse.status(), 200, (await quoteResponse.json()).message)
   await passenger.getByText('¥15.00', { exact: true }).waitFor()
+  await passenger.getByRole('timer').filter({ hasText: /报价剩余 \d+ 秒/ }).waitFor()
   await shot(passenger, '01-quote')
+  await passenger.getByLabel('路线编号').fill('changed-route')
+  await passenger.getByRole('timer').waitFor({ state: 'detached' })
+  await passenger.getByLabel('路线编号').fill('demo-route')
+  assert.equal(await passenger.getByText('¥15.00', { exact: true }).count(), 0)
   // The demo gateway has just created an unpaid order. Closing its city must fail.
   await admin.getByRole('button', { name: '西安 · XIAN · 开通' }).click()
   const cities = admin.locator('section').filter({ has: admin.getByRole('heading', { name: '服务城市' }) })
@@ -68,6 +73,22 @@ try {
   await admin.getByLabel('已完成行程的订单编号').fill(orderId)
   await admin.getByRole('button', { name: '按实际行程出账' }).click()
   await admin.getByText('¥20.00', { exact: true }).waitFor()
+  // Exercise publication and comparison without changing STANDARD prices used by this order.
+  const rates = admin.locator('section').filter({ has: admin.getByRole('heading', { name: '价格规则', exact: true }) })
+  await rates.getByLabel('车型').fill('DEMO_DIFF')
+  for (const base of ['1000', '1200']) {
+    await rates.getByLabel('起步价（分）').fill(base)
+    await rates.getByRole('button', { name: '发布新版本' }).click()
+    await rates.getByText('版本 ' + (base === '1000' ? 1 : 2) + ' · 已发布', { exact: true }).waitFor()
+  }
+  await rates.getByRole('listitem').filter({ hasText: '版本 1 ·' }).getByRole('button', { name: '设为基准' }).click()
+  await rates.getByRole('button', { name: '对比版本 2' }).click()
+  const versions = rates.getByRole('table', { name: '价格版本对比' })
+  assert.match(await versions.getByRole('row', { name: /起步价/ }).innerText(), /\+¥2\.00/)
+  await versions.screenshot({ path: join(output, 'price-versions.png') })
+  await rates.getByLabel('车型').fill('STANDARD')
+  await versions.waitFor({ state: 'detached' })
+  console.log('PASS: route change invalidates quote and version comparison shows 200 fen difference')
   await passenger.getByLabel('订单编号').fill(orderId)
   await passenger.getByRole('button', { name: '查询账单' }).click()
   await passenger.getByText('¥20.00', { exact: true }).waitFor()
@@ -83,31 +104,48 @@ try {
   await shot(passenger, '02-bill')
   const paymentURL = '**/orders/' + orderId + '/payments'
   let committed
-  await passenger.route(
-    paymentURL,
-    async (route) => {
-      committed = await (await route.fetch()).json()
-      await route.abort('failed')
-    },
-    { times: 1 },
-  )
-  await passenger.getByRole('button', { name: '确认支付' }).click()
-  await passenger.getByText(/网络连接中断/).waitFor()
+  let paymentPosts = 0
+  await passenger.route(paymentURL, async (route) => {
+    if (route.request().method() !== 'POST') return route.continue()
+    paymentPosts++
+    committed = await (await route.fetch()).json()
+    await shot(passenger, '03-payment-response-lost')
+    await route.abort('failed')
+  })
+  const pay = passenger.getByRole('button', { name: '确认支付' })
+  const [recovery] = await Promise.all([
+    passenger.waitForResponse(response => response.url().includes('/payment-attempts?requestKey=')),
+    pay.click(),
+  ])
   assert.equal(committed.status, 'SUCCESS')
-  await shot(passenger, '03-payment-response-lost')
-  await passenger.getByRole('button', { name: '确认支付' }).click()
+  assert.equal(new URL(recovery.url()).searchParams.get('requestKey'), committed.requestKey)
+  assert.equal((await recovery.json()).find(r => r.originalAttempt)?.id, committed.id)
   await passenger.getByText('支付单 ' + committed.id).waitFor()
+  assert.equal(await pay.isDisabled(), true)
   await passenger.getByRole('button', { name: '查询支付记录' }).click()
   await passenger.getByText('支付单 ' + committed.id).waitFor()
   assert.equal(await passenger.getByText(/成功 · ¥20\.00/).count(), 1)
+  assert.equal(paymentPosts, 1)
+  await passenger.getByRole('button', { name: '查看支付凭证' }).click()
+  const receipt = (await download(passenger, '下载支付凭证 CSV')).toString()
+  assert.ok(receipt.includes(committed.id) && receipt.includes(committed.billId))
+  assert.match(receipt, /"实付金额（元）","20\.00"/)
   await shot(passenger, '04-payment-recovered')
 
   await admin.getByRole('button', { name: '资金审核', exact: true }).click()
+  const quota = (name) => admin.locator('[aria-label="退款额度"] > div').filter({ hasText: name }).locator('strong')
+  await quota('实付').filter({ hasText: '¥20.00' }).waitFor()
   await admin.getByLabel('退款金额（元）').fill('3')
   await admin.getByLabel('退款原因').fill('演示部分退款')
   await admin.getByLabel('二次验证密码', { exact: true }).fill(password)
-  await admin.getByRole('button', { name: '提交退款申请' }).click()
+  const [refundResponse] = await Promise.all([
+    admin.waitForResponse(response => response.request().method() === 'POST' && response.url().endsWith('/refunds')),
+    admin.getByRole('button', { name: '提交退款申请' }).click(),
+  ])
+  assert.ok(refundResponse.ok(), 'refund HTTP ' + refundResponse.status())
   await admin.getByRole('button', { name: '确认模拟渠道成功' }).waitFor()
+  await quota('处理中').filter({ hasText: '¥3.00' }).waitFor()
+  assert.equal(await quota('剩余可退').innerText(), '¥17.00')
   await shot(admin, '05-refund-pending')
   await driver.getByRole('button', { name: '刷新钱包' }).click()
   const stat = (name) => driver.locator('.stats > div').filter({ hasText: name }).locator('strong')
@@ -117,9 +155,20 @@ try {
   await admin.getByLabel('二次验证密码', { exact: true }).fill(password)
   await admin.getByRole('button', { name: '确认模拟渠道成功' }).click()
   await admin.getByText(/¥3\.00 · 成功/).waitFor()
+  await quota('已退款').filter({ hasText: '¥3.00' }).waitFor()
+  assert.equal(await quota('处理中').innerText(), '¥0.00')
+  assert.equal(await quota('剩余可退').innerText(), '¥17.00')
   await driver.getByRole('button', { name: '刷新钱包' }).click()
   await stat('钱包总额').filter({ hasText: '¥17.00' }).waitFor()
   assert.equal(await stat('冻结金额').innerText(), '¥0.00')
+  const ledger = driver.locator('section').filter({ hasText: '资金流水' })
+  await ledger.locator('li').filter({ hasText: '退款冻结' }).waitFor()
+  await driver.getByLabel('流水类型').selectOption('INCOME')
+  await ledger.locator('li').filter({ hasText: '退款冻结' }).waitFor({ state: 'detached' })
+  await ledger.locator('li').filter({ hasText: '¥20.00 · 行程收入' }).waitFor()
+  assert.equal(await ledger.locator('p b').innerText(), '¥17.00')
+  await driver.getByLabel('流水类型').selectOption('')
+  await ledger.locator('li').filter({ hasText: '退款冻结' }).waitFor()
   await shot(driver, '06-wallet')
   await admin.getByRole('button', { name: '核对余额与流水' }).click()
   await admin.getByText('本次核对无差额').waitFor()
@@ -170,6 +219,9 @@ try {
   await admin.getByLabel('资金操作二次验证密码').fill(password)
   await admin.getByRole('button', { name: '驳回', exact: true }).click()
   await admin.getByText(/¥1\.00 · 已驳回/).waitFor()
+  await admin.getByLabel('提现状态').selectOption('REJECTED')
+  await admin.locator('li').filter({ hasText: '¥1.00 · 已驳回' }).waitFor()
+  assert.equal(await admin.getByRole('button', { name: '驳回', exact: true }).count(), 0)
   await driver.getByRole('button', { name: '刷新钱包' }).click()
   await driver.getByText(/¥1\.00 · 已驳回/).waitFor()
   await driver.getByRole('button', { name: '查看提现进度' }).click()
@@ -178,7 +230,7 @@ try {
   console.log('PASS: dashboard, XLSX, report CSV, fare CSV, PDF, incident query and driver withdrawal timeline')
   assert.deepEqual(appErrors, [])
   console.log(
-    'PASS: quote 1500 fen, bill 2000 fen, response-loss retry preserved payment ID, single income, refund 300 fen, wallet 1700 fen, reconciliation clean',
+    'PASS: quote 1500 fen, bill 2000 fen, auto-recovered payment after one POST, CSV receipt, refund 300 fen, 1700 fen remaining and wallet, reconciliation clean',
   )
 } finally {
   await browser.close()

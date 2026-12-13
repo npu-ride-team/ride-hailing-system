@@ -1,13 +1,23 @@
 <script setup>
 import { ref, onMounted } from 'vue'
-import { ledgerLabel, money, parseFen, withdrawalStatus } from './api.js'
-import WithdrawalProgress from './components/WithdrawalProgress.vue'
+import { ledgerLabel, money, parseFen } from './api.js'
+import WithdrawalList from './components/WithdrawalList.vue'
 import { useAction } from './action.js'
 const props = defineProps({ client: Object })
 const wallet = ref(null),
   summary = ref(null),
-  ledger = ref([]),
-  withdrawals = ref([])
+  ledger = ref(null),
+  kind = ref(''),
+  history = ref(null),
+  hasWithdrawals = ref(false)
+const kinds = [
+  'INCOME', 'WITHDRAW_HOLD', 'WITHDRAW_RELEASE', 'WITHDRAW_CAPTURE',
+  'REFUND_HOLD', 'REFUND_RELEASE', 'REFUND_CAPTURE', 'REFUND_DEBIT',
+  'REFUND_CREDIT', 'DEMO_TOPUP', 'PAYMENT', 'PAYMENT_DEBIT', 'PAYMENT_RELEASE', 'PAYMENT_CAPTURE',
+]
+const clock = new Intl.DateTimeFormat('zh-CN', {
+  timeZone: 'Asia/Shanghai', dateStyle: 'short', timeStyle: 'medium', hour12: false,
+})
 const date = ref(''),
   label = ref(''),
   password = ref(''),
@@ -15,21 +25,39 @@ const date = ref(''),
   paymentPassword = ref(''),
   submitted = ref(false)
 const { busy, failed, message, run } = useAction()
+function ledgerPage(day, filter, cursor) {
+  const params = new URLSearchParams({ date: day })
+  if (filter) params.set('kind', filter)
+  if (cursor) params.set('cursor', cursor)
+  return props.client.finance('/ledger/page?' + params)
+}
+async function loadDay() {
+  try {
+    const s = await props.client.finance('/summary' + (date.value ? '?date=' + date.value : ''))
+    // Use the server's exact business date even if the request straddles midnight.
+    const page = await ledgerPage(s.date, kind.value)
+    date.value = s.date
+    summary.value = s
+    ledger.value = page
+  } catch (error) {
+    date.value = summary.value?.date || ''
+    throw error
+  }
+}
+async function filterKind(filter) {
+  const page = await ledgerPage(summary.value.date, filter)
+  kind.value = filter
+  ledger.value = page
+}
+async function moreLedger() {
+  const page = await ledgerPage(summary.value.date, kind.value, ledger.value.nextCursor)
+  ledger.value = { ...page, items: [...ledger.value.items, ...page.items] }
+}
 async function load() {
-  const [w, s, l, list] = await Promise.all([
-    props.client.finance('/wallet'),
-    props.client.finance(
-      '/summary' + (date.value ? '?date=' + date.value : ''),
-    ),
-    props.client.finance('/ledger'),
-    props.client.finance('/withdrawals'),
-  ])
+  const w = await props.client.finance('/wallet')
   wallet.value = w
-  summary.value = s
-  ledger.value = l
-  withdrawals.value = list
   label.value = w.accountLabel || ''
-  date.value = s.date
+  await Promise.all([loadDay(), history.value?.refresh()])
 }
 onMounted(() => run(load))
 async function bind() {
@@ -45,17 +73,13 @@ async function bind() {
 }
 async function withdraw() {
   try {
-    const result = await props.client.finance('/withdrawals', 'POST', {
+    await props.client.finance('/withdrawals', 'POST', {
       accountLabel: wallet.value.accountLabel,
       amountFen: parseFen(amount.value),
       password: paymentPassword.value,
       requestKey: props.client.requestKey('/withdrawals'),
     })
     submitted.value = true
-    withdrawals.value = [
-      result,
-      ...withdrawals.value.filter((w) => w.id !== result.id),
-    ]
     await load()
   } finally {
     paymentPassword.value = ''
@@ -70,7 +94,7 @@ function newWithdrawal() {
 </script>
 <template>
   <div class="toolbar">
-    <label>业务日期<input type="date" v-model="date" /></label
+    <label>业务日期（北京时间）<input type="date" :disabled="busy" v-model="date" @change="run(loadDay)" /></label
     ><button class="secondary" :disabled="busy" @click="run(load)">
       刷新钱包
     </button>
@@ -91,6 +115,9 @@ function newWithdrawal() {
       <small>收入 {{ money(summary.incomeFen) }} · 退款 {{ money(summary.refundedFen) }}</small>
     </div>
   </div>
+  <small v-if="summary">
+    余额、冻结金额和钱包总额为当前值。当日净收入只计行程收入减已完成退款，提现和冻结不影响净收入。
+  </small>
   <div class="grid">
     <section class="card">
       <h2>绑定演示收款账户</h2>
@@ -128,7 +155,7 @@ function newWithdrawal() {
       </form>
       <button
         class="secondary"
-        v-if="submitted || withdrawals.length"
+        v-if="submitted || hasWithdrawals"
         :disabled="busy"
         @click="newWithdrawal"
       >
@@ -137,24 +164,31 @@ function newWithdrawal() {
     </section>
     <section class="card">
       <h2>资金流水</h2>
-      <ul v-if="ledger.length">
-        <li v-for="row in ledger" :key="row.kind + row.referenceId">
+      <label>流水类型
+        <select :value="kind" :disabled="busy || !summary" @change="run(() => filterKind($event.target.value))">
+          <option value="">全部类型</option>
+          <option v-for="code in kinds" :key="code" :value="code">{{ ledgerLabel(code) }}</option>
+        </select>
+      </label>
+      <p v-if="ledger">
+        {{ summary.date }} 可提现余额变动 <b>{{ money(ledger.balanceChangeFen) }}</b>
+        <small>汇总当日全部流水，包含冻结和解冻，不受类型筛选影响。</small>
+      </p>
+      <ul v-if="ledger?.items.length">
+        <li v-for="row in ledger.items" :key="row.kind + row.referenceId">
           <b>{{ money(row.deltaFen) }} · {{ ledgerLabel(row.kind) }}</b
-          ><small>{{ row.createdAt }} · {{ row.referenceId }}</small>
+          ><small>{{ row.createdAt ? clock.format(new Date(row.createdAt)) : '' }} · {{ row.referenceId }}</small>
         </li>
       </ul>
-      <p v-else>暂无流水</p>
+      <p v-else-if="ledger">当日暂无符合条件的流水</p>
+      <button v-if="ledger?.nextCursor" class="secondary" :disabled="busy" @click="run(moreLedger)">
+        加载更多流水
+      </button>
     </section>
     <section class="card">
       <h2>提现记录</h2>
-      <ul v-if="withdrawals.length">
-        <li v-for="row in withdrawals" :key="row.id">
-          <b>{{ money(row.amountFen) }} · {{ withdrawalStatus(row.status) }}</b
-          ><small>提现单 {{ row.id }}</small>
-          <WithdrawalProgress :key="row.status" :client="client" :id="row.id" />
-        </li>
-      </ul>
-      <p v-else>暂无提现</p>
+      <small>所有日期的提现申请，按提交时间倒序排列。</small>
+      <WithdrawalList v-if="wallet" ref="history" :client="client" :busy="busy" @loaded="hasWithdrawals = $event" />
     </section>
   </div>
   <p class="notice" role="status" :class="{ error: failed }">

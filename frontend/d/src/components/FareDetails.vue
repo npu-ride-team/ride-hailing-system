@@ -27,6 +27,8 @@ defineProps({ fare: { type: Object, required: true } })
   </p>
   <p class="meta">
     编号 {{ fare.id }}
-    <template v-if="fare.expiresAt">· 截止 {{ fare.expiresAt }}</template>
+    <template v-if="fare.expiresAt">
+      · 截止 <time :datetime="fare.expiresAt">{{ new Date(fare.expiresAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }) }}</time>（北京时间）
+    </template>
   </p>
 </template>
