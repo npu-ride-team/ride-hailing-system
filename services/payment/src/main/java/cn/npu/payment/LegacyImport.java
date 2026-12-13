@@ -52,7 +52,8 @@ final class LegacyImport {
         new Table("money_ledger","entries","id,owner_id,delta*100,kind,reference_id,created_at","id,owner_id,delta_fen,kind,reference_id,created_at")
     );
     static void copy(JdbcTemplate old,JdbcTemplate next){
-        for(String table:List.of("wallets","payments","refunds","withdrawals","topups","entries","fund_events","order_locks")){
+        for(String table:List.of("wallets","payments","refunds","withdrawals","topups","entries","fund_events","order_locks",
+                "fund_holds","fund_journal","fund_audit","payout_sagas","channel_callbacks")){
             if(next.queryForObject("SELECT COUNT(*) FROM "+table,Long.class)!=0L) throw new IllegalStateException("Target has existing data: "+table);
         }
         for(Table table:TABLES){
@@ -68,7 +69,8 @@ final class LegacyImport {
                 throw new IllegalStateException("Historical row count mismatch for "+table.source);
         }
         next.update("INSERT INTO order_locks(order_id) SELECT DISTINCT order_id FROM payments");
-        var differences=new Wallets(new Store(next)).differences();
+        Ledger.backfill(next);
+        var differences=new Wallets(new Store(next), false).differences();
         if(!differences.isEmpty()) throw new IllegalStateException("Wallet reconciliation mismatch; import rolled back");
     }
 }

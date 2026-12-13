@@ -3,6 +3,7 @@ package cn.npu.payment;
 import java.sql.Timestamp;
 import java.time.*;
 import java.util.*;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import static cn.npu.payment.Store.*;
@@ -10,16 +11,27 @@ import static cn.npu.payment.Store.*;
 @Service
 class Wallets {
     private final Store store;
-    Wallets(Store store){this.store=store;}
+    private final boolean payoutEnabled;
+    Wallets(Store store, @Value("${funds.payout-enabled:false}") boolean payoutEnabled) {
+        this.store = store;
+        this.payoutEnabled = payoutEnabled;
+    }
 
     @Transactional public Map<String,Object> wallet(long owner){return store.wallet(owner);}
     @Transactional public Map<String,Object> account(long owner,String label){
-        store.wallet(owner);
+        var previous = store.wallet(owner).get("accountLabel");
+        if (!label.equals(previous)) {
+            FundFlow.audit(store, "ACCOUNT", Long.toString(owner), previous == null ? "UNBOUND" : "BOUND",
+                    "BOUND", null, "DRIVER", owner);
+        }
         store.db.update("UPDATE wallets SET account_label=? WHERE owner_id=?",label,owner);
         return store.wallet(owner);
     }
     @Transactional public Map<String,Object> preference(long owner,String channel){
-        store.wallet(owner);
+        String previous = (String) store.wallet(owner).get("defaultChannel");
+        if (!channel.equals(previous)) {
+            FundFlow.audit(store, "PREFERENCE", Long.toString(owner), previous, channel, null, "PASSENGER", owner);
+        }
         store.db.update("UPDATE wallets SET default_channel=? WHERE owner_id=?",channel,owner);
         return store.wallet(owner);
     }
@@ -35,6 +47,7 @@ class Wallets {
         var id=id();
         store.db.update("INSERT INTO topups(id,owner_id,amount_fen,actor_id,request_key) VALUES(?,?,?,?,?)",id,owner,request.amountFen(),actor,request.requestKey());
         store.move(owner,request.amountFen(),"DEMO_TOPUP",id);
+        FundFlow.audit(store, "TOPUP", id, "NEW", "SUCCESS", request.amountFen(), "ADMIN", actor);
         return store.one("SELECT * FROM topups WHERE id=?",id);
     }
     @Transactional public Map<String,Object> withdraw(long owner,Requests.Withdrawal request){
@@ -48,19 +61,29 @@ class Wallets {
         conflict(request.accountLabel().equals(wallet.get("accountLabel")),"请选择本人已绑定的演示收款账户");
         var id=id();
         store.move(owner,-request.amountFen(),"WITHDRAW_HOLD",id);
+        FundFlow.WITHDRAWAL.change(store, id, "NEW", "PENDING", request.amountFen(), "DRIVER", owner);
         store.db.update("INSERT INTO withdrawals(id,owner_id,amount_fen,account_label,status,request_key,created_at) VALUES(?,?,?,?,'PENDING',?,?)",
             id,owner,request.amountFen(),request.accountLabel(),request.requestKey(),now());
         return store.one("SELECT * FROM withdrawals WHERE id=?",id);
     }
     @Transactional public Map<String,Object> review(String id,boolean approved,long reviewer){
         var withdrawal=store.one("SELECT * FROM withdrawals WHERE id=? FOR UPDATE",id);
-        var status=approved?"PAID":"REJECTED";
-        if(status.equals(withdrawal.get("status"))) return withdrawal;
-        conflict("PENDING".equals(withdrawal.get("status")),"提现申请已处理");
-        if(!approved){
-            long owner=number(withdrawal,"ownerId");
+        String previous = (String) withdrawal.get("status");
+        // A repeated approval must never stand in for a channel confirmation.
+        if (approved && ("PROCESSING".equals(previous) || "PAID".equals(previous))) return withdrawal;
+        String status = approved ? (payoutEnabled ? "PROCESSING" : "PAID") : "REJECTED";
+        long owner = number(withdrawal, "ownerId");
+        long amount = number(withdrawal, "amountFen");
+        if (!FundFlow.WITHDRAWAL.change(store, id, previous, status, amount, "ADMIN", reviewer)) return withdrawal;
+        if ("PROCESSING".equals(status)) {
+            store.db.update("""
+                    INSERT INTO payout_sagas(withdrawal_id,state,next_attempt,updated_at)
+                    VALUES (?,'PENDING',CURRENT_TIMESTAMP(3),CURRENT_TIMESTAMP(3))
+                    """, id);
+        } else {
             store.wallet(owner);
-            store.move(owner,number(withdrawal,"amountFen"),"WITHDRAW_RELEASE",id);
+            if (approved) store.capture(owner, "WITHDRAW_HOLD", id, amount);
+            else store.move(owner, amount, "WITHDRAW_RELEASE", id);
         }
         store.db.update("UPDATE withdrawals SET status=?,reviewer_id=? WHERE id=?",status,reviewer,id);
         return store.one("SELECT * FROM withdrawals WHERE id=?",id);

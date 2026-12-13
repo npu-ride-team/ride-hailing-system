@@ -1,7 +1,8 @@
 <script setup>
 import { ref, reactive, computed, onMounted } from 'vue'
-import { money, orderPath, parseFen, statusLabel } from './api.js'
+import { money, orderPath, parseFen, withdrawalStatus } from './api.js'
 import FareDetails from './components/FareDetails.vue'
+import FinanceReview from './components/FinanceReview.vue'
 import RefundPanel from './components/RefundPanel.vue'
 import { useAction } from './action.js'
 const props = defineProps({ client: Object, orderId: String })
@@ -163,6 +164,12 @@ function nextTopup() {
     >
       资金审核
     </button>
+    <button
+      :class="{ selected: section === 'review' }"
+      @click="section = 'review'"
+    >
+      资金核查
+    </button>
   </nav>
   <div v-if="section === 'pricing'" class="grid">
     <section class="card">
@@ -294,7 +301,7 @@ function nextTopup() {
       <FareDetails v-if="bill" :fare="bill" />
     </section>
   </div>
-  <div v-else>
+  <div v-else-if="section === 'finance'">
     <label class="order-selector"
       >订单编号<input v-model.trim="order" inputmode="numeric"
     /></label>
@@ -332,7 +339,7 @@ function nextTopup() {
         </button>
         <ul>
           <li v-for="w in withdrawals" :key="w.id">
-            <b>{{ money(w.amountFen) }} · {{ statusLabel(w.status) }}</b
+            <b>{{ money(w.amountFen) }} · {{ withdrawalStatus(w.status) }}</b
             ><small>{{ w.id }}</small>
             <div class="actions" v-if="w.status === 'PENDING'">
               <button :disabled="busy" @click="run(() => review(w.id, true))">
@@ -394,7 +401,8 @@ function nextTopup() {
       </section>
     </div>
   </div>
-  <p class="notice" role="status" :class="{ error: failed }">
+  <FinanceReview v-else :client="client" />
+  <p v-if="section !== 'review'" class="notice" role="status" :class="{ error: failed }">
     {{ submittedStop ? '正在核验订单、司机及车辆占用…' : busy ? '正在获取结果…' : message }}
   </p>
 </template>

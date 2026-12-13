@@ -19,6 +19,9 @@ class DemoState:
         self.orders = {}
         self.events = {}
         self.deliveries = {}
+        self.payouts = {}
+        self.payout_result = "SUCCESS"
+        self.drop_payout_ack = False
         self.drop_ack = False
         self.offline = False
         self.lock = threading.RLock()
@@ -111,11 +114,29 @@ class Fixture(JsonHandler):
             with state.lock:
                 count = sum(o["status"] != "PAID" for o in state.orders.values())
             return self.send_json(200, {"orders": count, "drivers": 0, "vehicles": 0})
+        payout = re.fullmatch(r"/internal/channel/withdrawals/([a-zA-Z0-9_-]{1,36})", path)
+        if payout and self.command == "PUT":
+            if (body.get("withdrawalId") != payout[1] or not body.get("accountLabel")
+                    or not isinstance(body.get("ownerId"), int) or not isinstance(body.get("amountFen"), int)
+                    or body["amountFen"] <= 0):
+                return self.send_json(400, {})
+            with state.lock:
+                original, result = state.payouts.setdefault(payout[1], (body, state.payout_result))
+                if original != body:
+                    return self.send_json(409, {})
+                if result == "UNKNOWN":
+                    result = state.payout_result
+                    state.payouts[payout[1]] = (original, result)
+                if state.drop_payout_ack:
+                    state.drop_payout_ack = False
+                    return self.send_json(503, {})
+            return self.send_json(200, dict(withdrawalId=payout[1], ownerId=body["ownerId"],
+                                            amountFen=body["amountFen"], status=result))
         if path == "/internal/events" and self.command == "POST":
             return self.send_json(*state.accept_event(body))
         return self.send_json(HTTPStatus.NOT_FOUND, {})
 
-    do_GET = do_POST = handle_request
+    do_GET = do_POST = do_PUT = handle_request
 
 
 def serve(handler, port=0):

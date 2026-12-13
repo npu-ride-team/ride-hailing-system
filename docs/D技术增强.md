@@ -2,6 +2,22 @@
 
 应用范围为 D 的独立计价服务、资金服务和 Vue 工作台。金额以分记账，演示使用模拟支付。
 
+## 资金系统第一轮增强
+
+| 技术 | 应用与解决的问题 | 代码位置 | 设计参考 |
+| --- | --- | --- | --- |
+| 逐笔对账 | 按账户、流水种类和业务单号核对单据、流水、冻结与分录。两笔收入分别多记和少记 1 元时，仍能定位两笔差异 | [核对逻辑](../services/payment/src/main/java/cn/npu/payment/ItemReconciliation.java) · [管理页](../frontend/d/src/components/FinanceReview.vue) | [Stripe 余额明细与对账](https://docs.stripe.com/reports/balance) |
+| 复式记账 | 每条分录用同一笔正金额登记借方和贷方，可按业务单号追查资金去向 | [过账](../services/payment/src/main/java/cn/npu/payment/Ledger.java) · [表结构](../services/payment/src/main/resources/db/migration/V6__ledger.sql) | [TigerBeetle 账户建模](https://docs.tigerbeetle.com/coding/data-modeling/) |
+| 冻结与解冻 | 余额支付待确认、退款或提现时先冻结，成功扣除、失败释放。司机能看到可用、冻结及其中的提现金额 | [钱包](../services/payment/src/main/java/cn/npu/payment/Store.java) · [司机页](../frontend/d/src/Driver.vue) | [两阶段转账](https://docs.tigerbeetle.com/coding/two-phase-transfers/) |
+| 状态机 | 约束支付、退款和提现的状态变化。重复确认返回原结果，冲突终态返回 409 | [状态规则](../services/payment/src/main/java/cn/npu/payment/FundFlow.java) · [支付与退款](../services/payment/src/main/java/cn/npu/payment/Funds.java) | [Stripe 支付生命周期](https://docs.stripe.com/payments/paymentintents/lifecycle) |
+| Saga 补偿 | 提现审核通过后异步打款。明确失败退回冻结款，回执丢失时按原单号重试，重启可接续 | [打款任务](../services/payment/src/main/java/cn/npu/payment/PayoutSaga.java) · [模拟渠道](../deploy/d-services/demo_peer.py) | [AWS Saga 编排](https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/saga-orchestration.html) |
+| 资金审计 | 管理员按单号查看操作者、来源、时间、金额和变更前后状态。审计与业务同事务提交 | [记录](../services/payment/src/main/java/cn/npu/payment/FundFlow.java) · [查询](../services/payment/src/main/java/cn/npu/payment/FinanceApi.java) | [OWASP 日志指南](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html) |
+| 模拟回调验签 | HMAC-SHA256 保护时间戳、事件号和原始报文，校验 5 分钟时间窗、渠道及原单金额，持久化去重 | [回调](../services/payment/src/main/java/cn/npu/payment/ChannelCallback.java) · [验签测试](../services/payment/src/test/java/cn/npu/payment/ChannelCallbackTest.java) | [Stripe Webhooks](https://docs.stripe.com/webhooks#preventing-replay-attacks) |
+
+**独立实测**　2026-12-13 在本地 MySQL、两个 D 服务和接口替身上，模拟收入 20 元、退款 3 元，首次提现 5 元失败后退回，第二次提现 5 元丢失回执后重启，最终可用 12 元、冻结 0 元，余额与逐笔对账均无差异。[复验脚本](../services/payment/test-funds-integrity.py) · [运行与开关](../services/payment/README.md#资金核查和模拟渠道) · [管理端截图](../frontend/d/evidence/funds-review.png)
+
+## 计价与服务可靠性
+
 | 应用位置与问题 | 实现方式 | 主要改动 | 参考来源 |
 | --- | --- | --- | --- |
 | 管理员停城时，慢速占用查询让同城报价排队 | 短事务登记「停用核验中」，释放行锁后再查订单、司机和车辆。新报价和新订单预留及时返回 409。用核验编号和到期时间拦截旧回执，进程退出后自动恢复 | [核验流程](../services/pricing/src/main/java/cn/npu/pricing/CityRegistry.java) · [管理端](../frontend/d/src/Admin.vue) · [乘客端](../frontend/d/src/Passenger.vue) | [分工表 IF-03](./网约车系统需求分工与接口对接表.md) · [MySQL 锁定读](https://dev.mysql.com/doc/refman/8.0/en/innodb-locking-reads.html) |

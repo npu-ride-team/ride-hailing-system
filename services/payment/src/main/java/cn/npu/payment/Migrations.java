@@ -6,8 +6,10 @@ import javax.annotation.PostConstruct;
 import javax.sql.DataSource;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.init.ScriptUtils;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Component
 class Migrations {
@@ -35,7 +37,8 @@ class Migrations {
         db.execute("CREATE TABLE IF NOT EXISTS fund_schema_versions (version_id INT PRIMARY KEY, checksum VARCHAR(64) NOT NULL)");
         int version = 0;
         for (String script : List.of("V1__accounts.sql", "V2__outbox.sql", "V3__withdrawal_review.sql",
-                "V4__daily_income_index.sql", "V5__event_lease.sql")) {
+                "V4__daily_income_index.sql", "V5__event_lease.sql", "V6__ledger.sql",
+                "V7__history_and_payouts.sql", "V8__callback.sql")) {
             version++;
             var resource = new ClassPathResource("db/migration/" + script);
             String checksum;
@@ -58,7 +61,11 @@ class Migrations {
                     }
                     if(!applied) ScriptUtils.executeSqlScript(connection, resource);
                 }
-                db.update("INSERT INTO fund_schema_versions(version_id,checksum) VALUES(?,?) ON DUPLICATE KEY UPDATE version_id=version_id",version,checksum);
+                int current = version;
+                new TransactionTemplate(new DataSourceTransactionManager(source)).executeWithoutResult(tx -> {
+                    if (current == 6) Ledger.backfill(db);
+                    db.update("INSERT INTO fund_schema_versions(version_id,checksum) VALUES(?,?)", current, checksum);
+                });
             }
             if (!checksum.equals(db.queryForObject("SELECT checksum FROM fund_schema_versions WHERE version_id=?", String.class, version)))
                 throw new IllegalStateException("Changed payment migration: " + script);

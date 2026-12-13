@@ -44,6 +44,18 @@ class Peers {
     Order order(long id) {return call(peer+"/internal/orders/"+id,HttpMethod.GET,null,null,Order.class);}
     Bill bill(long id) {return call(pricing+"/internal/bills/"+id,HttpMethod.GET,null,null,Bill.class);}
     void publish(Object event) {call(peer+"/internal/events",HttpMethod.POST,null,event,Void.class);}
+    record Payout(String withdrawalId, long ownerId, long amountFen, String accountLabel) {}
+    record Receipt(String withdrawalId, long ownerId, long amountFen, String status) {}
+
+    String payOut(Payout requested) {
+        Receipt received = call(peer + "/internal/channel/withdrawals/" + requested.withdrawalId(),
+                HttpMethod.PUT, null, requested, Receipt.class);
+        if (received == null || !requested.withdrawalId().equals(received.withdrawalId())
+                || requested.ownerId() != received.ownerId() || requested.amountFen() != received.amountFen()) {
+            throw unavailable();
+        }
+        return received.status();
+    }
     String channelStatus(String kind,String id) {
         var result=call(peer+"/internal/channel/"+kind+"/"+id,HttpMethod.GET,null,null,Map.class);
         return result==null ? "UNKNOWN" : String.valueOf(result.get("status"));

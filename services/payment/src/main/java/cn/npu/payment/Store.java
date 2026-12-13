@@ -42,14 +42,32 @@ class Store {
         db.update("INSERT INTO order_locks(order_id) VALUES(?) ON DUPLICATE KEY UPDATE order_id=order_id",order);
         db.queryForObject("SELECT order_id FROM order_locks WHERE order_id=? FOR UPDATE",Long.class,order);
     }
-    Map<String,Object> wallet(long owner){
+    private Map<String,Object> lockWallet(long owner){
         db.update("INSERT INTO wallets(owner_id) VALUES(?) ON DUPLICATE KEY UPDATE owner_id=owner_id",owner);
         return one("SELECT * FROM wallets WHERE owner_id=? FOR UPDATE",owner);
     }
-    void lockPair(long a,long b){wallet(Math.min(a,b)); if(a!=b) wallet(Math.max(a,b));}
+    Map<String,Object> wallet(long owner){
+        var wallet = lockWallet(owner);
+        var holds = one("""
+                SELECT COALESCE(SUM(amount_fen),0) AS frozen_fen,
+                       COALESCE(SUM(CASE WHEN kind='WITHDRAW_HOLD' THEN amount_fen ELSE 0 END),0) AS withdrawal_frozen_fen
+                FROM fund_holds WHERE owner_id=? AND status='HELD'
+                """, owner);
+        long frozen = number(holds, "frozenFen");
+        wallet.put("frozenFen", frozen);
+        wallet.put("withdrawalFrozenFen", number(holds, "withdrawalFrozenFen"));
+        wallet.put("totalFen", Math.addExact(number(wallet, "balanceFen"), frozen));
+        return wallet;
+    }
+    void lockPair(long a,long b){lockWallet(Math.min(a,b)); if(a!=b) lockWallet(Math.max(a,b));}
     void move(long owner,long delta,String kind,String reference){
         conflict(db.update("UPDATE wallets SET balance_fen=balance_fen+? WHERE owner_id=? AND balance_fen+?>=0",delta,owner,delta)==1,"可用余额不足");
-        db.update("INSERT INTO entries(owner_id,delta_fen,kind,reference_id,created_at) VALUES(?,?,?,?,?)",owner,delta,kind,reference,now());
+        var at = now();
+        db.update("INSERT INTO entries(owner_id,delta_fen,kind,reference_id,created_at) VALUES(?,?,?,?,?)",owner,delta,kind,reference,at);
+        Ledger.post(db, owner, delta, kind, reference, at);
+    }
+    void capture(long owner, String kind, String reference, long amount) {
+        Ledger.capture(db, owner, kind, reference, amount);
     }
     void event(String type,long order,String payment,String refund,long amount){
         var time=now();

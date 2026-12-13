@@ -102,6 +102,19 @@ class Outbox {
     }
 
     void replay(String id) {
+        replay(id, null);
+    }
+
+    void replay(String id, Long admin) {
+        tx.executeWithoutResult(status -> {
+            var event = store.one("SELECT state,amount_fen FROM fund_events WHERE event_id=? FOR UPDATE", id);
+            resetDelivery(id);
+            FundFlow.audit(store, "REPLAY", id, (String)event.get("state"), "READY",
+                    Store.number(event, "amountFen"), "ADMIN", admin);
+        });
+    }
+
+    private void resetDelivery(String id) {
         int updated = store.db.update("""
                 UPDATE fund_events SET state='READY',attempts=0,next_attempt=CURRENT_TIMESTAMP(3),
                     lease_token=NULL,last_error=NULL WHERE event_id=? AND state IN ('READY','DEAD')

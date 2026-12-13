@@ -72,8 +72,8 @@ class FinanceApi {
         return store.all("SELECT id,order_id,bill_id,amount_fen,channel,status,created_at FROM payments WHERE order_id=? ORDER BY created_at,id",order);
     }
     @PostMapping("/payments/{id}/resolve") Object resolvePayment(@PathVariable String id,@RequestHeader("Authorization") String bearer,@Valid @RequestBody Requests.Review r){
-        verify(bearer,"ADMIN",r.password());
-        return funds.resolvePayment(id,r.approved());
+        var admin = verify(bearer,"ADMIN",r.password());
+        return funds.resolvePayment(id,r.approved(), "ADMIN", admin.id());
     }
     @PostMapping("/orders/{order}/refunds") Object refund(@PathVariable long order,@RequestHeader("Authorization") String bearer,@Valid @RequestBody Requests.Refund r){
         return funds.refund(order,verify(bearer,"ADMIN",r.password()),r);
@@ -83,8 +83,8 @@ class FinanceApi {
         return store.all("SELECT id,order_id,payment_id,amount_fen,reason,status,created_at FROM refunds WHERE order_id=? ORDER BY created_at,id",order);
     }
     @PostMapping("/refunds/{id}/resolve") Object resolveRefund(@PathVariable String id,@RequestHeader("Authorization") String bearer,@Valid @RequestBody Requests.Review r){
-        verify(bearer,"ADMIN",r.password());
-        return funds.resolveRefund(id,r.approved());
+        var admin = verify(bearer,"ADMIN",r.password());
+        return funds.resolveRefund(id,r.approved(), "ADMIN", admin.id());
     }
     @PostMapping("/withdrawals") Object withdraw(@RequestHeader("Authorization") String bearer,@Valid @RequestBody Requests.Withdrawal r){
         return wallets.withdraw(verify(bearer,"DRIVER",r.password()).id(),r);
@@ -101,6 +101,22 @@ class FinanceApi {
     @GetMapping("/reconciliation") Object differences(@RequestHeader("Authorization") String bearer){
         actor(bearer,"ADMIN"); return wallets.differences();
     }
+    @GetMapping("/audit")
+    Object audit(@RequestHeader("Authorization") String bearer, @RequestParam(required=false) String referenceId) {
+        actor(bearer, "ADMIN");
+        if (referenceId == null || referenceId.isBlank()) {
+            return store.all("SELECT * FROM fund_audit ORDER BY id DESC LIMIT 100");
+        }
+        return store.all("SELECT * FROM fund_audit WHERE reference_id=? ORDER BY id DESC LIMIT 100", referenceId);
+    }
+    @GetMapping("/journal")
+    Object journal(@RequestHeader("Authorization") String bearer, @RequestParam String referenceId) {
+        actor(bearer, "ADMIN");
+        return store.all("""
+                SELECT owner_id,kind,reference_id,debit_account,credit_account,amount_fen,created_at
+                FROM fund_journal WHERE reference_id=? ORDER BY created_at,kind
+                """, referenceId);
+    }
     @GetMapping("/operations") Object operations(@RequestHeader("Authorization") String bearer){
         actor(bearer,"ADMIN");
         var metrics=new LinkedHashMap<>(outbox.operations());
@@ -109,6 +125,8 @@ class FinanceApi {
         return metrics;
     }
     @PostMapping("/outbox/{id}/replay") Object replay(@RequestHeader("Authorization") String bearer,@PathVariable String id,@Valid @RequestBody Requests.Password r){
-        verify(bearer,"ADMIN",r.password()); outbox.replay(id); return Map.of("state","READY");
+        var admin = verify(bearer,"ADMIN",r.password());
+        outbox.replay(id, admin.id());
+        return Map.of("state","READY");
     }
 }

@@ -33,12 +33,20 @@ class Funds {
         conflict("PAYMENT_REQUESTED".equals(order.status()),"订单尚未请求收款");
         conflict(store.count("SELECT COUNT(*) FROM payments WHERE order_id=? AND status IN ('SUCCESS','UNKNOWN')",orderId)==0,"已有成功或待补查支付");
         var id=id();
-        var status=switch(request.outcome()){case "FAILURE" -> "FAILED"; case "UNKNOWN" -> "UNKNOWN"; default -> "SUCCESS";};
+        var status = switch (request.outcome()) {
+            case "FAILURE" -> "FAILED";
+            case "UNKNOWN", "SUCCESS" -> request.outcome();
+            default -> throw new IllegalArgumentException("Invalid simulated payment outcome");
+        };
+        FundFlow.PAYMENT.change(store, id, "NEW", status, bill.amountFen(), "PASSENGER", actor.id());
         store.db.update("INSERT INTO payments(id,order_id,bill_id,passenger_id,driver_id,amount_fen,channel,outcome,status,request_key,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
             id,orderId,bill.id(),actor.id(),order.driverId(),bill.amountFen(),request.channel(),request.outcome(),status,request.requestKey(),now());
         if(!"FAILED".equals(status)){
             store.lockPair(actor.id(),order.driverId());
-            if("BALANCE".equals(request.channel())) store.move(actor.id(),-bill.amountFen(),"PAYMENT_DEBIT",id);
+            if ("BALANCE".equals(request.channel())) {
+                store.move(actor.id(), -bill.amountFen(), "PAYMENT_DEBIT", id);
+                if ("SUCCESS".equals(status)) store.capture(actor.id(), "PAYMENT_DEBIT", id, bill.amountFen());
+            }
             if("SUCCESS".equals(status)) creditDriver(orderId,order.driverId(),id,bill.amountFen());
         }
         return payment(id);
@@ -50,16 +58,22 @@ class Funds {
     }
     @Transactional
     public Map<String,Object> resolvePayment(String id,boolean approved){
+        return resolvePayment(id, approved, "POLL", null);
+    }
+    @Transactional
+    public Map<String,Object> resolvePayment(String id, boolean approved, String source, Long actorId) {
         long order=number(payment(id),"orderId");
         store.lockOrder(order);
         var payment=payment(id);
         String status=approved?"SUCCESS":"FAILED";
-        if(status.equals(payment.get("status"))) return payment;
-        conflict(payment.get("status").equals("UNKNOWN"),"支付已有最终结果");
         long passenger=number(payment,"passengerId"), driver=number(payment,"driverId"), amount=number(payment,"amountFen");
+        if (!FundFlow.PAYMENT.change(store, id, (String)payment.get("status"), status, amount, source, actorId)) return payment;
         store.lockPair(passenger,driver);
-        if(approved) creditDriver(order,driver,id,amount);
-        else if("BALANCE".equals(payment.get("channel"))) store.move(passenger,amount,"PAYMENT_RELEASE",id);
+        if ("BALANCE".equals(payment.get("channel"))) {
+            if (approved) store.capture(passenger, "PAYMENT_DEBIT", id, amount);
+            else store.move(passenger, amount, "PAYMENT_RELEASE", id);
+        }
+        if (approved) creditDriver(order, driver, id, amount);
         store.db.update("UPDATE payments SET status=? WHERE id=?",status,id);
         return payment(id);
     }
@@ -77,6 +91,7 @@ class Funds {
         conflict(request.amountFen()<=number(payment,"amountFen")-reserved,"超过剩余可退金额");
         var id=id();
         long driver=number(payment,"driverId");
+        FundFlow.REFUND.change(store, id, "NEW", "PROCESSING", request.amountFen(), "ADMIN", actor.id());
         store.wallet(driver);
         store.move(driver,-request.amountFen(),"REFUND_HOLD",id);
         store.db.update("INSERT INTO refunds(id,payment_id,order_id,amount_fen,reason,actor_id,status,request_key,created_at) VALUES(?,?,?,?,?,?,'PROCESSING',?,?)",
@@ -85,18 +100,23 @@ class Funds {
     }
     @Transactional
     public Map<String,Object> resolveRefund(String id,boolean approved){
+        return resolveRefund(id, approved, "POLL", null);
+    }
+    @Transactional
+    public Map<String,Object> resolveRefund(String id, boolean approved, String source, Long actorId) {
         var lookup=store.one("SELECT order_id FROM refunds WHERE id=?",id);
         long order=number(lookup,"orderId");
         store.lockOrder(order);
         var refund=store.one("SELECT * FROM refunds WHERE id=?",id);
         String status=approved?"SUCCESS":"FAILED";
-        if(status.equals(refund.get("status"))) return refund;
-        conflict("PROCESSING".equals(refund.get("status")),"退款已有最终结果");
+        if (!FundFlow.REFUND.change(store, id, (String)refund.get("status"), status,
+                number(refund,"amountFen"), source, actorId)) return refund;
         String paymentId=(String)refund.get("paymentId");
         var payment=payment(paymentId);
         long passenger=number(payment,"passengerId"),driver=number(payment,"driverId"),amount=number(refund,"amountFen");
         store.lockPair(passenger,driver);
         if(approved){
+            store.capture(driver, "REFUND_HOLD", id, amount);
             if("BALANCE".equals(payment.get("channel"))) store.move(passenger,amount,"REFUND_CREDIT",id);
             store.event("REFUND_SUCCEEDED",order,paymentId,id,amount);
         }else store.move(driver,amount,"REFUND_RELEASE",id);

@@ -91,3 +91,27 @@ const states = {
   REJECTED: '已驳回',
 }
 export const statusLabel = (code) => states[code] || code
+
+export function withdrawalStatus(code) {
+  if (code === 'PROCESSING') return '打款中'
+  if (code === 'FAILED') return '打款失败，金额已退回'
+  return statusLabel(code)
+}
+
+const ledgerKinds = {
+  DEMO_TOPUP: '模拟充值',
+  PAYMENT: '余额支付',
+  PAYMENT_DEBIT: '支付冻结',
+  PAYMENT_RELEASE: '支付解冻',
+  PAYMENT_CAPTURE: '支付扣款',
+  INCOME: '行程收入',
+  REFUND_HOLD: '退款冻结',
+  REFUND_RELEASE: '退款解冻',
+  REFUND_CAPTURE: '退款扣款',
+  REFUND_DEBIT: '退款扣款',
+  REFUND_CREDIT: '退款到账',
+  WITHDRAW_HOLD: '提现冻结',
+  WITHDRAW_RELEASE: '提现退回',
+  WITHDRAW_CAPTURE: '提现打款',
+}
+export const ledgerLabel = (kind) => ledgerKinds[kind] || kind

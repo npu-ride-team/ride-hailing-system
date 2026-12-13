@@ -10,6 +10,16 @@
 
 如果模拟渠道提供可信查询端点，可设置 `FUNDS_CHANNEL_POLL=true`。服务定时向 `D_PEER_URL/internal/channel/payments/{id}` 及 `/internal/channel/refunds/{id}` 查询结果，附服务内部凭据。对方返回 `{"status":"SUCCESS"}` 或 `{"status":"FAILED"}` 时按原单更新，其余结果继续保留。默认由管理员查询并模拟确认，渠道未提供独立事实时不得推断为成功。内部配置及密码通过环境注入。
 
+## 资金核查和模拟渠道
+
+管理员在「资金核查」中查看逐笔差异和审计记录。以 `/api/finance` 为前缀，`GET /reconciliation/items` 显示前 100 个异常键，每个键展示首个问题，`GET /operations` 的 `reconciliation.items` 为最近一次定时核对的异常键总数。`GET /audit` 可按 `referenceId` 筛选最近 100 条操作，`GET /journal?referenceId=业务单号` 可查借贷双方。钱包的 `totalFen` 等于可用 `balanceFen` 加冻结 `frozenFen`，其中 `withdrawalFrozenFen` 是提现冻结部分。
+
+1. 默认沿用模拟审核。设置 `D_PAYOUT_ENABLED=true` 后，批准新提现会进入打款中，资金服务向本地替身发送 `PUT /internal/channel/withdrawals/{id}`。渠道按提现单号去重，失败解冻，未知结果保持冻结并在 10 秒后重试。关闭开关后，已有待处理任务仍按原单继续执行。替身在内存中保留结果，演练期间保持替身进程运行。
+2. 模拟回调默认关闭。通过环境注入至少 32 字节的独立随机密钥 `D_CALLBACK_SECRET`。创建模拟微信或支付宝的 `UNKNOWN` 支付或处理中退款，再向 `POST /api/finance/channel/callback` 发送 JSON。网关入口需加 `/payment` 前缀。消息体含 `kind`（PAYMENT 或 REFUND）、`referenceId`、`orderId`、`channel`、`amountFen`、`status`（SUCCESS 或 FAILED）。本地协议将 Unix 秒、事件号与原始请求体用英文句点拼接，计算 HMAC-SHA256，十六进制签名与前两项分别放入 `X-Callback-Signature`、`X-Callback-Timestamp`、`X-Callback-Id`。同一事件号重试时保持报文字节一致。
+3. 打包两个服务后，在仓库根目录运行 `python services/payment/test-funds-integrity.py`。脚本自动启动临时 MySQL 8 和本地替身，注入随机密钥，测试回调与打款中断恢复。
+
+升级前先停旧版资金写入并备份。V6 依据已有流水和业务状态补齐分录及冻结，V7 增加审计和打款任务，V8 保存回调回执。历史审计从升级时开始。回退旧版时只做查询验证，恢复写入前使用支持新账本的版本。
+
 ## 数据与测试
 
 在 MySQL 8.0.44 上用 `python services/payment/explain-mysql.py` 生成 100 个钱包、10 万笔流水，对同一司机某天的收入查询执行 `EXPLAIN ANALYZE`。原索引按司机和种类扫描 250 行，日期过滤后保留 6 行。加入 V4 的 `(owner_id,kind,created_at)` 索引后，范围扫描直接读取 6 行，两次都得到 600 分。这次单机样本的聚合耗时分别约 0.537 和 0.038 毫秒，属于该数据集的一次执行记录。

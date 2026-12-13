@@ -35,11 +35,14 @@ INSERT INTO money_ledger(owner_id,delta,kind,reference_id)
         subprocess.run(["java", "-jar", str(jar), "--import-legacy"], env=env, check=True)
         sql = ("SELECT CASE WHEN (SELECT balance_fen FROM wallets WHERE owner_id=7)=1700 "
                "AND (SELECT SUM(delta_fen) FROM entries)=1700 AND "
+               "(SELECT COUNT(*) FROM fund_journal WHERE owner_id=7)=2 AND "
+               "(SELECT amount_fen FROM fund_journal WHERE kind='REFUND_DEBIT' AND reference_id='r')=300 AND "
+               "(SELECT COUNT(*) FROM fund_holds)=0 AND "
                "(SELECT amount_fen FROM refunds WHERE id='r')=300 THEN 'IMPORT_OK' ELSE 'MISMATCH' END AS result")
         result = h2("Shell", new, "-sql", sql)
         if b"IMPORT_OK" not in result.stdout:
             raise RuntimeError("Historical values do not match")
-        print("Packaged payment CLI verified historical wallet 1700 fen, refund 300 fen and ledger 1700 fen.")
+        print("Verified historical wallet and ledger 1700 fen, refund 300 fen, two journal entries and no open hold.")
 
 
 if __name__ == "__main__":

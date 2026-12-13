@@ -48,4 +48,11 @@ if traced:
     paid = request(base, path, passenger, payload, traceparent=f"00-{trace_id}-{secrets.token_hex(8)}-01")
     assert paid["amountFen"] == 2000 and paid["status"] == "SUCCESS"
     assert request(base, path, passenger, payload)["id"] == paid["id"]
+    finance = "/payment/api/finance"
+    reference = "?referenceId=" + paid["id"]
+    postings = request(base, finance + "/journal" + reference, admin)
+    assert len(postings) == 1 and postings[0]["amountFen"] == 2000
+    assert len(request(base, finance + "/audit" + reference, admin)) == 1
+    assert request(base, finance + "/reconciliation/items", admin) == []
+    print("Verified one posting, one audit record and clean item reconciliation after payment retry.")
     verify_export("http://jaeger:16686", trace_id, (internal, admin, passenger))

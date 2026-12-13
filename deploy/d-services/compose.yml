@@ -59,6 +59,8 @@ services:
       D_PEER_URL: ${D_PEER_URL}
       D_INTERNAL_TOKEN: ${D_INTERNAL_TOKEN}
       D_PRICING_URL: http://pricing:8091
+      D_CALLBACK_SECRET: ${D_CALLBACK_SECRET:-}
+      D_PAYOUT_ENABLED: ${D_PAYOUT_ENABLED:-false}
       DB_URL: jdbc:mysql://payment-db:3306/payment?serverTimezone=UTC&allowPublicKeyRetrieval=true&useSSL=false
       DB_USER: payment
       DB_PASSWORD: ${D_PAYMENT_DB_PASSWORD}

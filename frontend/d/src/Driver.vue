@@ -1,6 +1,6 @@
 <script setup>
 import { ref, onMounted } from 'vue'
-import { money, parseFen, statusLabel } from './api.js'
+import { ledgerLabel, money, parseFen, withdrawalStatus } from './api.js'
 import { useAction } from './action.js'
 const props = defineProps({ client: Object })
 const wallet = ref(null),
@@ -79,14 +79,15 @@ function newWithdrawal() {
       <small>可提现余额</small><strong>{{ money(wallet.balanceFen) }}</strong>
     </div>
     <div>
-      <small>当日收入</small><strong>{{ money(summary.incomeFen) }}</strong>
+      <small>冻结金额</small><strong>{{ money(wallet.frozenFen) }}</strong>
+      <small>其中提现中 {{ money(wallet.withdrawalFrozenFen) }}</small>
     </div>
     <div>
-      <small>当日退款</small><strong>{{ money(summary.refundedFen) }}</strong>
+      <small>钱包总额</small><strong>{{ money(wallet.totalFen) }}</strong>
     </div>
     <div>
-      <small>当日净收入</small
-      ><strong>{{ money(summary.netIncomeFen) }}</strong>
+      <small>当日净收入</small><strong>{{ money(summary.netIncomeFen) }}</strong>
+      <small>收入 {{ money(summary.incomeFen) }} · 退款 {{ money(summary.refundedFen) }}</small>
     </div>
   </div>
   <div class="grid">
@@ -137,7 +138,7 @@ function newWithdrawal() {
       <h2>资金流水</h2>
       <ul v-if="ledger.length">
         <li v-for="row in ledger" :key="row.kind + row.referenceId">
-          <b>{{ money(row.deltaFen) }} · {{ row.kind }}</b
+          <b>{{ money(row.deltaFen) }} · {{ ledgerLabel(row.kind) }}</b
           ><small>{{ row.createdAt }} · {{ row.referenceId }}</small>
         </li>
       </ul>
@@ -147,7 +148,7 @@ function newWithdrawal() {
       <h2>提现记录</h2>
       <ul v-if="withdrawals.length">
         <li v-for="row in withdrawals" :key="row.id">
-          <b>{{ money(row.amountFen) }} · {{ statusLabel(row.status) }}</b
+          <b>{{ money(row.amountFen) }} · {{ withdrawalStatus(row.status) }}</b
           ><small>提现单 {{ row.id }}</small>
         </li>
       </ul>

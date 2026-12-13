@@ -96,6 +96,9 @@ def verify(stack, rollback, record):
     assert call("PASSENGER", f"{P}/orders/{order}/bill")["amountFen"] == 2000
     assert call("ADMIN", f"{F}/orders/{order}/refunds")[0]["status"] == "SUCCESS"
     assert call("DRIVER", F+"/wallet")["balanceFen"] == 1700
+    assert len(call("ADMIN", F+"/journal?referenceId="+refund["id"])) == 2
+    assert len(call("ADMIN", F+"/audit?referenceId="+refund["id"])) == 2
+    assert not call("ADMIN", F+"/reconciliation/items")
     restore_seconds = round(time.perf_counter()-start,2)
     record(f"Independent restore in {restore_seconds}s: bill, refund, balance and pending event recovered")
     stack.state.offline = False
@@ -117,6 +120,7 @@ def verify(stack, rollback, record):
     assert len({p["id"] for p in payments}) == len(orders)
     assert call("DRIVER", F+"/wallet")["balanceFen"] == 1700 + 2000 * len(orders)
     assert not call("ADMIN", F+"/reconciliation")
+    assert not call("ADMIN", F+"/reconciliation/items")
     record("Concurrent pricing and payment sample completed with zero balance differences")
     artifacts = {s: digest(stack.root / (s+"-active.jar")) for s in stack.ports}
     previous = {s: digest(rollback / (s+"-service.jar")) for s in stack.ports} if rollback else {}
