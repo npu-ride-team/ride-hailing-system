@@ -46,6 +46,14 @@ docker compose exec -T peer python -B distributed/smoke_lab.py
 docker compose down
 ```
 
-[容器测试](../../deploy/d-services/distributed/smoke_lab.py) 预期观察到 20 元支付通知通过队列送达，临时调低限额后第二次报价返回 429，删除临时配置后恢复默认值。渠道事实缺失时保持 UNKNOWN。可在隔离的 Redis 中设置 `d:fixture:payments:支付单号` 或 `d:fixture:refunds:退款单号` 为 SUCCESS 或 FAILED 来触发补查。若改接单独部署的 XXL-JOB 调度中心，设置 `D_XXL_ADMIN` 后本地触发脚本退出，在中心配置同一令牌、执行器 `d-jobs` 和上表三个 BEAN 处理器。
+[容器测试](../../deploy/d-services/distributed/smoke_lab.py) 预期观察到 20 元支付通知通过队列送达，临时调低限额后第二次报价返回 429，删除临时配置后恢复默认值。若改接单独部署的 XXL-JOB 调度中心，设置 `D_XXL_ADMIN` 后本地触发脚本退出，在中心配置同一令牌、执行器 `d-jobs` 和上表三个 BEAN 处理器。
+
+渠道补查使用隔离 Redis 中的独立回执。键为 `d:fixture:payments:支付单号` 或 `d:fixture:refunds:退款单号`，值为符合 [ChannelFact](../../services/payment/src/main/java/cn/npu/payment/ChannelFact.java) 的完整 JSON。例如键 `d:fixture:payments:pay-42` 的示例值为
+
+```json
+{"kind":"PAYMENT","referenceId":"pay-42","orderId":42,"channel":"ALIPAY","amountFen":2000,"status":"SUCCESS"}
+```
+
+退款用 `REFUND` 和退款单号。订单号和金额（分）均为正整数，渠道为 `ALIPAY` 或 `WECHAT`，终态为 `SUCCESS` 或 `FAILED`。[Traffic](../../deploy/d-services/distributed/src/main/java/cn/npu/dlab/Traffic.java) 对单独的状态字符串、缺失或重复字段、非终态、单号或业务类型不匹配的回执返回 `UNKNOWN`。资金服务还会核对订单、渠道和金额。
 
 容器网络只对本机发布 Web，Nacos、RocketMQ、Redis 和 XXL-JOB 端口保持内部可见。单机演示中间件和内存订单替身不承担生产可靠性保证。

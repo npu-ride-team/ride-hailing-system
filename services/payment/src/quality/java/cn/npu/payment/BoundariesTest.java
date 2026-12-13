@@ -14,7 +14,7 @@ class BoundariesTest {
                 .because("neighbouring services communicate via contracts").check(classes);
         noClasses().that().haveNameMatching("cn[.]npu[.]payment[.](Ledger|FundFlow|Wallets|Funds|Store)([$].*)?")
                 .should().dependOnClassesThat().resideInAnyPackage(
-                        "org.springframework.web.bind..", "javax.servlet..", "org.springframework.web.client..")
+                        "org.springframework.web.bind..", "jakarta.servlet..", "org.springframework.web.client..")
                 .because("the domain must remain usable outside an HTTP request").check(classes);
     }
 }

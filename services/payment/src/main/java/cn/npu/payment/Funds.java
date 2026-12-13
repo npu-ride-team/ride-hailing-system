@@ -11,6 +11,25 @@ class Funds {
     private final Store store;
     Funds(Store store) {this.store=store;}
 
+    @Transactional
+    public void resolveChannel(ChannelFact notice, String source) {
+        conflict(notice.valid(), "渠道回执字段无效");
+        boolean payment = notice.kind().equals("PAYMENT");
+        var row = store.one(payment
+                ? "SELECT id, order_id, channel, amount_fen FROM payments WHERE id=?"
+                : """
+                  SELECT r.id, r.order_id, p.channel, r.amount_fen
+                  FROM refunds r JOIN payments p ON p.id=r.payment_id AND p.order_id=r.order_id
+                  WHERE r.id=?
+                  """, notice.referenceId());
+        conflict(notice.referenceId().equals(row.get("id")) && notice.orderId() == number(row, "orderId")
+                && notice.channel().equals(row.get("channel")) && notice.amountFen() == number(row, "amountFen"),
+                "渠道回执与原业务单不匹配");
+        boolean approved = notice.status().equals("SUCCESS");
+        if (payment) resolvePayment(notice.referenceId(), approved, source, null);
+        else resolveRefund(notice.referenceId(), approved, source, null);
+    }
+
     Map<String,Object> replay(Peers.Actor actor,long order,Requests.Payment request) {
         var prior=store.all("SELECT * FROM payments WHERE order_id=? AND request_key=?",order,request.requestKey());
         if(prior.isEmpty()) return null;

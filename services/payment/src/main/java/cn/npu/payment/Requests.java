@@ -1,6 +1,6 @@
 package cn.npu.payment;
 
-import javax.validation.constraints.*;
+import jakarta.validation.constraints.*;
 
 class Requests {
     record Payment(@NotBlank @Size(max=80) String requestKey,@NotBlank @Pattern(regexp="BALANCE|WECHAT|ALIPAY") String channel,

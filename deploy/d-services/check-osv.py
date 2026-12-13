@@ -6,11 +6,13 @@ import argparse
 import json
 from pathlib import Path
 import urllib.request
+import xml.etree.ElementTree as ET
 
 PUBLIC = {
     "ch.qos.logback", "com.fasterxml", "com.fasterxml.jackson.core", "com.fasterxml.jackson.datatype",
     "com.fasterxml.jackson.module", "com.h2database", "com.mysql", "com.zaxxer", "io.github.resilience4j",
-    "jakarta.annotation", "jakarta.validation", "org.apache.logging.log4j", "org.apache.tomcat.embed",
+    "commons-logging", "org.jspecify", "tools.jackson.core",
+    "io.micrometer", "jakarta.annotation", "jakarta.validation", "org.apache.logging.log4j", "org.apache.tomcat.embed",
     "org.hibernate.validator", "org.jboss.logging", "org.jetbrains", "org.jetbrains.kotlin", "org.slf4j",
     "org.springframework", "org.springframework.boot", "org.yaml",
 }
@@ -35,7 +37,15 @@ def main():
     base = Path(__file__).resolve().parents[2]/"services"
     modules = {}
     for name in ("pricing","payment"):
-        data = json.loads((base/name/"target/quality/bom.json").read_text(encoding="utf8"))
+        pom = base/name/"pom.xml"
+        bom = base/name/"target/quality/bom.json"
+        data = json.loads(bom.read_text(encoding="utf8"))
+        version = ET.parse(pom).findtext("{*}parent/{*}version")
+        if (bom.stat().st_mtime_ns < pom.stat().st_mtime_ns
+                or data["metadata"]["component"]["name"] != name + "-service"
+                or not any(c["group"] == "org.springframework.boot" and c["name"] == "spring-boot"
+                           and c["version"] == version for c in data["components"])):
+            raise SystemExit(f"{name}: stale or mismatched BOM. Run Maven -Pquality verify online first.")
         if any(c.get("group") not in PUBLIC for c in data["components"]):
             raise SystemExit("Unreviewed component group. Use the offline scan.")
         modules[name] = {(c["group"]+":"+c["name"],c["version"]) for c in data["components"]}

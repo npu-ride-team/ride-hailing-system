@@ -8,17 +8,19 @@
 
 支付成功、退款成功及其待发通知同事务提交。定时投递到 `POST /internal/events`，接收端根据 eventId 去重。传输超时可能重投，退避间隔逐步延长，连续 8 次失败后标记 DEAD。管理员通过 `GET /api/finance/operations` 检查状态和事件号，通过 `POST /api/finance/outbox/{id}/replay` 携带二次验证密码再次发送。通知恢复无需重新操作钱包。`GET /api/finance/reconciliation` 列出可用余额与流水净额的差异。`GET /api/finance/summary?date=YYYY-MM-DD` 按上海自然日统计成功收入及退款。
 
-如果模拟渠道提供可信查询端点，可设置 `FUNDS_CHANNEL_POLL=true`。服务定时向 `D_PEER_URL/internal/channel/payments/{id}` 及 `/internal/channel/refunds/{id}` 查询结果，附服务内部凭据。对方返回 `{"status":"SUCCESS"}` 或 `{"status":"FAILED"}` 时按原单更新，其余结果继续保留。默认由管理员查询并模拟确认，渠道未提供独立事实时不得推断为成功。内部配置及密码通过环境注入。
+如果模拟渠道提供可信查询端点，可设置 `FUNDS_CHANNEL_POLL=true`。服务定时向 `D_PEER_URL/internal/channel/payments/{id}` 及 `/internal/channel/refunds/{id}` 查询结果，附服务内部凭据。只查询微信和支付宝。必须返回与下方签名回调相同的六个字段，退款核对本次退款金额。仅有状态、错单、渠道或金额不一致均保留原状态，余额支付与退款不走外部补查。默认由管理员查询并模拟确认，渠道未提供独立事实时不得推断为成功。内部配置及密码通过环境注入。
 
 ## 资金核查和模拟渠道
 
+司机按北京时间从 `GET /ledger/page` 查询每日流水。司机和管理员从 `GET /withdrawals/page` 分页查询提现，司机仅见本人记录。下一页使用响应的 `nextCursor`，筛选变化时重新从首页读取。管理员超时提醒默认 30 分钟，可通过 `funds.withdrawal-overdue-minutes` 调整。
+
 管理员在「资金核查」中查看逐笔差异和审计记录。以 `/api/finance` 为前缀，`GET /reconciliation/items` 显示前 100 个异常键，每个键展示首个问题，`GET /operations` 的 `reconciliation.items` 为最近一次定时核对的异常键总数。`GET /audit` 可按 `referenceId` 筛选最近 100 条操作，`GET /journal?referenceId=业务单号` 可查借贷双方。钱包的 `totalFen` 等于可用 `balanceFen` 加冻结 `frozenFen`，其中 `withdrawalFrozenFen` 是提现冻结部分。
 
-1. 默认沿用模拟审核。设置 `D_PAYOUT_ENABLED=true` 后，批准新提现会进入打款中，资金服务向本地替身发送 `PUT /internal/channel/withdrawals/{id}`。渠道按提现单号去重，失败解冻，未知结果保持冻结并在 10 秒后重试。关闭开关后，已有待处理任务仍按原单继续执行。替身在内存中保留结果，演练期间保持替身进程运行。
+1. 默认沿用模拟审核。设置 `D_PAYOUT_ENABLED=true` 后，批准新提现会进入打款中，资金服务向本地替身发送 `PUT /internal/channel/withdrawals/{id}`。渠道按提现单号去重，失败解冻，未知结果保持冻结并在 10 秒后重试。关闭开关后，已有待处理任务仍按原单继续执行。渠道使用 SQLite 记录回执。单次演练默认使用临时文件，跨进程复用可给 `deploy/d-services/run.py` 传 `--channel-db 文件路径`。Compose 冒烟环境使用 `channel-data` 卷，删除卷会清空回执。
 2. 模拟回调默认关闭。通过环境注入至少 32 字节的独立随机密钥 `D_CALLBACK_SECRET`。创建模拟微信或支付宝的 `UNKNOWN` 支付或处理中退款，再向 `POST /api/finance/channel/callback` 发送 JSON。网关入口需加 `/payment` 前缀。消息体含 `kind`（PAYMENT 或 REFUND）、`referenceId`、`orderId`、`channel`、`amountFen`、`status`（SUCCESS 或 FAILED）。本地协议将 Unix 秒、事件号与原始请求体用英文句点拼接，计算 HMAC-SHA256，十六进制签名与前两项分别放入 `X-Callback-Signature`、`X-Callback-Timestamp`、`X-Callback-Id`。同一事件号重试时保持报文字节一致。
 3. 打包两个服务后，在仓库根目录运行 `python services/payment/test-funds-integrity.py`。脚本自动启动临时 MySQL 8 和本地替身，注入随机密钥，测试回调与打款中断恢复。
 
-升级前先停旧版资金写入并备份。V6 依据已有流水和业务状态补齐分录及冻结，V7 增加审计和打款任务，V8 保存回调回执。历史审计从升级时开始。回退旧版时只做查询验证，恢复写入前使用支持新账本的版本。
+升级前先停旧版资金写入并备份。V6 依据已有流水和业务状态补齐分录及冻结，V7 增加审计和打款任务，V8 保存回调回执，V9 为司机流水和提现历史增加按时间与编号排序的索引。历史审计从升级时开始。回退旧版时只做查询验证，恢复写入前使用支持新账本的版本。
 
 ## 数据与测试
 

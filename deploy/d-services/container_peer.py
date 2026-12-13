@@ -24,7 +24,7 @@ class ContainerFixture(Fixture):
         return self.send_json(201, {"id": self.server.state.add_order(quote_id)})
 
 if __name__ == "__main__":
-    state = DemoState()
+    state = DemoState(os.environ.get("D_CHANNEL_DB", "/tmp/d-channel.sqlite"))
     state.secret = os.environ["D_INTERNAL_TOKEN"]
     state.identities = {os.environ["D_ADMIN_BEARER"]: {"id": 3, "role": "ADMIN"},
                         os.environ["D_PASSENGER_BEARER"]: {"id": 1, "role": "PASSENGER"}}

@@ -8,9 +8,11 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
+from channel_book import ChannelBook, ChannelConflict
+
 
 class DemoState:
-    def __init__(self):
+    def __init__(self, channel_db=None):
         self.secret = secrets.token_urlsafe(32)
         self.password = secrets.token_urlsafe(16)
         self.tokens = {role: secrets.token_urlsafe(24) for role in ("PASSENGER", "DRIVER", "ADMIN")}
@@ -19,7 +21,7 @@ class DemoState:
         self.orders = {}
         self.events = {}
         self.deliveries = {}
-        self.payouts = {}
+        self.channel = ChannelBook(channel_db) if channel_db else None
         self.payout_result = "SUCCESS"
         self.drop_payout_ack = False
         self.drop_ack = False
@@ -114,19 +116,24 @@ class Fixture(JsonHandler):
             with state.lock:
                 count = sum(o["status"] != "PAID" for o in state.orders.values())
             return self.send_json(200, {"orders": count, "drivers": 0, "vehicles": 0})
+        channel = re.fullmatch(r"/internal/channel/(payments|refunds)/([a-zA-Z0-9_-]{1,36})", path)
+        if channel and self.command == "GET":
+            kind = "PAYMENT" if channel[1] == "payments" else "REFUND"
+            result = state.channel.lookup(kind, channel[2]) if state.channel else {"status": "UNKNOWN"}
+            return self.send_json(200, result)
         payout = re.fullmatch(r"/internal/channel/withdrawals/([a-zA-Z0-9_-]{1,36})", path)
         if payout and self.command == "PUT":
-            if (body.get("withdrawalId") != payout[1] or not body.get("accountLabel")
-                    or not isinstance(body.get("ownerId"), int) or not isinstance(body.get("amountFen"), int)
-                    or body["amountFen"] <= 0):
+            if not isinstance(body, dict) or body.get("withdrawalId") != payout[1]:
+                return self.send_json(400, {})
+            if not state.channel:
+                return self.send_json(503, {})
+            try:
+                result = state.channel.payout(body, state.payout_result)
+            except ChannelConflict:
+                return self.send_json(409, {})
+            except ValueError:
                 return self.send_json(400, {})
             with state.lock:
-                original, result = state.payouts.setdefault(payout[1], (body, state.payout_result))
-                if original != body:
-                    return self.send_json(409, {})
-                if result == "UNKNOWN":
-                    result = state.payout_result
-                    state.payouts[payout[1]] = (original, result)
                 if state.drop_payout_ack:
                     state.drop_payout_ack = False
                     return self.send_json(503, {})

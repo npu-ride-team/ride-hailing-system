@@ -92,8 +92,8 @@ class Peers {
             check(body != null, 502, "依赖服务缺少数据");
             return body;
         } catch (HttpClientErrorException ex) {
-            if (bearer != null && ex.getRawStatusCode() == 401) throw new PricingError(401, "身份凭据无效");
-            if (ex.getRawStatusCode() == 404) throw new PricingError(404, "依赖资源不存在");
+            if (bearer != null && ex.getStatusCode().value() == 401) throw new PricingError(401, "身份凭据无效");
+            if (ex.getStatusCode().value() == 404) throw new PricingError(404, "依赖资源不存在");
             throw new PricingError(502, "依赖拒绝请求");
         } catch (RestClientException ex) {
             throw new PricingError(503, "依赖暂不可用，请稍后重试");

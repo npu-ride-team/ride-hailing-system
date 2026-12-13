@@ -41,14 +41,17 @@ class CityRegistry {
         this.leaseSeconds = leaseSeconds;
     }
 
-    List<CityInfo> list(boolean admin, int page, int size, String sort) {
-        String visible = admin ? "" : " WHERE c.enabled = TRUE AND s.city_code IS NULL";
+    List<CityInfo> list(boolean admin, int page, int size, String sort, String search) {
+        String visible = admin ? "" : " AND c.enabled = TRUE AND s.city_code IS NULL";
         String order = switch (sort) {
             case "code" -> "c.code";
-            case "name" -> "c.name";
+            case "name" -> "c.name, c.code";
             default -> throw new PricingError(400, "排序字段无效");
         };
-        return db.query(SELECT_CITY + visible + " ORDER BY " + order + " LIMIT ? OFFSET ?", CITY, size, page * size);
+        // Treat underscores in city codes as literal characters, never as LIKE wildcards.
+        return db.query(SELECT_CITY + """
+                WHERE (LOCATE(UPPER(?), UPPER(c.code)) > 0 OR LOCATE(UPPER(?), UPPER(c.name)) > 0)
+                """ + visible + " ORDER BY " + order + " LIMIT ? OFFSET ?", CITY, search, search, size, page * size);
     }
 
     CityInfo get(String code, boolean lock) {

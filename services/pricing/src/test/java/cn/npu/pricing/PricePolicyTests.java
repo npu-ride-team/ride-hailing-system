@@ -4,13 +4,13 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,8 +33,8 @@ class PricePolicyTests {
     @Autowired JdbcTemplate db;
     @Autowired MockMvc http;
     @Autowired ObjectMapper json;
-    @MockBean Peers peers;
-    @MockBean Clock clock;
+    @MockitoBean Peers peers;
+    @MockitoBean Clock clock;
 
     final Instant at = Instant.parse("2027-01-01T22:00:00+08:00");
     final RateInput rate = new RateInput("XIAN","STANDARD",1100L,3000L,200L,10L);
@@ -61,6 +61,59 @@ class PricePolicyTests {
         var id = policies.draft(draft,7).id();
         policies.change(id,APPROVE,8);
         return policies.change(id,PUBLISH,7);
+    }
+
+    @Test void citySearchFiltersBeforePagingAndTreatsWildcardsLiterally() throws Exception {
+        for (int i=1; i<=21; i++) {
+            String suffix = "%02d".formatted(i);
+            pricing.updateCity(new City("CITY_" + suffix,"城市" + suffix,true));
+        }
+        db.update("INSERT INTO pricing_city(code,name,enabled) VALUES ('CITYX21','城市停用',FALSE)");
+        String path = "/api/pricing/cities";
+        http.perform(get(path).param("q","城市").param("page","1").header("Authorization","Bearer rider"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].code").value("CITY_21"));
+        http.perform(get(path).param("q"," city_21 ").header("Authorization","Bearer author"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].code").value("CITY_21"));
+        http.perform(get(path).param("q","停用").header("Authorization","Bearer author"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].enabled").value(false));
+        http.perform(get(path).param("q","%").header("Authorization","Bearer rider"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+        http.perform(get(path).param("q","x".repeat(61)).header("Authorization","Bearer rider"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test void onlyAdministratorsCanCompareAllPublishedSnapshotsForOneVehicle() throws Exception {
+        for (int i=2; i<=10; i++) pricing.publish(rate);
+        pricing.publish(new RateInput("XIAN","XL",1500L,3000L,200L,10L));
+        Policy pending = publish(proposal);
+        policies.draft(proposal,7);
+        String path = "/api/pricing/policies/versions?cityCode=XIAN&vehicleType=STANDARD";
+        http.perform(get(path).header("Authorization","Bearer rider")).andExpect(status().isForbidden());
+        http.perform(get(path).header("Authorization","Bearer author"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.hasMore").value(true))
+                .andExpect(jsonPath("$.items.length()").value(10))
+                .andExpect(jsonPath("$.items[0].state").value("SCHEDULED"))
+                .andExpect(jsonPath("$.items[0].rate.ruleVersion").value(11))
+                .andExpect(jsonPath("$.items[0].schedule.nightFen").value(200))
+                .andExpect(jsonPath("$.items[9].rate.ruleVersion").value(2));
+        http.perform(get(path).param("page","1").header("Authorization","Bearer author"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.hasMore").value(false))
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].rate.baseFen").value(1000));
+        http.perform(get(path).param("page","-1").header("Authorization","Bearer author"))
+                .andExpect(status().isBadRequest());
+        String publicRules = "/api/pricing/rules?cityCode=XIAN";
+        http.perform(get(publicRules).header("Authorization","Bearer rider"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].ruleVersion").value(10));
+        policies.change(pending.id(),WITHDRAW,7);
+        setTime(at.plusSeconds(1));
+        http.perform(get(path).header("Authorization","Bearer author")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].state").value("WITHDRAWN"))
+                .andExpect(jsonPath("$.items[0].schedule.holidayFen").value(300));
+        http.perform(get(publicRules).header("Authorization","Bearer rider"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].ruleVersion").value(10));
     }
 
     @Test void halfOpenNightUsesLocalDatesAcrossMidnight() {

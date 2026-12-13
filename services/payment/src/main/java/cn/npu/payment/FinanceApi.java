@@ -2,7 +2,7 @@ package cn.npu.payment;
 
 import java.time.*;
 import java.util.*;
-import javax.validation.Valid;
+import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;

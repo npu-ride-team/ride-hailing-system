@@ -5,7 +5,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import static cn.npu.pricing.Fares.*;
@@ -16,7 +16,7 @@ import static org.mockito.Mockito.*;
 class PricingTests {
     @Autowired Pricing pricing;
     @Autowired JdbcTemplate db;
-    @MockBean Peers peers;
+    @MockitoBean Peers peers;
     final Peers.Identity driver = new Peers.Identity(10L,"DRIVER");
 
     @BeforeEach void setup() {

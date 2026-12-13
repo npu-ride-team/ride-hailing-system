@@ -1,5 +1,6 @@
 package cn.npu.dlab;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.xxl.job.core.handler.annotation.XxlJob;
 import java.io.IOException;
@@ -59,12 +60,12 @@ class Bridge {
     }
 
     @GetMapping("/internal/channel/{kind}/{id}")
-    Map<String,String> status(@RequestHeader("X-Internal-Token") String supplied,
-                              @PathVariable String kind, @PathVariable String id) {
+    JsonNode status(@RequestHeader("X-Internal-Token") String supplied,
+                    @PathVariable String kind, @PathVariable String id) {
         authorize(supplied);
         if (!("payments".equals(kind) || "refunds".equals(kind)) || !id.matches("[A-Za-z0-9_-]{1,36}"))
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-        return Map.of("status", traffic.channelResult(kind, id));
+        return traffic.channelResult(kind, id);
     }
 
     @Scheduled(fixedDelay=1000)

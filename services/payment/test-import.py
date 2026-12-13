@@ -27,7 +27,7 @@ INSERT INTO money_ledger(owner_id,delta,kind,reference_id)
 """, encoding="utf-8")
         def h2(main, url, *args):
             return subprocess.run(["java", "-Dloader.main=org.h2.tools." + main, "-cp", str(jar),
-                                   "org.springframework.boot.loader.PropertiesLauncher", "-url", url,
+                                   "org.springframework.boot.loader.launch.PropertiesLauncher", "-url", url,
                                    "-user", "sa", "-password", "demo", *args], check=True, capture_output=True)
         h2("RunScript", old, "-script", str(script))
         env = dict(os.environ, LEGACY_DB_URL=old, LEGACY_DB_USER="sa", LEGACY_DB_PASSWORD="demo",

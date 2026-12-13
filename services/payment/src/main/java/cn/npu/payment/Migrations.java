@@ -2,7 +2,7 @@ package cn.npu.payment;
 
 import java.sql.Connection;
 import java.util.List;
-import javax.annotation.PostConstruct;
+import jakarta.annotation.PostConstruct;
 import javax.sql.DataSource;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -38,7 +38,7 @@ class Migrations {
         int version = 0;
         for (String script : List.of("V1__accounts.sql", "V2__outbox.sql", "V3__withdrawal_review.sql",
                 "V4__daily_income_index.sql", "V5__event_lease.sql", "V6__ledger.sql",
-                "V7__history_and_payouts.sql", "V8__callback.sql")) {
+                "V7__history_and_payouts.sql", "V8__callback.sql", "V9__wallet_history.sql")) {
             version++;
             var resource = new ClassPathResource("db/migration/" + script);
             String checksum;
@@ -59,7 +59,8 @@ class Migrations {
                     if(version==5) try(var columns=connection.getMetaData().getColumns(connection.getCatalog(),null,"fund_events","lease_token")){
                         applied = columns.next();
                     }
-                    if(!applied) ScriptUtils.executeSqlScript(connection, resource);
+                    if (version == 9) applyHistoryIndexes(connection, resource);
+                    else if (!applied) ScriptUtils.executeSqlScript(connection, resource);
                 }
                 int current = version;
                 new TransactionTemplate(new DataSourceTransactionManager(source)).executeWithoutResult(tx -> {
@@ -69,6 +70,22 @@ class Migrations {
             }
             if (!checksum.equals(db.queryForObject("SELECT checksum FROM fund_schema_versions WHERE version_id=?", String.class, version)))
                 throw new IllegalStateException("Changed payment migration: " + script);
+        }
+    }
+
+    // Each V9 line is one CREATE INDEX. MySQL may have committed only part of this migration.
+    private void applyHistoryIndexes(Connection connection, ClassPathResource resource) throws Exception {
+        var ddl = java.util.regex.Pattern.compile("CREATE INDEX (\\w+) ON (\\w+)\\([\\w,]+\\);");
+        try (var input = resource.getInputStream(); var statement = connection.createStatement()) {
+            for (String line : new String(input.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).lines().toList()) {
+                var match = ddl.matcher(line);
+                if (!match.matches()) throw new IllegalStateException("Invalid V9 index statement");
+                boolean exists = false;
+                try (var indexes = connection.getMetaData().getIndexInfo(connection.getCatalog(), null, match.group(2), false, false)) {
+                    while (indexes.next()) if (match.group(1).equalsIgnoreCase(indexes.getString("INDEX_NAME"))) exists = true;
+                }
+                if (!exists) statement.execute(line);
+            }
         }
     }
 }

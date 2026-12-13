@@ -10,8 +10,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
-import javax.validation.Valid;
-import javax.validation.constraints.*;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.*;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -115,6 +115,31 @@ class PricePolicies {
                 WHERE p.city_code=? AND p.vehicle_type=?
                 ORDER BY p.created_at DESC,p.id LIMIT 20 OFFSET ?
                 """, POLICY,city,vehicle,page*20);
+    }
+
+    record Version(Rule rate, Schedule schedule, Instant effectiveAt, String state) {}
+    record Versions(List<Version> items, boolean hasMore) {}
+
+    // Admins can compare immutable snapshots, including scheduled or withdrawn publications.
+    // Public history and quoting still use EFFECTIVE and never read this view.
+    Versions versions(String city, String vehicle, int page) {
+        check(city.matches(CODE) && vehicle.matches(CODE),400,"城市或车型编码无效");
+        check(page >= 0 && page < 1000000,400,"页码无效");
+        int size = 10;
+        Instant now = clock.instant();
+        var rows = db.query("""
+                SELECT r.*,p.state,p.effective_at,p.night_start,p.night_end,p.night_fen,p.holiday_dates,p.holiday_fen
+                FROM pricing_rule r LEFT JOIN pricing_policy p ON p.id=r.id
+                WHERE r.city_code=? AND r.vehicle_type=?
+                ORDER BY r.rule_version DESC LIMIT ? OFFSET ?
+                """, (row,n) -> {
+            Instant at = time(row,"effective_at");
+            String state = "WITHDRAWN".equals(row.getString("state")) ? "WITHDRAWN"
+                    : at != null && at.isAfter(now) ? "SCHEDULED" : "PUBLISHED";
+            Schedule extras = row.getString("holiday_dates") == null ? null : schedule(row);
+            return new Version(RULE.mapRow(row,n),extras,at,state);
+        },city,vehicle,size+1,page*size);
+        return new Versions(rows.stream().limit(size).toList(),rows.size()>size);
     }
 
     private Policy find(String id, boolean lock) {

@@ -18,6 +18,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -60,6 +61,7 @@ class ChannelCallbackTest extends FundsTestSupport {
         api.perform(signed("e", body, 600)).andExpect(status().isUnauthorized());
         deliver("e", body + "{}").andExpect(status().isBadRequest());
         deliver("e", body.replace("2000", "2000.5")).andExpect(status().isBadRequest());
+        deliver("e", body.replace("2000", "\"2000\"")).andExpect(status().isBadRequest());
         deliver("e", body.replace("{", "{\"amountFen\":1,")).andExpect(status().isBadRequest());
         deliver("e", body.replace("ALIPAY", "BALANCE")).andExpect(status().isBadRequest());
         assertEquals("UNKNOWN", funds.payment(id).get("status"));
@@ -88,8 +90,62 @@ class ChannelCallbackTest extends FundsTestSupport {
         wallets.topup(admin.id(), new Requests.Topup("top", passenger.id(), 2000, "test"));
         String id = (String) pay("p", "BALANCE", "UNKNOWN").get("id");
         deliver("e", notice("PAYMENT", id, 2000, "SUCCESS")).andExpect(status().isConflict());
+        var job = new ChannelFollowup(store, peers, funds);
+        job.poll();
+        verifyNoInteractions(peers);
         assertEquals("UNKNOWN", funds.payment(id).get("status"));
         assertEquals(0, balance(driver));
+        funds.resolvePayment(id, true, "ADMIN", admin.id());
+        funds.refund(orderId, admin, refund("balance", 300));
+        job.poll();
+        verifyNoInteractions(peers);
+        assertEquals(1700, balance(driver));
+    }
+
+    @Test void pollingRequiresExactReceiptAndNeverAppliesAnotherRefund() {
+        String id = (String) pay("p", "ALIPAY", "UNKNOWN").get("id");
+        var job = new ChannelFollowup(store, peers, funds);
+        for (var invalid : new ChannelFact[]{
+                new ChannelFact(null, null, 0, null, 0, "SUCCESS"),
+                new ChannelFact("REFUND", id, orderId, "ALIPAY", 2000, "SUCCESS"),
+                new ChannelFact("PAYMENT", id, orderId + 1, "ALIPAY", 2000, "SUCCESS"),
+                new ChannelFact("PAYMENT", id, orderId, "WECHAT", 2000, "SUCCESS"),
+                new ChannelFact("PAYMENT", id, orderId, "ALIPAY", 2001, "FAILED")}) {
+            when(peers.channelStatus("payments", id)).thenReturn(invalid);
+            job.poll();
+            assertEquals("UNKNOWN", funds.payment(id).get("status"));
+            assertEquals(0, balance(driver));
+        }
+        funds.resolvePayment(id, true, "ADMIN", admin.id());
+        String a = (String) funds.refund(orderId, admin, refund("first", 300)).get("id");
+        String b = (String) funds.refund(orderId, admin, refund("second", 300)).get("id");
+        when(peers.channelStatus("refunds", a)).thenReturn(new ChannelFact("REFUND", b, orderId, "ALIPAY", 300, "SUCCESS"));
+        when(peers.channelStatus("refunds", b)).thenReturn(new ChannelFact("REFUND", b, orderId, "ALIPAY", 2000, "FAILED"));
+        job.poll();
+        assertEquals(2, store.count("SELECT COUNT(*) FROM refunds WHERE status='PROCESSING'"));
+        assertEquals(1400, balance(driver));
+    }
+
+    @Test void pollAndSignedDeliveryRaceOnlyOneIncome() throws Exception {
+        String id = (String) pay("p", "ALIPAY", "UNKNOWN").get("id");
+        var start = new CyclicBarrier(2);
+        when(peers.channelStatus("payments", id)).thenAnswer(call -> {
+            start.await(10, TimeUnit.SECONDS);
+            return new ChannelFact("PAYMENT", id, orderId, "ALIPAY", 2000, "SUCCESS");
+        });
+        var worker = Executors.newSingleThreadExecutor();
+        try {
+            var check = worker.submit(new ChannelFollowup(store, peers, funds)::poll);
+            start.await(10, TimeUnit.SECONDS);
+            deliver("poll-race", notice("PAYMENT", id, 2000, "SUCCESS")).andExpect(status().isOk());
+            check.get(15, TimeUnit.SECONDS);
+            assertEquals(1, store.count("SELECT COUNT(*) FROM entries WHERE kind='INCOME'"));
+            assertEquals(1, store.count("SELECT COUNT(*) FROM fund_events"));
+            assertEquals(1, store.count("SELECT COUNT(*) FROM fund_audit WHERE to_status='SUCCESS'"));
+            assertEquals(2000, balance(driver));
+        } finally {
+            worker.shutdownNow();
+        }
     }
 
     @Test void refundUsesItsOwnAmountAndReturnsTheHoldOnFailure() throws Exception {

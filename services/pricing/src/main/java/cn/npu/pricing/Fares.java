@@ -4,7 +4,7 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
-import javax.validation.constraints.*;
+import jakarta.validation.constraints.*;
 
 /** Fees in fen, distances in metres, elapsed time in seconds. */
 final class Fares {

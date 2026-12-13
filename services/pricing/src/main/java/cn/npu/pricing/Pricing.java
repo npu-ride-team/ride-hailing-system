@@ -57,8 +57,12 @@ class Pricing {
         check(page >= 0 && page < 1000000 && size >= 1 && size <= 100,400,"分页参数无效");
     }
     List<CityInfo> cities(boolean admin, int page, int size, String sort) {
+        return cities(admin,page,size,sort,"");
+    }
+    List<CityInfo> cities(boolean admin, int page, int size, String sort, String search) {
         pageBounds(page,size);
-        return registry.list(admin, page, size, sort);
+        check(search.length() <= 60,400,"搜索内容不能超过60个字符");
+        return registry.list(admin, page, size, sort, search.strip());
     }
     public City updateCity(City city) {
         return registry.save(city);

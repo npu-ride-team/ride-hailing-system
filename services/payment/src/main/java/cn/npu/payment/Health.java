@@ -17,7 +17,7 @@ class Health {
 @RestControllerAdvice
 class Errors {
     @ExceptionHandler(ResponseStatusException.class) ResponseEntity<?> status(ResponseStatusException error){
-        return ResponseEntity.status(error.getStatus()).body(Map.of("message",error.getReason()));
+        return ResponseEntity.status(error.getStatusCode()).body(Map.of("message",error.getReason()));
     }
     @ExceptionHandler(MissingRequestHeaderException.class) ResponseEntity<?> missing(MissingRequestHeaderException error){
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("message","请先登录"));

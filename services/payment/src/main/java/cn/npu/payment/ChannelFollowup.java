@@ -17,24 +17,33 @@ class ChannelFollowup {
     ChannelFollowup(Store store,Peers peers,Funds funds){this.store=store; this.peers=peers; this.funds=funds;}
 
     void poll(){
-        paymentCursor=check("payments","UNKNOWN",paymentCursor);
-        refundCursor=check("refunds","PROCESSING",refundCursor);
+        paymentCursor = check("payments", "PAYMENT", paymentCursor, """
+                SELECT id FROM payments WHERE status='UNKNOWN' AND channel IN ('ALIPAY','WECHAT')
+                AND id>? ORDER BY id LIMIT 20
+                """);
+        refundCursor = check("refunds", "REFUND", refundCursor, """
+                SELECT r.id FROM refunds r JOIN payments p ON p.id=r.payment_id AND p.order_id=r.order_id
+                WHERE r.status='PROCESSING' AND p.channel IN ('ALIPAY','WECHAT')
+                AND r.id>? ORDER BY r.id LIMIT 20
+                """);
     }
-    private String check(String kind,String pending,String cursor){
-        // Scan bounded batches without starving later requests behind a permanently unknown result.
-        var rows=store.all("SELECT id FROM "+kind+" WHERE status=? AND id>? ORDER BY id LIMIT 20",pending,cursor);
-        for(Map<String,Object> row:rows){
-            String id=(String)row.get("id");
-            cursor=id;
-            try{
-                String status=peers.channelStatus(kind,id);
-                if(!"SUCCESS".equals(status) && !"FAILED".equals(status)) continue;
-                if("payments".equals(kind)) funds.resolvePayment(id,status.equals("SUCCESS"));
-                else funds.resolveRefund(id,status.equals("SUCCESS"));
-            }catch(RuntimeException problem){
-                log.warn("channel_followup_pending kind={} reference={} error={}",kind,id,problem.getClass().getSimpleName());
+
+    private String check(String kind, String expectedKind, String cursor, String sql) {
+        var rows = store.all(sql, cursor);
+        for (Map<String,Object> row : rows) {
+            String id = (String) row.get("id");
+            cursor = id;
+            try {
+                ChannelFact result = peers.channelStatus(kind, id);
+                if (result == null || "UNKNOWN".equals(result.status())) continue;
+                // Even a valid receipt for another pending transaction must never be applied.
+                Store.conflict(expectedKind.equals(result.kind()) && id.equals(result.referenceId()),
+                        "渠道回执与查询单号不匹配");
+                funds.resolveChannel(result, "POLL");
+            } catch (RuntimeException problem) {
+                log.warn("channel_followup_pending kind={} reference={} error={}", kind, id, problem.getClass().getSimpleName());
             }
         }
-        return rows.size()==20?cursor:"";
+        return rows.size() == 20 ? cursor : "";
     }
 }

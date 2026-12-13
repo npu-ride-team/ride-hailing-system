@@ -13,8 +13,8 @@ class LabJobsTest {
     @Test void rejectsUnauthorizedAndUnknownJobsBeforeOpeningSession() {
         var source = mock(DataSource.class);
         var jobs = new LabJobs(source, "fixture", mock(Outbox.class), mock(ReconcileJob.class), mock(ChannelFollowup.class));
-        assertEquals(403, assertThrows(ResponseStatusException.class, () -> jobs.run("retry", "")).getRawStatusCode());
-        assertEquals(404, assertThrows(ResponseStatusException.class, () -> jobs.run("other", "fixture")).getRawStatusCode());
+        assertEquals(403, assertThrows(ResponseStatusException.class, () -> jobs.run("retry", "")).getStatusCode().value());
+        assertEquals(404, assertThrows(ResponseStatusException.class, () -> jobs.run("other", "fixture")).getStatusCode().value());
         verifyNoInteractions(source);
     }
 

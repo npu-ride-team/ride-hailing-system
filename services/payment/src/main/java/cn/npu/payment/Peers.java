@@ -1,9 +1,11 @@
 package cn.npu.payment;
 
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectReader;
 import java.time.Duration;
 import java.util.Map;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.boot.restclient.RestTemplateBuilder;
 import org.springframework.http.*;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
@@ -23,11 +25,15 @@ class Peers {
     @com.fasterxml.jackson.annotation.JsonIgnoreProperties(ignoreUnknown=true)
     record Bill(String id,long orderId,long passengerId,long amountFen) {}
     private final RestTemplate http;
+    private final ObjectMapper mapper;
+    private final ObjectReader channelReader;
     private final String peer,pricing,token;
 
-    Peers(RestTemplateBuilder builder,@Value("${peer.url}") String peer,@Value("${pricing.url}") String pricing,@Value("${internal.token}") String token) {
+    Peers(RestTemplateBuilder builder, ObjectMapper mapper,@Value("${peer.url}") String peer,@Value("${pricing.url}") String pricing,@Value("${internal.token}") String token) {
         if (!StringUtils.hasText(token)) throw new IllegalStateException("D_INTERNAL_TOKEN is required");
-        this.http=builder.setConnectTimeout(Duration.ofSeconds(2)).setReadTimeout(Duration.ofSeconds(3)).build();
+        this.mapper = mapper;
+        this.channelReader = ChannelFact.reader(mapper);
+        this.http=builder.connectTimeout(Duration.ofSeconds(2)).readTimeout(Duration.ofSeconds(3)).build();
         this.peer=peer; this.pricing=pricing; this.token=token;
     }
     Actor identity(String bearer) {
@@ -56,9 +62,14 @@ class Peers {
         }
         return received.status();
     }
-    String channelStatus(String kind,String id) {
-        var result=call(peer+"/internal/channel/"+kind+"/"+id,HttpMethod.GET,null,null,Map.class);
-        return result==null ? "UNKNOWN" : String.valueOf(result.get("status"));
+    ChannelFact channelStatus(String kind, String id) {
+        byte[] body = call(peer + "/internal/channel/" + kind + "/" + id, HttpMethod.GET, null, null, byte[].class);
+        if (body == null || body.length > 4096) throw unavailable();
+        try {
+            return channelReader.readValue(body);
+        } catch (tools.jackson.core.JacksonException invalid) {
+            throw unavailable();
+        }
     }
 
     private <T> T call(String url,HttpMethod method,String bearer,Object body,Class<T> type) {
@@ -68,7 +79,14 @@ class Peers {
         if(trace!=null) headers.set("X-Request-Id",trace);
         if(bearer!=null) headers.set(HttpHeaders.AUTHORIZATION,bearer);
         try {
-            var response=http.exchange(url,method,new HttpEntity<>(body,headers),type);
+            // The HTTP/1.0 fixture requires a fixed-length body, including for reauthentication.
+            byte[] payload = null;
+            if (body != null) {
+                payload = mapper.writeValueAsBytes(body);
+                headers.setContentType(MediaType.APPLICATION_JSON);
+                headers.setContentLength(payload.length);
+            }
+            var response=http.exchange(url,method,new HttpEntity<>(payload,headers),type);
             if(!response.getStatusCode().is2xxSuccessful()) throw unavailable();
             return response.getBody();
         } catch(HttpClientErrorException error) {

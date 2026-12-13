@@ -3,7 +3,7 @@ package cn.npu.pricing;
 import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import javax.validation.Valid;
+import jakarta.validation.Valid;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.*;
 import static cn.npu.pricing.Fares.*;
@@ -38,8 +38,8 @@ class PricingApi {
     @GetMapping("/api/pricing/cities")
     List<CityInfo> cities(@RequestHeader(name="Authorization",required=false) String auth,
                       @RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size,
-                      @RequestParam(defaultValue="code") String sort) {
-        return pricing.cities(peers.identity(auth).role().equals("ADMIN"),page,size,sort);
+                      @RequestParam(defaultValue="code") String sort,@RequestParam(defaultValue="") String q) {
+        return pricing.cities(peers.identity(auth).role().equals("ADMIN"),page,size,sort,q);
     }
     @PostMapping("/api/pricing/cities")
     City update(@RequestHeader(name="Authorization",required=false) String auth,@Valid @RequestBody City body) {

@@ -1,10 +1,10 @@
 package cn.npu.pricing;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import java.util.*;
 import java.util.concurrent.Semaphore;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.boot.restclient.RestTemplateBuilder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestTemplate;
 import java.time.Duration;
@@ -21,7 +21,7 @@ class EvidenceWriter {
     EvidenceWriter(RestTemplateBuilder builder, ObjectMapper json, @Value("${D_OLLAMA_MODEL:}") String model) {
         this.json = json;
         this.model = model;
-        http = builder.setConnectTimeout(Duration.ofMillis(300)).setReadTimeout(Duration.ofSeconds(4)).build();
+        http = builder.connectTimeout(Duration.ofMillis(300)).readTimeout(Duration.ofSeconds(4)).build();
     }
 
     Output write(String intent, List<String> facts) {
@@ -42,7 +42,7 @@ class EvidenceWriter {
             candidate.forEach(s -> sentences.add(s.asText()));
             if (sentences.size()!=facts.size() || !new HashSet<>(sentences).equals(new HashSet<>(facts))) return local;
             return new Output(String.join("",sentences), "ollama+facts");
-        } catch (java.io.IOException | RuntimeException ex) {
+        } catch (RuntimeException ex) {
             return local;
         } finally {
             slots.release();

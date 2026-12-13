@@ -1,7 +1,7 @@
 package cn.npu.pricing;
 
 import java.util.List;
-import javax.validation.Valid;
+import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
 import static cn.npu.pricing.PricePolicies.*;
 
@@ -28,6 +28,14 @@ class PricePolicyApi {
                       @RequestParam(defaultValue="0") int page) {
         admin(auth);
         return policies.list(cityCode, vehicleType, page);
+    }
+
+    @GetMapping("/versions")
+    Versions versions(@RequestHeader(name="Authorization",required=false) String auth,
+                      @RequestParam String cityCode, @RequestParam String vehicleType,
+                      @RequestParam(defaultValue="0") int page) {
+        admin(auth);
+        return policies.versions(cityCode,vehicleType,page);
     }
 
     @PostMapping

@@ -1,9 +1,7 @@
 package cn.npu.payment;
 
-import com.fasterxml.jackson.core.JsonParser;
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.ObjectReader;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectReader;
 import java.io.IOException;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
@@ -12,7 +10,7 @@ import java.util.HexFormat;
 import java.util.Map;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
-import javax.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -38,22 +36,10 @@ class ChannelCallback {
     ChannelCallback(@Value("${D_CALLBACK_SECRET:}") String secret, ObjectMapper mapper,
                     Store store, Funds funds, TransactionTemplate transactions) {
         this.secret = secret.isBlank() ? new byte[0] : secret.getBytes(UTF_8);
-        this.reader = mapper.readerFor(Notice.class)
-                .with(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
-                .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
+        this.reader = ChannelFact.reader(mapper);
         this.store = store;
         this.funds = funds;
         this.transactions = transactions;
-    }
-
-    private record Notice(String kind, String referenceId, long orderId, String channel, long amountFen, String status) {
-        boolean valid() {
-            return ("PAYMENT".equals(kind) || "REFUND".equals(kind))
-                    && referenceId != null && referenceId.matches("[a-zA-Z0-9_-]{1,36}")
-                    && orderId > 0 && amountFen > 0
-                    && ("WECHAT".equals(channel) || "ALIPAY".equals(channel))
-                    && ("SUCCESS".equals(status) || "FAILED".equals(status));
-        }
     }
 
     @PostMapping(path = "/api/finance/channel/callback", consumes = "application/json")
@@ -75,10 +61,10 @@ class ChannelCallback {
         require(MessageDigest.isEqual(mac.doFinal(body), HexFormat.of().parseHex(signature)),
                 UNAUTHORIZED, "回调签名无效");
 
-        Notice notice;
+        ChannelFact notice;
         try {
             notice = reader.readValue(body);
-        } catch (IOException invalid) {
+        } catch (tools.jackson.core.JacksonException invalid) {
             throw new ResponseStatusException(BAD_REQUEST, "回调格式无效");
         }
         require(notice != null && notice.valid(), BAD_REQUEST, "回调字段无效");
@@ -87,7 +73,7 @@ class ChannelCallback {
         return Map.of("duplicate", duplicate);
     }
 
-    private boolean apply(byte[] eventId, String digest, Notice notice) {
+    private boolean apply(byte[] eventId, String digest, ChannelFact notice) {
         // The unique receipt and the financial changes commit together. A rejected
         // notification rolls back its receipt so a corrected delivery can retry.
         try {
@@ -102,20 +88,7 @@ class ChannelCallback {
             return true;
         }
 
-        boolean payment = notice.kind().equals("PAYMENT");
-        var row = store.one(payment
-                ? "SELECT id, order_id, channel, amount_fen FROM payments WHERE id=?"
-                : """
-                  SELECT r.id, r.order_id, p.channel, r.amount_fen
-                  FROM refunds r JOIN payments p ON p.id=r.payment_id AND p.order_id=r.order_id
-                  WHERE r.id=?
-                  """, notice.referenceId());
-        conflict(notice.referenceId().equals(row.get("id")) && notice.orderId() == number(row, "orderId")
-                && notice.channel().equals(row.get("channel")) && notice.amountFen() == number(row, "amountFen"),
-                "回调与原业务单不匹配");
-        boolean approved = notice.status().equals("SUCCESS");
-        if (payment) funds.resolvePayment(notice.referenceId(), approved, "CALLBACK", null);
-        else funds.resolveRefund(notice.referenceId(), approved, "CALLBACK", null);
+        funds.resolveChannel(notice, "CALLBACK");
         return false;
     }
 }

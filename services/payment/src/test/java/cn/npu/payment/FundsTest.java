@@ -104,7 +104,7 @@ class FundsTest extends FundsTestSupport {
             assertTrue(stalled.await(10, TimeUnit.SECONDS));
             assertEquals(1L, outbox.operations().get("inFlight"));
             assertEquals(409, assertThrows(ResponseStatusException.class, () -> outbox.replay(paymentEvent))
-                    .getStatus().value());
+                    .getStatusCode().value());
             funds.resolveRefund((String)funds.refund(orderId,admin,refund("r",300)).get("id"),true);
             secondWorker.deliver();
             assertEquals(1L, outbox.operations().get("sent"));
@@ -209,12 +209,14 @@ class FundsTest extends FundsTestSupport {
     }
     @Test void automatedChannelLookupRecoversAnUnknownPaymentAndProcessingRefund(){
         String payment=(String)pay("p","ALIPAY","UNKNOWN").get("id");
-        when(peers.channelStatus("payments",payment)).thenReturn("SUCCESS");
+        when(peers.channelStatus("payments",payment)).thenReturn(
+                new ChannelFact("PAYMENT", payment, orderId, "ALIPAY", 2000, "SUCCESS"));
         var job=new ChannelFollowup(store,peers,funds);
         job.poll(); job.poll();
         assertEquals(2000,balance(driver));
         String refund=(String)funds.refund(orderId,admin,refund("r",300)).get("id");
-        when(peers.channelStatus("refunds",refund)).thenReturn("SUCCESS");
+        when(peers.channelStatus("refunds",refund)).thenReturn(
+                new ChannelFact("REFUND", refund, orderId, "ALIPAY", 300, "SUCCESS"));
         job.poll(); job.poll();
         assertEquals(1700,balance(driver));
         assertEquals(2,store.count("SELECT COUNT(*) FROM fund_events"));
@@ -230,6 +232,6 @@ class FundsTest extends FundsTestSupport {
     }
     private boolean run(CyclicBarrier gate,Supplier<?> op) throws Exception{
         gate.await(10,TimeUnit.SECONDS);
-        try {op.get();return true;} catch(ResponseStatusException expected){assertEquals(409,expected.getStatus().value());return false;}
+        try {op.get();return true;} catch(ResponseStatusException expected){assertEquals(409,expected.getStatusCode().value());return false;}
     }
 }

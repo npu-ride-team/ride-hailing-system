@@ -19,9 +19,9 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class Stack:
-    def __init__(self, root, mysql=False, gateway_port=0):
+    def __init__(self, root, mysql=False, gateway_port=0, channel_db=None):
         self.root = Path(root)
-        self.state = DemoState()
+        self.state = DemoState(channel_db or self.root / "channel.sqlite")
         self.lab = MysqlLab(root) if mysql else None
         self.ports = {s: port() for s in ("pricing", "payment")}
         self.processes = {}
@@ -104,11 +104,12 @@ class Stack:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=0)
+    parser.add_argument("--channel-db", type=Path, help="reuse a local simulated channel database across restarts")
     parser.add_argument("--mysql", action="store_true", help="start a disposable native MySQL 8 instance")
     parser.add_argument("--session-file", type=Path, help="new temporary file for browser automation")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="ride-d-demo-") as directory:
-        stack = Stack(directory, args.mysql, args.port)
+        stack = Stack(directory, args.mysql, args.port, args.channel_db)
         session_written = False
         try:
             if stack.lab:
