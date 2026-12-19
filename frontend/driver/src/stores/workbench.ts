@@ -6,6 +6,12 @@ import { toast } from '@rh/ui-mobile';
 
 export type Phase = 'BOOT' | 'OFFLINE' | 'IDLE' | 'PUSHED' | 'PICKUP' | 'ARRIVED' | 'TRIP' | 'SETTLE' | 'DONE';
 
+interface DailyStats {
+  todayOrderCount: number;
+  todayIncomeFen: number;
+  cancelledCount: number;
+}
+
 export interface PrimaryAction {
   action: string;
   label: string;
@@ -23,6 +29,8 @@ export interface PrimaryAction {
  */
 export const useWorkbench = defineStore('workbench', () => {
   const loading = ref(false);
+  const statistics = ref<DailyStats | null>(null);
+  let refreshVersion = 0;
   const actionPending = ref(false);
   const workStatus = ref<WorkStatusView | null>(null);
   const order = ref<OrderBrief | null>(null);
@@ -79,14 +87,18 @@ export const useWorkbench = defineStore('workbench', () => {
   });
 
   async function refresh() {
+    const version = ++refreshVersion;
     loading.value = true;
     try {
-      const [status, currentOrder, currentTask, pending] = await Promise.all([
+      const [status, currentOrder, currentTask, pending, daily] = await Promise.all([
         get<WorkStatusView>('/api/work-status'),
-        get<OrderBrief | null>('/api/order/current').catch(() => null),
+        get<OrderBrief | null>('/api/order/current'),
         get<DispatchTask | null>('/api/dispatch/tasks/current').catch(() => null),
         get<OrderBrief[]>('/api/order/background').catch(() => []),
+        get<DailyStats>('/api/bill/statistics').catch(() => null),
       ]);
+      if (version !== refreshVersion) return;
+      statistics.value = daily;
       workStatus.value = status;
       order.value = currentOrder;
       backgroundOrders.value = pending;
@@ -94,12 +106,13 @@ export const useWorkbench = defineStore('workbench', () => {
       task.value = currentOrder ? null : currentTask;
       lastError.value = null;
     } catch (error) {
+      if (version !== refreshVersion) return;
       lastError.value = humanize(error);
       if (error instanceof ApiError && error.httpStatus === 401) {
         toast('登录已失效，请重新登录', 'error');
       }
     } finally {
-      loading.value = false;
+      if (version === refreshVersion) loading.value = false;
     }
   }
 
@@ -248,6 +261,7 @@ export const useWorkbench = defineStore('workbench', () => {
     workStatus,
     order,
     task,
+    statistics,
     backgroundOrders,
     pendingCount,
     phase,

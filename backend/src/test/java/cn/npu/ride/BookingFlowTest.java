@@ -83,6 +83,7 @@ class BookingFlowTest {
         var pay=Map.of("requestKey","pay-1","channel","ALIPAY","outcome","SUCCESS");
         for (int i=0;i<2;i++) call(p,post("/api/finance/orders/"+id+"/payments"),pay,200);
         assertTrue(call(p,get("/api/order/current"),null,200).isNull());
+        assertEquals(1000,call(d,get("/api/bill/statistics"),null,200).path("todayIncomeFen").asInt());
         call(admin,post("/api/finance/orders/"+id+"/refunds"),Map.of("amount",2,"reason","测试退款",
                 "password",PASSWORD,"requestKey","refund-1"),200);
         var detail=call(admin,get("/dev-api/order/detail?orderId="+id),null,200);
@@ -127,6 +128,35 @@ class BookingFlowTest {
         assertEquals("车辆故障",detail.path("cancellation").path("reason").asText());
         action(driver,id,"ARRIVE_PICKUP",4,409);
         offline(driver);
+    }
+
+    @Test void reassignmentAndLocationRecoveryAcrossDriverSessions() throws Exception {
+        String p=user("PASSENGER"), first=user("DRIVER"), second=user("DRIVER");
+        online(first);
+        String id=create(p,booking(p),200).path("orderId").asText();
+        online(second);
+        String attempt=call(first,get("/api/dispatch/tasks/current"),null,200).path("attemptId").asText();
+        call(first,post("/api/dispatch/tasks/"+attempt+"/reject"),Map.of("reasonCode","DRIVER_REJECT"),200);
+        var next=call(second,get("/api/dispatch/tasks/current"),null,200);
+        assertEquals(2,next.path("round").asInt());
+        action(first,id,"ACCEPT",1,409);
+        action(second,id,"ACCEPT",1,200);
+        call(p,post("/api/passenger/orders/"+id+"/cancel"),Map.of(),409);
+
+        // 新标签页从 1 开始时应能恢复序号，首轮司机及取消后的迟到请求不能写入轨迹。
+        var upload=post("/api/point/upload");
+        var duplicate=call(second,upload,Map.of("lng",108.94,"lat",34.34,"accuracyM",20,"orderId",id,"seq",1),200);
+        assertFalse(duplicate.path("accepted").asBoolean(true));
+        assertEquals(1,duplicate.path("lastSeq").asInt());
+        var fix=Map.of("lng",108.94,"lat",34.34,"accuracyM",20,"orderId",id,"seq",2);
+        call(first,post("/api/point/upload"),fix,403);
+        assertTrue(call(second,post("/api/point/upload"),fix,200).path("accepted").asBoolean());
+        assertEquals(1,call(p,get("/api/point/track/"+id),null,200).path("totalPoints").asInt());
+        call(p,post("/api/order/"+id+"/cancel"),Map.of("expectedVersion",2),200);
+        call(second,post("/api/point/upload"),Map.of("lng",108.94,"lat",34.34,"accuracyM",20,"orderId",id,"seq",3),403);
+        assertEquals(1,call(second,get("/api/bill/statistics"),null,200).path("cancelledCount").asInt());
+        offline(first);
+        offline(second);
     }
 
     @Test void concurrentCreationReplaysOneOrder() throws Exception {

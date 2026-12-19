@@ -4,9 +4,13 @@ import { MapCanvas, locate } from '@rh/map';
 import { RhButton, RhIcon, RhSheet, RhStops, toast } from '@rh/ui-mobile';
 import { formatDistance, formatDuration } from '@rh/tokens';
 import { ApiError, get, post, humanize, type CityView, type OrderBrief } from '@rh/api';
-import { identity, signIn, signOut } from '../session';
+import { storeToRefs } from 'pinia';
+import { useSession } from '../stores/session';
 import { money, cancelRide, channels, pay, type Ride } from '../../../orders/orders';
 import FinanceEntry from '../../../d/links/FinanceEntry.vue';
+
+const session = useSession();
+const { identity } = storeToRefs(session);
 
 interface PlaceItem {
   name: string;
@@ -86,19 +90,34 @@ async function init() {
   await recover();
   demo.value = await get<NonNullable<typeof demo.value>>('/api/order/demo-route').catch(() => undefined);
   cities.value = (await get<CityView[]>('/api/cities')).filter(c => c.opened);
-  if (!cities.value.some(c => c.cityCode === city.value)) city.value = cities.value[0]?.cityCode ?? '';
+  selectNearestCity();
 }
+function selectNearestCity() {
+  let nearest = cities.value[0];
+  let min = Infinity;
+  for (const item of cities.value) {
+    if (item.centerLng == null || item.centerLat == null) continue;
+    const distance = (item.centerLng - center.value[0]) ** 2 + (item.centerLat - center.value[1]) ** 2;
+    if (distance < min) {
+      min = distance;
+      nearest = item;
+    }
+  }
+  city.value = nearest?.cityCode ?? '';
+}
+watch(origin, selectNearestCity, { flush: 'sync' });
+
 async function enter(register: boolean) {
   if (!/^[A-Za-z0-9_]{3,40}$/.test(username.value) || password.value.length < 8) {
     throw new Error('账号需 3 至 40 位字母、数字或下划线，密码至少 8 位');
   }
-  await signIn(username.value, password.value, register);
+  await session.signIn(username.value, password.value, register);
   password.value = '';
   await init();
 }
 async function leave() {
   ++refreshId;
-  await signOut();
+  await session.signOut();
   current.value = undefined;
   quote.value = undefined;
   demo.value = undefined;
@@ -109,9 +128,9 @@ function chooseDemo() {
   if (!r) return;
   ++routeAttempt;
   routing.value = false;
-  city.value = 'XIAN';
   setStart({ lng: String(r.originLng), lat: String(r.originLat), name: '西安演示起点', address: '' });
   destination.value = { lng: String(r.destLng), lat: String(r.destLat), name: '西安演示终点', address: '' };
+  city.value = 'XIAN';
   routeInfo.value = { ...r, polyline: [[r.originLng, r.originLat], [r.destLng, r.destLat]] };
 }
 async function getQuote() {
@@ -286,6 +305,7 @@ function clearDestination() {
         <span class="xj-brand">行间</span>
         <span class="terminal">乘客端</span>
         <strong>{{ current ? '当前订单' : '路线规划' }}</strong>
+        <router-link v-if="!identity" to="/login">乘客登录</router-link>
         <router-link v-if="identity" to="/orders">我的行程</router-link>
         <button v-if="identity" :disabled="busy" @click="run(leave)">退出</button>
         <FinanceEntry class="finance" terminal="passenger" :token="identity?.token" :route-id="routeInfo?.routeId">车费与支付</FinanceEntry>
@@ -298,7 +318,10 @@ function clearDestination() {
           <template #origin>{{ current.originAddress }}</template>
           <template #destination>{{ current.destAddress }}</template>
         </RhStops>
-        <p v-if="current.driverId">司机 #{{ current.driverId }}</p>
+        <div class="row">
+          <span v-if="current.driverId">司机 #{{ current.driverId }}</span>
+          <router-link :to="'/order/' + current.orderId">行程进度与车辆位置 ›</router-link>
+        </div>
         <div class="ticket">
           <div class="row"><span>{{ current.status < 6 ? '预计车费' : '行程费用' }}</span><b>{{ money(current.amountFen) }}</b></div>
           <small v-if="current.routeId">按绑定路线结算 · {{ current.distanceMeters / 1000 }} 公里 · {{ current.durationMinutes }} 分钟</small>
@@ -307,9 +330,11 @@ function clearDestination() {
           <p>暂时没有司机接单。可在司机上线后重新派单。</p>
           <RhButton :loading="busy" @click="run(dispatch)">重新派单</RhButton>
         </template>
+        <p v-else-if="current.status === 1 && current.dispatchStatus === 'REASSIGNING'">司机未响应，正在尝试联系其他司机…</p>
         <p v-else-if="current.status === 1">正在等待司机接单…</p>
-        <template v-if="current.status === 7 && current.routeId">
-          <select v-model="channel" aria-label="支付方式"><option v-for="(name,c) in channels" :key="c" :value="c">{{ name }}</option></select>
+        <template v-if="current.status === 7">
+          <small v-if="!current.routeId">旧版演示订单，仅模拟付款，不计入钱包</small>
+          <select v-else v-model="channel" aria-label="支付方式"><option v-for="(name,c) in channels" :key="c" :value="c">{{ name }}</option></select>
           <RhButton :loading="busy" @click="run(checkout)">模拟支付 {{ money(current.amountFen) }}</RhButton>
         </template>
         <div class="row">
@@ -368,7 +393,7 @@ function clearDestination() {
             <select v-model="city" aria-label="运营城市" :disabled="busy || routeInfo?.routeId === demo?.routeId && !!demo">
               <option v-for="c in cities" :key="c.cityCode" :value="c.cityCode">{{ c.name }} · 经济型</option>
             </select>
-            <button v-if="demo" :disabled="busy" @click="chooseDemo">西安演示路线</button>
+            <button v-if="demo && cities.some(c => c.cityCode === 'XIAN')" :disabled="busy" @click="chooseDemo">西安演示路线</button>
           </div>
           <button v-if="!cities.length" :disabled="busy" @click="run(init)">刷新运营城市</button>
           <small v-if="routeInfo">按所选路线的里程和时长结算</small>
@@ -553,7 +578,7 @@ small {
 .estimate svg { color: var(--rh-text-2); }
 .booking { display: flex; flex-direction: column; gap: 14px; font-size: 14px; }
 .booking input, .booking select { min-width: 0; font: inherit; color: inherit; background: white; border: 1px solid var(--rh-line); border-radius: 8px; padding: 11px; }
-.booking b, .topbar a { color: var(--rh-primary); text-decoration: none; }
+.booking b, .booking a, .topbar a { color: var(--rh-primary); text-decoration: none; }
 .booking b { font-size: 20px; }
 .booking small { color: var(--rh-text-2); line-height: 1.6; }
 .booking p { margin: 0; line-height: 1.6; }

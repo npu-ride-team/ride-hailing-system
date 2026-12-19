@@ -7,7 +7,7 @@ export interface Ride extends OrderBrief {
   durationMinutes?: number;
   passengerName?: string;
   driverName?: string;
-  dispatchStatus?: 'PUSHED' | 'FAILED';
+  dispatchStatus?: 'PUSHED' | 'REASSIGNING' | 'FAILED';
   routeId?: string;
   canCancel: boolean;
   cancellation?: { reason: string };
@@ -29,7 +29,12 @@ export async function cancelRide(ride: OrderBrief, admin = false, reasonRequired
 }
 
 export async function pay(ride: Ride, channel: string) {
-  if (ride.status !== 7 || !ride.routeId) throw new Error('请确认订单已生成账单');
+  if (ride.status !== 7) throw new Error('请确认订单已生成账单');
+  if (!ride.routeId) {
+    // 兼容旧工作台无报价订单，沿用其模拟付款接口，不进入 D 的账本。
+    await http.post('/api/orders/' + ride.orderId + '/pay');
+    return;
+  }
   const { data } = await http.post('/api/finance/orders/' + ride.orderId + '/payments', {
     requestKey: 'ride-' + ride.orderId + '-' + channel + '-' + (ride.payments?.length ?? 0),
     channel, outcome: 'SUCCESS',

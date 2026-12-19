@@ -73,6 +73,7 @@ public class RhWebAutoConfiguration {
                 "/api/driver-user-work-status", "/api/city/*", "/api/dispatch/*", "/api/point/*",
                 "/api/sse/*", "/api/connect", "/api/close", "/api/notify/*", "/api/cities",
                 "/api/integration/*", "/api/map/*", "/api/address/*", "/api/route/*",
+                "/api/passenger/*", "/api/bill/*",
                 // 演示造单入口同样需要身份解析：令牌失效时回落 X-Dev 头，避免 controller 手动解析拿到 null
                 "/__mock__/*");
         registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 20);

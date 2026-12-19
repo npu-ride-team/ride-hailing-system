@@ -78,7 +78,7 @@ export class LocationReporter {
         collectedAt: new Date().toISOString(),
         seq: this.seq,
       });
-      if (!result.accepted && result.reason === 'SEQ_OUT_OF_ORDER' && result.lastSeq > this.seq) {
+      if (!result.accepted && result.reason === 'SEQ_OUT_OF_ORDER' && result.lastSeq >= this.seq) {
         this.seq = result.lastSeq;
         sessionStorage.setItem('rh.location.seq', String(this.seq));
         // 换了标签页/服务端 Redis 仍有旧序号时，立即用 lastSeq+1 补一次，

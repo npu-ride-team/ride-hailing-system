@@ -5,6 +5,7 @@ import cn.npu.ride.OrderService;
 import com.rh.common.api.ApiResponse;
 import com.rh.common.error.BizException;
 import com.rh.common.error.ErrorCode;
+import com.rh.common.geo.GeoMath;
 import com.rh.dispatch.domain.model.DispatchTask;
 import com.rh.dispatch.domain.port.OrderBrief;
 import com.rh.dispatch.domain.service.DispatchEngine;
@@ -50,6 +51,12 @@ public class UnifiedDispatchController {
 
     public record DevOrder(String cityCode, Double originLng, Double originLat,
                            String originAddress, String destAddress) {
+    }
+
+    /** 乘客端下单请求（含路线坐标与距离；统一后端里 A 建单 + C 启动派单的衔接入口）。 */
+    public record PassengerOrder(String cityCode, Double originLng, Double originLat, String originAddress,
+                                 Double destLng, Double destLat, String destAddress,
+                                 Integer distanceMeters, Integer durationSeconds) {
     }
 
     @GetMapping({"/api/order/current","/api/order/current-order-detail"})
@@ -242,6 +249,123 @@ public class UnifiedDispatchController {
         data.put("order", order);
         data.put("dispatch", dispatch);
         return ResponseEntity.ok(ApiResponse.ok(data));
+    }
+
+    /**
+     * 乘客端下单并启动真实派单（A 建单、C 派单的统一后端衔接）。
+     *
+     * <p>派单失败（如当前城市暂无可用司机）不阻断下单：订单保持待接单，按 IF-07 不置失败终态。</p>
+     */
+    @PostMapping("/api/passenger/orders")
+    public ApiResponse<Map<String, Object>> createPassengerOrder(
+            AuthContext authContext,
+            @RequestBody(required = false) PassengerOrder request) {
+        if (!authContext.isPassenger()) {
+            throw new BizException(ErrorCode.FORBIDDEN, "仅乘客账号可下单");
+        }
+        if (request == null || request.originLng() == null || request.originLat() == null
+                || request.destLng() == null || request.destLat() == null) {
+            throw BizException.ofField(ErrorCode.INVALID_PARAM, "originLng", "起终点坐标不能为空");
+        }
+        if (!GeoMath.isValidLngLat(request.originLng(), request.originLat())
+                || !GeoMath.isValidLngLat(request.destLng(), request.destLat())) {
+            throw BizException.ofField(ErrorCode.INVALID_PARAM, "originLng", "起终点坐标不合法");
+        }
+        String cityCode = trim(request.cityCode());
+        if (cityCode == null) {
+            throw BizException.ofField(ErrorCode.INVALID_PARAM, "cityCode", "请选择运营城市");
+        }
+        List<Map<String, Object>> cities = db.queryForList(
+                "SELECT name FROM fare_cities WHERE code=? AND enabled=TRUE", cityCode);
+        if (cities.isEmpty()) {
+            throw new BizException(ErrorCode.CITY_NOT_OPEN, "运营城市未开通：" + cityCode);
+        }
+        String cityName = String.valueOf(cities.get(0).get("name"));
+
+        double originLng = request.originLng();
+        double originLat = request.originLat();
+        double destLng = request.destLng();
+        double destLat = request.destLat();
+        int distanceMeters = request.distanceMeters() != null && request.distanceMeters() > 0
+                ? request.distanceMeters()
+                : haversine(originLng, originLat, destLng, destLat);
+        if (distanceMeters < 100 || distanceMeters > 200_000) {
+            throw BizException.ofField(ErrorCode.INVALID_PARAM, "distanceMeters", "行程距离需在 0.1 至 200 公里之间");
+        }
+        int durationSeconds = request.durationSeconds() != null && request.durationSeconds() > 0
+                ? request.durationSeconds()
+                : Math.max(60, Math.round(distanceMeters / 4.2f));
+        BigDecimal distanceKm = BigDecimal.valueOf(distanceMeters)
+                .divide(BigDecimal.valueOf(1000), 2, RoundingMode.HALF_UP);
+
+        String originAddress = trim(request.originAddress());
+        if (originAddress == null) {
+            originAddress = "乘客上车点";
+        }
+        String destAddress = trim(request.destAddress());
+        if (destAddress == null) {
+            destAddress = "乘客目的地";
+        }
+
+        AuthService.User passenger = auth.find(Long.parseLong(authContext.userId()));
+        Map<String, Object> created = orders.create(passenger, cityName, originAddress, destAddress, distanceKm);
+        long orderId = ((Number) created.get("id")).longValue();
+        db.update("""
+                UPDATE ride_orders
+                SET origin_lng=?, origin_lat=?, dest_lng=?, dest_lat=?, version=1
+                WHERE id=?
+                """, originLng, originLat, destLng, destLat, orderId);
+        BigDecimal amount = created.get("amount") instanceof BigDecimal b ? b : BigDecimal.ZERO;
+        long estimatedAmountFen = amount.movePointRight(2).longValue();
+
+        Map<String, Object> dispatch = new LinkedHashMap<>();
+        try {
+            DispatchEngine.CreateResult result = dispatchEngine.createTask(new DispatchEngine.CreateCommand(
+                    Long.toString(orderId), 1L, cityCode, Long.toString(passenger.id()),
+                    originLng, originLat, originAddress, destLng, destLat, destAddress,
+                    distanceMeters, durationSeconds, estimatedAmountFen, null, null));
+            dispatch.put("attempted", true);
+            dispatch.put("status", 200);
+            dispatch.put("body", ApiResponse.ok(Map.of(
+                    "attemptId", result.task().attemptId(),
+                    "driverId", result.task().driverId(),
+                    "candidateCount", result.candidateCount(),
+                    "replayed", result.replayed())));
+        } catch (BizException ex) {
+            dispatch.put("attempted", true);
+            dispatch.put("status", ex.errorCode().httpStatus());
+            dispatch.put("body", ApiResponse.fail(ex.errorCode(), ex.getMessage(), ex.data(), ex.details()));
+        }
+
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("orderId", Long.toString(orderId));
+        data.put("status", 1);
+        data.put("statusName", "待接单");
+        data.put("distanceMeters", distanceMeters);
+        data.put("durationSeconds", durationSeconds);
+        data.put("estimatedAmountFen", estimatedAmountFen);
+        data.put("dispatch", dispatch);
+        return ApiResponse.ok(data);
+    }
+
+    /** 旧版无版本号的取消请求仅作用于首版待接单，防止误取消刚接走的订单。 */
+    @PostMapping("/api/passenger/orders/{orderId}/cancel")
+    public ApiResponse<OrderBrief> cancelPassengerOrder(AuthContext context, @PathVariable String orderId) {
+        if (!context.isPassenger()) throw new BizException(ErrorCode.FORBIDDEN);
+        Long id = parseNumeric(orderId);
+        if (id == null) throw new BizException(ErrorCode.ORDER_NOT_FOUND);
+        return ApiResponse.ok(orderPort.cancel(auth.find(Long.parseLong(context.userId())), id, 1, ""));
+    }
+
+    private static Long parseNumeric(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        try {
+            return Long.parseLong(value.trim());
+        } catch (NumberFormatException ex) {
+            return null;
+        }
     }
 
     private AuthService.User demoPassenger(long driverId) {

@@ -84,6 +84,19 @@ public class LocalOrderPort implements OrderPort {
     }
 
     @Override
+    public void recordNoDriverAvailable(String orderId) {
+        Long id = parseId(orderId);
+        if (id != null) orders.recordSystemEvent(id, "NO_DRIVER_AVAILABLE");
+    }
+
+    @Override
+    public void lockForDispatch(String orderId) {
+        Long id = parseId(orderId);
+        if (id == null) throw new BizException(ErrorCode.ORDER_NOT_FOUND);
+        orders.locked(id);
+    }
+
+    @Override
     @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public AcceptResult accept(String orderId, String driverId, long expectedVersion, String idempotencyKey) {
         try {
@@ -129,8 +142,7 @@ public class LocalOrderPort implements OrderPort {
 
         AuthService.User driver = actorUser(actor);
         if (action.equals("ACCEPT")) {
-            db.queryForList("SELECT driver_id FROM t_driver_work_status WHERE driver_id=? FOR UPDATE", actorId);
-            var work = positions.find(actorId).orElseThrow(() -> new BizException(ErrorCode.FORBIDDEN));
+            var work = positions.lockByDriverId(actorId);
             if (!work.workStatus().name().equals("ONLINE") || work.currentOrderId() != null) {
                 throw new BizException(ErrorCode.ORDER_STATE_CONFLICT, "请先出车并完成已有订单");
             }

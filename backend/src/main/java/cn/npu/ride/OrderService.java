@@ -167,6 +167,8 @@ public class OrderService {
         event(order,((Number)paid.get("passenger_id")).longValue(),"REFUND_CONFIRMED");
     }
     public List<Map<String,Object>> events(User user,long id) { detail(user,id);return db.queryForList("SELECT action,actor_id,created_at FROM ride_events WHERE order_id=? ORDER BY id",id); }
+    /** 记录系统侧事件（如派单无可用司机）。只追加事件，不迁移订单状态。 */
+    public void recordSystemEvent(long order,String action) { event(order,0L,action); }
     @Transactional
     public void online(User user,boolean online) {
         role(user,"DRIVER");lockUser(user.id());require(user.approved(),403,"司机尚未审核通过");

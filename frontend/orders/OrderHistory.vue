@@ -7,7 +7,7 @@ const props = defineProps<{ admin?: boolean; driver?: boolean }>();
 const filters = reactive({ statusGroup: 'ALL', orderNo: '', startDate: '', endDate: '', passenger: '', driver: '' });
 const groups = { ALL:'全部状态', PENDING:'待接单', ACCEPTED:'接驾中', IN_PROGRESS:'进行中', UNPAID:'待付款', PAID:'支付完成', CANCELLED:'已取消' };
 const actions: Record<string,string> = {
-  CREATE:'创建订单', accept:'司机接单', depart:'出发接驾', arrive:'到达上车点', start:'开始行程',
+  NO_DRIVER_AVAILABLE:'暂无可用司机', CREATE:'创建订单', accept:'司机接单', depart:'出发接驾', arrive:'到达上车点', start:'开始行程',
   finish:'到达目的地', 'request-payment':'发起收款', PAYMENT_CONFIRMED:'支付成功', pay:'已支付',
   REFUND_CONFIRMED:'退款成功', cancel:'已取消',
 };
@@ -64,6 +64,7 @@ onMounted(() => run(() => load()));
       </header>
       <h2>#{{ selected.orderId }} · {{ selected.statusName }}</h2>
       <strong>{{ selected.originAddress }} → {{ selected.destAddress }}</strong>
+      <router-link v-if="!admin && !driver" :to="'/order/' + selected.orderId">查看行程轨迹 ›</router-link>
       <p>{{ dateText(selected.createdAt) }} · {{ selected.distanceMeters / 1000 }} 公里</p>
       <p>乘客 {{ selected.passengerName || selected.passengerId }}　司机 {{ selected.driverName || selected.driverId || '未接单' }}</p>
       <p>{{ selected.status === 9 ? '取消费用 ¥0.00' : (selected.status < 6 ? '预估 ' : '行程费用 ') + money(selected.amountFen) }}</p>
@@ -72,8 +73,9 @@ onMounted(() => run(() => load()));
       <p v-for="p in selected.payments" :key="p.id">模拟支付 · {{ channels[p.channel] }} ¥{{ p.amount }} · {{ p.status }}<br/>凭证 {{ p.id }}</p>
       <p v-for="r in selected.refunds" :key="r.id">退款 ¥{{ r.amount }} · {{ r.status }}<br/>凭证 {{ r.id }}</p>
       <button v-if="selected.canCancel" :disabled="busy" @click="run(() => change(selected!, false))">{{ admin ? '异常取消并记录原因' : '免费取消' }}</button>
-      <div v-if="!admin && !driver && selected.status === 7 && selected.routeId">
-        <select v-model="channel" aria-label="支付方式"><option v-for="(label,c) in channels" :key="c" :value="c">{{ label }}</option></select>
+      <div v-if="!admin && !driver && selected.status === 7">
+        <p v-if="!selected.routeId">旧版演示订单，仅模拟付款，不计入钱包</p>
+        <select v-else v-model="channel" aria-label="支付方式"><option v-for="(label,c) in channels" :key="c" :value="c">{{ label }}</option></select>
         <button class="go" :disabled="busy" @click="run(() => change(selected!, true))">模拟支付</button>
       </div>
       <ol><li v-for="(e,i) in selected.events" :key="i">{{ actions[e.action] || e.action }}　<small>{{ dateText(e.created_at) }}</small></li></ol>

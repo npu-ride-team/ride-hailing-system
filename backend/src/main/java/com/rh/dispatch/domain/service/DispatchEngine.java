@@ -9,6 +9,8 @@ import com.rh.dispatch.domain.event.OutboxService;
 import com.rh.dispatch.domain.model.DispatchTask;
 import com.rh.dispatch.domain.model.LngLat;
 import com.rh.dispatch.domain.model.TaskStatus;
+import com.rh.dispatch.domain.port.OrderBrief;
+import com.rh.dispatch.domain.port.OrderPort;
 import com.rh.dispatch.infra.persistence.DispatchTaskRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -18,15 +20,21 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 派单引擎（用例 02-003 接单/拒单、02-006 通知）。
  *
- * <p>Phase 1 只做"单轮单播"：候选按距离排序取最优一位，30s 无响应即过期。拒单重派、
- * 多轮半径递增在 Phase 3 打开（{@link #reassign} 预留）。</p>
+ * <p>多轮派单：候选按距离排序取最优一位，30s 无响应即过期；司机拒单或超时后，</p>
+ * <ul>
+ *   <li>下一轮半径递增（3km → 5km → 8km，{@code rh.dispatch.radius-schedule-meters}）；</li>
+ *   <li>排除该订单已拒单/已超时的司机；</li>
+ *   <li>最多 {@code rh.dispatch.max-rounds}（默认 3）轮，耗尽后不再派单并回写事件。</li>
+ * </ul>
  *
  * <p>三个不变量：</p>
  * <ol>
@@ -69,15 +77,17 @@ public class DispatchEngine {
     private final OutboxService outboxService;
     private final WorkStatusService workStatusService;
     private final DispatchProperties properties;
+    private final OrderPort orderPort;
 
     public DispatchEngine(DispatchTaskRepository taskRepository, CandidateFilter candidateFilter,
                           OutboxService outboxService, WorkStatusService workStatusService,
-                          DispatchProperties properties) {
+                          DispatchProperties properties, OrderPort orderPort) {
         this.taskRepository = taskRepository;
         this.candidateFilter = candidateFilter;
         this.outboxService = outboxService;
         this.workStatusService = workStatusService;
         this.properties = properties;
+        this.orderPort = orderPort;
     }
 
     @Transactional
@@ -149,11 +159,7 @@ public class DispatchEngine {
             return new CreateResult(concurrent, 0, true);
         }
 
-        task = new DispatchTask(id, task.attemptId(), task.orderId(), task.round(), task.driverId(),
-                task.passengerId(), task.cityCode(), task.status(), task.pickupLng(), task.pickupLat(),
-                task.pickupAddress(), task.destLng(), task.destLat(), task.destAddress(),
-                task.distanceMeters(), task.durationSeconds(), task.estimatedAmountFen(),
-                task.expiresAt(), task.pushedAt(), null, null, 0L, task.createdAt());
+        task = withId(task, id);
 
         outboxService.recordPush("ORDER_PUSH", command.orderId(), command.bizVersion(),
                 List.of(Map.of("userId", chosen.driverId(), "role", "DRIVER")),
@@ -162,6 +168,15 @@ public class DispatchEngine {
         log.info("派单任务创建 orderId={} attemptId={} driverId={} distance={} expiresAt={}",
                 command.orderId(), task.attemptId(), chosen.driverId(), chosen.distanceMeters(), expiresAt);
         return new CreateResult(task, candidates.size(), false);
+    }
+
+    private DispatchTask withId(DispatchTask task, long id) {
+        return new DispatchTask(id, task.attemptId(), task.orderId(), task.round(), task.driverId(),
+                task.passengerId(), task.cityCode(), task.status(), task.pickupLng(), task.pickupLat(),
+                task.pickupAddress(), task.destLng(), task.destLat(), task.destAddress(),
+                task.distanceMeters(), task.durationSeconds(), task.estimatedAmountFen(),
+                task.expiresAt(), task.pushedAt(), task.respondedAt(), task.rejectReason(),
+                task.version(), task.createdAt());
     }
 
     private Map<String, Object> orderPushPayload(DispatchTask task, int distanceToPickup) {
@@ -248,21 +263,136 @@ public class DispatchEngine {
             return new RejectResult(false, null, true);
         }
 
+        orderPort.lockForDispatch(task.orderId());
         int updated = taskRepository.transition(task.id(), TaskStatus.PUSHED, TaskStatus.REJECTED,
                 task.version(), Instant.now(), reasonCode);
         if (updated == 0) {
             throw new BizException(ErrorCode.TASK_ALREADY_HANDLED);
         }
 
-        // Phase 1：不做自动重派（reassign 在 Phase 3 打开），订单由 A 侧决定后续处理
+        // 拒单后按规则重派：半径递增、排除已拒司机、最多 maxRounds 轮
         log.info("司机拒单 driverId={} attemptId={} orderId={} reason={}",
                 driverId, attemptId, task.orderId(), reasonCode);
-        return new RejectResult(false, null, true);
+        DispatchTask next = reassign(task);
+        return new RejectResult(next != null, next == null ? null : next.attemptId(), true);
     }
 
-    /** Phase 3 预留：同订单下一轮派单（半径递增、候选排除已拒司机）。 */
-    protected void reassign(DispatchTask rejected) {
-        log.info("重派逻辑尚未启用（Phase 3）orderId={} round={}", rejected.orderId(), rejected.round());
+    /**
+     * 超时扫描调用：把过期任务置为 {@code EXPIRED} 并按同一套规则重派。
+     * 状态迁移用条件更新，并发下只有一个调用会成功。
+     */
+    @Transactional
+    public void expireOverdue(DispatchTask task) {
+        orderPort.lockForDispatch(task.orderId());
+        int updated = taskRepository.transition(task.id(), TaskStatus.PUSHED, TaskStatus.EXPIRED,
+                task.version(), Instant.now(), "TIMEOUT");
+        if (updated == 0) {
+            return;
+        }
+        log.info("派单超时关闭 orderId={} attemptId={} driverId={}",
+                task.orderId(), task.attemptId(), task.driverId());
+        reassign(task);
+    }
+
+    /**
+     * 同订单下一轮派单。
+     *
+     * <p>规则：轮次 +1；从该轮起按半径表（3km→5km→8km）尝试候选，排除该订单所有已拒/已超时司机；
+     * 找到候选后落库新任务并写 ORDER_PUSH 发件箱（与业务同事务）。轮次用尽或无候选时返回 {@code null}，
+     * 并回写一条 {@code NO_DRIVER_AVAILABLE} 事件（不改变订单状态，IF-07）。</p>
+     */
+    @Transactional
+    public DispatchTask reassign(DispatchTask closed) {
+        if (closed == null) {
+            return null;
+        }
+        int nextRound = closed.round() + 1;
+        if (nextRound > properties.getMaxRounds()) {
+            log.info("派单轮次已用尽，停止重派 orderId={} rounds={}",
+                    closed.orderId(), closed.round());
+            orderPort.recordNoDriverAvailable(closed.orderId());
+            return null;
+        }
+
+        // 订单已取消/已接单时，异步到达的超时/拒单事件不得再派给新的司机
+        OrderBrief order = orderPort.findById(closed.orderId()).orElse(null);
+        if (order == null) return null;
+        if (order.status() != 1) {
+            log.info("订单已不在待接单状态，跳过重派 orderId={} status={}",
+                    closed.orderId(), order.status());
+            return null;
+        }
+
+        Set<String> excluded = new HashSet<>();
+        for (DispatchTask attempt : taskRepository.findByOrderId(closed.orderId())) {
+            if (attempt.status() == TaskStatus.REJECTED || attempt.status() == TaskStatus.EXPIRED) {
+                excluded.add(attempt.driverId());
+            }
+        }
+        excluded.add(closed.driverId());
+
+        for (int round = nextRound; round <= properties.getMaxRounds(); round++) {
+            int radius = properties.radiusForRound(round);
+            List<CandidateFilter.Candidate> candidates = candidateFilter.find(
+                    closed.cityCode(), closed.pickupLng(), closed.pickupLat(), radius, excluded);
+            if (candidates.isEmpty()) {
+                log.info("重派第 {} 轮半径 {}m 内无可用候选 orderId={} excluded={}",
+                        round, radius, closed.orderId(), excluded.size());
+                continue;
+            }
+            CandidateFilter.Candidate chosen = candidates.get(0);
+            return createAttempt(closed, round, chosen, radius);
+        }
+
+        log.info("重派轮次结束仍无可用候选 orderId={} maxRounds={}",
+                closed.orderId(), properties.getMaxRounds());
+        orderPort.recordNoDriverAvailable(closed.orderId());
+        return null;
+    }
+
+    private DispatchTask createAttempt(DispatchTask from, int round, CandidateFilter.Candidate chosen, int radius) {
+        Instant now = Instant.now();
+        int ttl = properties.getTaskTtlSeconds();
+        DispatchTask draft = new DispatchTask(
+                0L,
+                Ulid.newId("at"),
+                from.orderId(),
+                round,
+                chosen.driverId(),
+                from.passengerId(),
+                from.cityCode(),
+                TaskStatus.PUSHED,
+                from.pickupLng(),
+                from.pickupLat(),
+                from.pickupAddress(),
+                from.destLng(),
+                from.destLat(),
+                from.destAddress(),
+                from.distanceMeters(),
+                from.durationSeconds(),
+                from.estimatedAmountFen(),
+                now.plus(ttl, ChronoUnit.SECONDS),
+                now,
+                null,
+                null,
+                0L,
+                now);
+
+        long id;
+        try {
+            id = taskRepository.insert(draft);
+        } catch (DuplicateKeyException ex) {
+            // 并发下已有有效任务（例如另一路径已接单/重派），本次不再新建
+            log.info("重派时已有有效任务或冲突，跳过 orderId={} round={}", from.orderId(), round);
+            return null;
+        }
+        DispatchTask saved = withId(draft, id);
+        outboxService.recordPush("ORDER_PUSH", from.orderId(), (long) round,
+                List.of(Map.of("userId", chosen.driverId(), "role", "DRIVER")),
+                orderPushPayload(saved, chosen.distanceMeters()));
+        log.info("派单重派 orderId={} round={} attemptId={} driverId={} radius={} distance={}",
+                from.orderId(), round, saved.attemptId(), chosen.driverId(), radius, chosen.distanceMeters());
+        return saved;
     }
 
     private void validate(CreateCommand command) {

@@ -18,6 +18,7 @@ import com.rh.dispatch.infra.redis.SeqGuard;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -32,7 +33,7 @@ import java.util.Map;
  * <ol>
  *   <li>采集时间超过阈值 → 丢弃（{@code STALE}）；</li>
  *   <li>Redis 序号 CAS 挡回退包（{@code SEQ_OUT_OF_ORDER}，返回 lastSeq 让客户端重置）；</li>
- *   <li>数据库 {@code (driver_id, seq)} 唯一索引兜底，重复上传按幂等成功处理。</li>
+ *   <li>数据库 {@code (driver_id, seq)} 唯一索引兜底，重复或过期序号不会写入，返回最新序号供客户端恢复。</li>
  * </ol>
  */
 @Service
@@ -70,6 +71,7 @@ public class LocationService {
         this.properties = properties;
     }
 
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public UploadResult upload(String driverId, UploadCommand command) {
         if (!GeoMath.isValidLngLat(command.lng(), command.lat())) {
             throw BizException.ofField(ErrorCode.INVALID_PARAM, "lng",
@@ -78,26 +80,37 @@ public class LocationService {
 
         Instant collectedAt = command.collectedAt() == null ? Instant.now() : command.collectedAt();
         long ageSeconds = Duration.between(collectedAt, Instant.now()).getSeconds();
-        if (ageSeconds > properties.getLocationMaxAgeSeconds()) {
+        if (ageSeconds < -30 || ageSeconds > properties.getLocationMaxAgeSeconds()) {
             return new UploadResult(false, "STALE", seqGuard.lastSeq(driverId));
         }
 
+        // 同一司机的定位串行写入。换设备、Redis 失效时仍以持久化序号为下限。
+        workStatusRepository.findOrCreate(driverId);
+        DriverWorkStatus status = workStatusRepository.lockByDriverId(driverId);
+        if (command.orderId() != null && !command.orderId().isBlank()
+                && !command.orderId().equals(status.currentOrderId())) {
+            throw new BizException(ErrorCode.RESOURCE_NOT_OWNED, "只能为本人当前行程上报轨迹");
+        }
+        long last = locationRepository.findLastByDriver(driverId).map(LocationFix::seq).orElse(0L);
+        if (command.seq() <= last) {
+            return new UploadResult(false, "SEQ_OUT_OF_ORDER", Math.max(last, seqGuard.lastSeq(driverId)));
+        }
         long guard = seqGuard.tryAdvance(driverId, command.seq(), Duration.ofSeconds(SEQUENCE_TTL_SECONDS));
         if (guard != -1L) {
             // 守卫返回当前最大序号：客户端应使用 lastSeq + 1 继续
             return new UploadResult(false, "SEQ_OUT_OF_ORDER", guard);
         }
 
-        DriverWorkStatus status = workStatusRepository.findOrCreate(driverId).orElse(null);
-        String cityCode = status != null && status.hasOperatingCity() ? status.operatingCityCodes().get(0) : null;
+        String cityCode = status.hasOperatingCity() ? status.operatingCityCodes().get(0) : null;
 
         boolean inserted = locationRepository.insert(new LocationFix(
                 driverId, command.orderId(), cityCode, command.lng(), command.lat(),
                 command.accuracyM(), collectedAt, command.seq()));
 
+        if (!inserted) return new UploadResult(false, "SEQ_OUT_OF_ORDER", command.seq());
         workStatusRepository.updateLastFix(driverId, command.lng(), command.lat(), collectedAt);
 
-        if (status != null && status.workStatus() != WorkStatus.OFFLINE) {
+        if (status.workStatus() != WorkStatus.OFFLINE) {
             List<String> cities = status.hasOperatingCity() ? status.operatingCityCodes() : List.of();
             cities.forEach(city -> geoIndex.add(city, driverId, command.lng(), command.lat()));
         }
@@ -106,7 +119,7 @@ public class LocationService {
             pushToPassenger(driverId, command.orderId(), command.lng(), command.lat(), collectedAt);
         }
 
-        return new UploadResult(true, inserted ? null : "DUPLICATE", command.seq());
+        return new UploadResult(true, null, command.seq());
     }
 
     /**
@@ -120,7 +133,7 @@ public class LocationService {
             return;
         }
         DispatchTask task = taskRepository.findActiveByOrderId(orderId).orElse(null);
-        if (task == null || task.passengerId() == null) {
+        if (task == null || !driverId.equals(task.driverId()) || task.passengerId() == null) {
             return;
         }
 

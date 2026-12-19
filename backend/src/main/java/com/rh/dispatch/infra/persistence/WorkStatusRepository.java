@@ -87,6 +87,11 @@ public class WorkStatusRepository {
         }
     }
 
+    public DriverWorkStatus lockByDriverId(String driverId) {
+        return jdbcTemplate.queryForObject(
+                "SELECT * FROM t_driver_work_status WHERE driver_id = ? FOR UPDATE", mapper(), driverId);
+    }
+
     public Optional<DriverWorkStatus> findOrCreate(String driverId) {
         Optional<DriverWorkStatus> existing = find(driverId);
         if (existing.isPresent()) {

@@ -124,10 +124,12 @@ public class OrderQueries {
             item.put("durationMinutes",q.get("duration_minutes"));
         }
         if ("WAITING".equals(row.get("status"))) {
-            boolean pushed=!db.queryForList("""
-                    SELECT id FROM t_dispatch_task WHERE order_id=? AND active_flag=1 AND status='PUSHED' AND expires_at>?
-                    """,Long.toString(id),Times.toDb(Times.nowInstant())).isEmpty();
-            item.put("dispatchStatus",pushed?"PUSHED":"FAILED");
+            // 超时任务在 C 的调度器处理前仍占用活动位，此时手动重派只会拿到过期任务。
+            var active=db.queryForList("""
+                    SELECT CASE WHEN expires_at>? THEN 'PUSHED' ELSE 'REASSIGNING' END
+                    FROM t_dispatch_task WHERE order_id=? AND active_flag=1 AND status='PUSHED'
+                    """,String.class,Times.toDb(Times.nowInstant()),Long.toString(id));
+            item.put("dispatchStatus",active.isEmpty()?"FAILED":active.get(0));
         }
         item.put("events",orders.events(user,id));
         item.put("cancellation",db.queryForList("SELECT actor_role,reason FROM ride_cancellation WHERE order_id=?",id)
