@@ -2,12 +2,18 @@ package com.rh.dispatch.config;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /** 调度服务自身参数（前缀 {@code rh.dispatch}）。所有阈值都必须可配置，禁止硬编码。 */
 @ConfigurationProperties(prefix = "rh.dispatch")
 public class DispatchProperties {
 
-    /** 候选筛选半径（米）。Phase 3 会按轮次递增。 */
+    /** 候选筛选半径（米）。作为未配置轮次半径表时的兜底值。 */
     private int searchRadiusMeters = 3000;
+
+    /** 多轮重派的候选半径（米），按轮次取：3km → 5km → 8km。 */
+    private List<Integer> radiusScheduleMeters = new ArrayList<>(List.of(3000, 5000, 8000));
 
     /** 单次派单任务有效期（秒）。 */
     private int taskTtlSeconds = 30;
@@ -36,6 +42,24 @@ public class DispatchProperties {
 
     public void setSearchRadiusMeters(int searchRadiusMeters) {
         this.searchRadiusMeters = searchRadiusMeters;
+    }
+
+    public List<Integer> getRadiusScheduleMeters() {
+        return radiusScheduleMeters;
+    }
+
+    public void setRadiusScheduleMeters(List<Integer> radiusScheduleMeters) {
+        this.radiusScheduleMeters = radiusScheduleMeters;
+    }
+
+    /** 第 {@code round} 轮（从 1 开始）的候选半径；超出轮次表时取最后一档。 */
+    public int radiusForRound(int round) {
+        if (radiusScheduleMeters == null || radiusScheduleMeters.isEmpty()) {
+            return searchRadiusMeters;
+        }
+        int index = Math.max(0, Math.min(Math.max(round, 1) - 1, radiusScheduleMeters.size() - 1));
+        Integer value = radiusScheduleMeters.get(index);
+        return value == null || value <= 0 ? searchRadiusMeters : value;
     }
 
     public int getTaskTtlSeconds() {

@@ -65,6 +65,12 @@ public class DispatchTaskRepository {
         return rows.stream().findFirst();
     }
 
+    /** 同一订单的全部派单尝试（含历史轮次），按轮次升序。 */
+    public List<DispatchTask> findByOrderId(String orderId) {
+        return jdbcTemplate.query(
+                "SELECT * FROM t_dispatch_task WHERE order_id = ? ORDER BY round, id", MAPPER, orderId);
+    }
+
     /** 司机端当前待处理任务（只返回 PUSHED，避免已过期任务继续弹窗）。 */
     public Optional<DispatchTask> findPushedForDriver(String driverId) {
         List<DispatchTask> rows = jdbcTemplate.query("""

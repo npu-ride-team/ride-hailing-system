@@ -17,4 +17,11 @@ public interface OrderPort {
      * @param idempotencyKey  同一司机同一次点击的重试键
      */
     AcceptResult accept(String orderId, String driverId, long expectedVersion, String idempotencyKey);
+
+    /**
+     * 派单轮次耗尽/无可用候选时回写 A（IF-07 的 NO_DRIVER 事实）。
+     *
+     * <p>只记录事件，<b>不把订单置为失败终态</b>——订单保持待接单，可继续由后续派单或超时规则处理。</p>
+     */
+    void recordNoDriverAvailable(String orderId);
 }

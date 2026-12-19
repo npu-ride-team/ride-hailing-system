@@ -76,12 +76,12 @@
 | 三端代理表 | 经 `:5174`：`/api/work-status`、`/api/dispatch/*`→8093；`/api/route`→8094；`/api/sse/ticket`→8095；`/api/cities`、`/api/order/*`、`/__mock__/*`→18080，7 条全部 200 |
 | SSE 经代理 | 过 `:5174` 建连 18s 内收到 `CONNECTED` + 2 次 `HEARTBEAT`（未被代理缓冲） |
 
-## 5. 已知未实现（Phase 3/4）
+## 5. 已知未实现 / 后续事项
 
-- 拒单后自动重派与半径递增（3km→5km→8km，≤3 轮）；30s 过期重派（当前只置 `EXPIRED`，实测确认）。
-- `GET /api/bill/statistics` 今日统计聚合。
-- 乘客端下单/等待/车辆跟踪页面（Phase 2）。
-- OpenAPI 文件、Playwright 自动化；网关联调（B）。
+- ~~拒单后自动重派与半径递增（3km→5km→8km，≤3 轮）~~、~~30s 过期重派~~：已于 2026-12-19 实现，见 §8。
+- ~~`GET /api/bill/statistics` 今日统计聚合~~：已于 2026-12-19 实现，见 §8。
+- ~~乘客端下单/等待/车辆跟踪页面~~：已于 2026-12-19 实现，见 §8。
+- 仍待完成：OpenAPI 文件、Playwright 自动化；网关联调（B）；`NO_DRIVER` 的跨服务契约（G2）若拆回多进程需补 A 侧 `dispatch-result` 端点。
 
 ## 6. 复现命令
 
@@ -134,3 +134,27 @@ docker compose -f deploy/compose.dev.yaml -f deploy/compose.apps.dev.yaml \
 可重放请求：`tools/http/unified-flow.http`。
 
 > 第 6 节中的三 schema、8080/8093/8094/8095 和 contract-mock 命令是收敛前记录，勿再执行。
+
+## 8. 2026-12-19 补齐：多轮重派、乘客下单与跟踪、今日统计
+
+> 自动回归：`backend/src/test/java/cn/npu/ride/DispatchReassignTest.java`（3 个用例）。
+> 环境：本地 H2 测试库（`dispatch_reassign_test`）+ Redis 可选；`mvn -B -f backend/pom.xml verify` 共 25 个测试全部通过，`frontend` 三端 `npm run build` 通过。
+
+| 编号 | 场景 | 实测结果 | 结论 |
+| --- | --- | --- | --- |
+| C03-1 | 拒单重派 | 三名在线司机分别位于上车点 0km、约 4km、约 7km；第 1 轮派最近司机，拒单后第 2 轮按 5km 档派给 4km 司机，再拒单后第 3 轮按 8km 档派给 7km 司机；已拒司机不再收到同一单任务 | ✅ |
+| C03-2 | 最大轮次 | 第 3 轮拒单后返回 `reassigned=false, closed=true`；任务全部 `REJECTED`、无有效任务；订单事件写入 `NO_DRIVER_AVAILABLE`（订单保持 `WAITING`，不置失败终态） | ✅ |
+| C03-3 | 30s 超时重派 | 过期任务由 `DispatchTimeoutJob` 置 `EXPIRED` 并重派到下一轮候选（round=2，派给 4km 司机，任务 `PUSHED`） | ✅ |
+| C03-4 | 取消后不再派单 | 乘客取消后订单 `CANCELLED`、`C` 侧有效派单任务关闭，无 `PUSHED` 任务残留 | ✅ |
+| C04-1 | 乘客下单 | `POST /api/passenger/orders` 经 `OrderService` 建单并触发 `DispatchEngine.createTask`；返回 `orderId` 与派单结果（无候选时派单 422 但订单保留） | ✅ |
+| C04-2 | 进度与轨迹权限 | 本单乘客可查 `GET /api/order/{orderId}` 与 `GET /api/point/track/{orderId}`；其他乘客查订单 403、轨迹 403 `SUBSCRIBE_FORBIDDEN` | ✅ |
+| C04-3 | 乘客端页面 | 新增乘客登录/注册、首页「呼叫车辆」、`/order/:orderId` 行程进度与车辆跟踪页（地图 + 司机轨迹 + 状态步骤 + 取消）；未登录时地图匿名可用 | ✅ |
+| C06-1 | 今日统计聚合 | `GET /api/bill/statistics`（司机）返回 `todayIncomeFen`（D 账本 INCOME 事实转分）、`todayOrderCount` / `cancelledCount`（A 当日 `accept` 事件）、`onlineSeconds`（C 在线区间）；非司机 403 | ✅ |
+| C06-2 | 全量回归 | `mvn -B -f backend/pom.xml verify`：25 tests, 0 failures；`frontend` `npm run build` 通过 | ✅ |
+
+补充说明：
+
+- 重派实现：`DispatchProperties.radiusScheduleMeters`（默认 `3000,5000,8000`）+ `maxRounds=3`；`CandidateFilter.find` 支持指定半径与排除司机集合；`DispatchEngine.reassign` 在拒单与超时后统一执行；`DispatchTimeoutJob` 改为调用 `DispatchEngine.expireOverdue`。
+- 终态回写：`OrderPort.recordNoDriverAvailable`（单体实现写入 `ride_events.action=NO_DRIVER_AVAILABLE`），不改变订单状态，符合 IF-07。
+- 乘客下单接口属统一后端的 A→C 衔接：订单状态仍只由 `OrderService` 创建/迁移，`C` 只负责派单。
+- 仍待完成：OpenAPI 文件、Playwright 自动化、网关联调（B）与目标域名/部署环境验证（部署阶段）。

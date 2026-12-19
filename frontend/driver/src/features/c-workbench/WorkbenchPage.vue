@@ -8,6 +8,7 @@ import { type CityView, get, post, humanize } from '@rh/api';
 import { useWorkbench } from '../../stores/workbench';
 import { usePosition } from '../../stores/position';
 import { describeLocateFailure } from '../../utils/locate';
+import carImage from '../../../../d/src/brand/car.webp';
 
 /**
  * 司机工作台（C 核心页面）。
@@ -131,6 +132,14 @@ async function onPrimary() {
   }
 }
 
+/** 接单成功后直接进入接驾导航：从手机当前位置导航到乘客上车点。 */
+async function onAccept() {
+  await workbench.acceptTask();
+  if (workbench.phase === 'PICKUP' && workbench.order) {
+    void router.push('/trip/pickup');
+  }
+}
+
 /** 手动重试定位（桌面浏览器常见：首次拒绝了权限，后来想再试一次）。 */
 async function relocate() {
   const result = await position.tryGps();
@@ -213,7 +222,7 @@ async function devCreateOrder() {
             <p class="muted">今日在线</p>
             <strong>{{ onlineLabel }}</strong>
           </div>
-          <img src="../../../../d/src/brand/car.webp" alt="" width="110" />
+          <img :src="carImage" alt="" width="110" />
         </div>
         <button class="row city" @click="router.push('/cities')">
           <RhIcon name="pin" :size="16" /> 运营城市
@@ -278,7 +287,7 @@ async function devCreateOrder() {
             </RhStops>
             <p v-if="workbench.order.status === 6 || workbench.order.status === 7" class="muted">已到达终点</p>
             <router-link v-else-if="workbench.primaryAction" class="details" :to="workbench.phase === 'TRIP' ? '/trip/onboard' : '/trip/pickup'">
-              查看行程轨迹 <RhIcon name="chevron" :size="14" />
+              {{ workbench.phase === 'TRIP' ? '查看行程与导航' : '打开接驾导航' }} <RhIcon name="chevron" :size="14" />
             </router-link>
           </div>
 
@@ -314,7 +323,7 @@ async function devCreateOrder() {
       :visible="showPush"
       :task="workbench.task"
       :accepting="workbench.actionPending"
-      @accept="workbench.acceptTask()"
+      @accept="onAccept"
       @reject="workbench.rejectTask()"
       @expired="workbench.clearTask()"
     />

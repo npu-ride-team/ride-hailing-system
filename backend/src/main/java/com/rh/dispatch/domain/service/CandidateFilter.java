@@ -19,6 +19,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 候选司机筛选（IF-07 的候选集定义）。
@@ -52,11 +53,20 @@ public class CandidateFilter {
     }
 
     public List<Candidate> find(String cityCode, double pickupLng, double pickupLat) {
+        return find(cityCode, pickupLng, pickupLat, properties.radiusForRound(1), Set.of());
+    }
+
+    /**
+     * 按指定半径筛选候选，并排除本轮不应再派到的司机（已拒/超时）。
+     */
+    public List<Candidate> find(String cityCode, double pickupLng, double pickupLat,
+                                int radiusMeters, Set<String> excludedDriverIds) {
         Instant freshSince = Instant.now().minus(properties.getLocationMaxAgeSeconds() * 5L, ChronoUnit.SECONDS);
+        Set<String> excluded = excludedDriverIds == null ? Set.of() : excludedDriverIds;
+        int limit = properties.getCandidateLimit() + excluded.size();
 
         Map<String, DriverWorkStatus> statusById = new LinkedHashMap<>();
-        List<String> geoIds = geoIndex.nearby(cityCode, pickupLng, pickupLat,
-                properties.getSearchRadiusMeters(), properties.getCandidateLimit());
+        List<String> geoIds = geoIndex.nearby(cityCode, pickupLng, pickupLat, radiusMeters, limit);
 
         if (!geoIds.isEmpty()) {
             workStatusRepository.findByDriverIds(geoIds)
@@ -70,6 +80,7 @@ public class CandidateFilter {
         }
 
         List<DriverWorkStatus> eligible = statusById.values().stream()
+                .filter(status -> !excluded.contains(status.driverId()))
                 .filter(status -> status.workStatus() == WorkStatus.ONLINE)
                 .filter(status -> status.currentOrderId() == null)
                 .filter(status -> status.hasOperatingCity() && status.operatingCityCodes().contains(cityCode))
@@ -81,7 +92,7 @@ public class CandidateFilter {
         for (DriverWorkStatus status : eligible) {
             int distance = GeoMath.distanceMetersRounded(
                     pickupLng, pickupLat, status.lastLng(), status.lastLat());
-            if (distance > properties.getSearchRadiusMeters()) {
+            if (distance > radiusMeters) {
                 continue;
             }
             ranked.add(new Candidate(status.driverId(), distance, null));

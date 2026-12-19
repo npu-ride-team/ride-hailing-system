@@ -1,16 +1,17 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue';
+import { useRouter } from 'vue-router';
 import { MapCanvas, locate } from '@rh/map';
 import { RhButton, RhIcon, RhSheet, RhStops, toast } from '@rh/ui-mobile';
 import { formatDistance, formatDuration } from '@rh/tokens';
-import { get, humanize } from '@rh/api';
+import { get, post, humanize } from '@rh/api';
 import FinanceEntry from '../../../d/links/FinanceEntry.vue';
+import carImage from '../../../d/src/brand/car.webp';
+import { useSession } from '../stores/session';
 
 /**
- * 乘客端首页（C 的地图能力：定位 → 地址搜索 → 路线规划）。
- *
- * 下单、支付按钮不在这里实现：01-003/01-004 的订单容器由 A 负责，
- * 01-005 的支付组件由 D 负责，本页只提供 routeId 与展示信息（C 与 A/D 的边界）。
+ * 乘客端首页（C 的地图能力：定位 → 地址搜索 → 路线规划 → 呼叫车辆）。
+ * 呼叫车辆走统一后端的乘客下单入口，随后进入行程进度/车辆跟踪页（C04）。
  */
 interface PlaceItem {
   name: string;
@@ -26,6 +27,23 @@ interface RouteInfo {
   durationSeconds: number;
   polyline: [number, number][];
 }
+
+interface CityOption {
+  cityCode: string;
+  name: string;
+  opened?: boolean;
+  centerLng?: number;
+  centerLat?: number;
+}
+
+interface HailResult {
+  orderId: string;
+  dispatch?: { status?: number; body?: { message?: string } };
+}
+
+const router = useRouter();
+const session = useSession();
+const ordering = ref(false);
 
 const origin = ref<PlaceItem>({ lng: '108.940174', lat: '34.341568', name: '西安默认位置', address: '' });
 const center = computed<[number, number]>(() => [Number(origin.value.lng), Number(origin.value.lat)]);
@@ -159,6 +177,69 @@ function clearDestination() {
   destination.value = null;
   void planRoute();
 }
+
+function signOut() {
+  session.signOut();
+  toast('已退出登录', 'info');
+}
+
+/** 选择离出发地最近的已开通城市（取不到城市中心时退化为第一个已开通城市）。 */
+async function nearestCity(): Promise<CityOption | null> {
+  const cities = await get<CityOption[]>('/api/cities');
+  const opened = cities.filter((city) => city.opened !== false);
+  if (!opened.length) return null;
+  const lng = Number(origin.value.lng);
+  const lat = Number(origin.value.lat);
+  let best = opened[0];
+  let bestDistance = Number.POSITIVE_INFINITY;
+  for (const city of opened) {
+    if (city.centerLng == null || city.centerLat == null) continue;
+    const distance = (city.centerLng - lng) ** 2 + (city.centerLat - lat) ** 2;
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = city;
+    }
+  }
+  return best;
+}
+
+async function hailRide() {
+  if (!routeInfo.value || !destination.value || ordering.value) return;
+  if (!session.isLoggedIn) {
+    void router.push({ path: '/login', query: { redirect: '/' } });
+    return;
+  }
+  ordering.value = true;
+  try {
+    const city = await nearestCity().catch(() => null);
+    if (!city) {
+      toast('当前没有可用的运营城市', 'error');
+      return;
+    }
+    const result = await post<HailResult>('/api/passenger/orders', {
+      cityCode: city.cityCode,
+      originLng: Number(origin.value.lng),
+      originLat: Number(origin.value.lat),
+      originAddress: origin.value.name || origin.value.address || '上车点',
+      destLng: Number(destination.value.lng),
+      destLat: Number(destination.value.lat),
+      destAddress: destination.value.name || destination.value.address || '目的地',
+      distanceMeters: routeInfo.value.distanceMeters,
+      durationSeconds: routeInfo.value.durationSeconds,
+    });
+    const dispatchStatus = result.dispatch?.status;
+    if (dispatchStatus && dispatchStatus !== 200) {
+      toast(result.dispatch?.body?.message ?? '当前暂无可用司机，已为您保留订单', 'info', 4000);
+    } else {
+      toast('已呼叫车辆，等待司机接单', 'success');
+    }
+    void router.push(`/order/${result.orderId}`);
+  } catch (error) {
+    toast(humanize(error), 'error');
+  } finally {
+    ordering.value = false;
+  }
+}
 </script>
 
 <template>
@@ -168,6 +249,13 @@ function clearDestination() {
         <span class="xj-brand">行间</span>
         <span class="terminal">乘客端</span>
         <strong>路线规划</strong>
+        <span class="account">
+          <template v-if="session.isLoggedIn">
+            乘客 {{ session.identity?.userId }}
+            <button class="text-link" type="button" @click="signOut">退出</button>
+          </template>
+          <router-link v-else class="text-link" :to="{ path: '/login', query: { redirect: '/' } }">乘客登录</router-link>
+        </span>
         <FinanceEntry class="finance" terminal="passenger" :route-id="routeInfo?.routeId">车费与支付</FinanceEntry>
       </header>
 
@@ -198,7 +286,7 @@ function clearDestination() {
 
         <div class="ticket" aria-live="polite">
           <div class="row">
-            <img src="../../../d/src/brand/car.webp" alt="" width="79" height="31" />
+            <img :src="carImage" alt="" width="79" height="31" />
             <div>
               <b>驾车路线</b>
               <small>{{ routing ? '正在规划路线…' : routeInfo ? '预计行程' : destination ? '路线暂不可用' : '选好地点后查看距离和时间' }}</small>
@@ -212,15 +300,18 @@ function clearDestination() {
         </div>
 
         <div class="actions">
-          <FinanceEntry v-if="routeInfo && portalEnabled" class="quote" terminal="passenger" :route-id="routeInfo.routeId">
-            查看车费 <RhIcon name="arrow" />
-          </FinanceEntry>
+          <RhButton v-if="routeInfo" :loading="ordering" @click="hailRide">
+            {{ session.isLoggedIn ? '呼叫车辆' : '登录后呼叫车辆' }} <RhIcon name="arrow" />
+          </RhButton>
           <RhButton v-else-if="destination && !routeInfo" :loading="routing" @click="planRoute">
             {{ routing ? '正在规划' : '重新规划路线' }}
           </RhButton>
           <RhButton v-else @click="openSearch(false)">
             {{ destination ? '更换目的地' : '选择目的地' }} <RhIcon name="arrow" />
           </RhButton>
+          <FinanceEntry v-if="routeInfo && portalEnabled" class="quote" terminal="passenger" :route-id="routeInfo.routeId">
+            查看车费 <RhIcon name="arrow" />
+          </FinanceEntry>
         </div>
       </div>
       <MapCanvas class="map" :center="center" :markers="markers" :polyline="routeInfo?.polyline ?? []" :zoom="14" />
@@ -300,6 +391,19 @@ function clearDestination() {
   color: var(--rh-text-2);
   font-size: inherit;
 }
+.account {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--rh-text-2);
+}
+.text-link {
+  color: var(--rh-primary-press);
+  font-size: 13px;
+  text-decoration: none;
+}
 .map {
   grid-area: map;
   min-height: 0;
@@ -373,7 +477,7 @@ small {
 }
 .estimate span + span { border-left: 1px solid var(--rh-line); }
 .estimate svg { color: var(--rh-text-2); }
-.actions { margin-top: auto; }
+.actions { margin-top: auto; display: flex; flex-direction: column; gap: 10px; }
 .actions button {
   color: white;
   font-weight: 600;
