@@ -73,6 +73,12 @@ public class AuthFilter extends OncePerRequestFilter {
             return;
         }
 
+        // 订单包含真实乘客行程。单体直接校验会话，不能回退到演示身份。
+        if (MATCHER.match("/api/order/**", request.getRequestURI()) || request.getRequestURI().equals("/api/order")) {
+            writeUnauthorized(response);
+            return;
+        }
+
         String userId;
         String role;
         String terminal;

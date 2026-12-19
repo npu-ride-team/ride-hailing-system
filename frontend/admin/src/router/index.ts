@@ -12,6 +12,7 @@ const routes: RouteRecordRaw[] = [
     path: '/',
     component: () => import('../layouts/AdminShell.vue'),
     children: [
+      { path: 'orders', name: 'orders', component: () => import('../../../orders/OrderHistory.vue'), props: { admin: true }, meta: { title: '订单管理' } },
       { path: '', redirect: '/dispatch/monitor' },
       {
         path: 'dispatch/monitor',

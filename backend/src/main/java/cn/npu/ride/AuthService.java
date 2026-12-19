@@ -43,7 +43,9 @@ public class AuthService {
     }
     public User user(String authorization) {
         require(authorization != null && authorization.startsWith("Bearer "), 401, "请先登录");
-        return userByToken(authorization.substring(7));
+        User session = userByToken(authorization.substring(7));
+        require(session != null,401,"登录已失效，请重新登录");
+        return session;
     }
 
     /** 供统一身份过滤器使用：令牌无效时不抛业务异常，返回 {@code null}。 */
@@ -58,5 +60,5 @@ public class AuthService {
         require(password!=null&&password.getBytes(java.nio.charset.StandardCharsets.UTF_8).length<=72,400,"确认密码格式错误");
         require(encoder.matches(password,db.queryForObject("SELECT password_hash FROM ride_users WHERE id=?",String.class,id)),403,"二次验证失败");
     }
-    static void role(User user, String role) { require(user.role().equals(role), 403, "无权执行此操作"); }
+    public static void role(User user, String role) { require(user.role().equals(role), 403, "无权执行此操作"); }
 }

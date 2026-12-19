@@ -3,14 +3,19 @@ package cn.npu.ride.integration;
 import cn.npu.ride.ApiError;
 import cn.npu.ride.AuthService;
 import cn.npu.ride.OrderService;
+import cn.npu.ride.PricingService;
+import com.rh.common.geo.GeoMath;
+import com.rh.common.time.Times;
+import com.rh.dispatch.domain.event.OutboxService;
+import com.rh.dispatch.infra.persistence.WorkStatusRepository;
+import org.springframework.transaction.annotation.Transactional;
+import java.time.Instant;
 import com.rh.common.error.BizException;
 import com.rh.common.error.ErrorCode;
 import com.rh.dispatch.domain.port.AcceptResult;
 import com.rh.dispatch.domain.port.OrderBrief;
 import com.rh.dispatch.domain.port.OrderPort;
 import com.rh.dispatch.domain.service.DispatchEngine;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -31,15 +36,20 @@ import java.util.Optional;
 @Component
 public class LocalOrderPort implements OrderPort {
 
-    private static final Logger log = LoggerFactory.getLogger(LocalOrderPort.class);
-
+    private final PricingService pricing;
+    private final OutboxService outbox;
+    private final WorkStatusRepository positions;
     private final JdbcTemplate db;
     private final AuthService auth;
     private final OrderService orders;
     private final ObjectProvider<DispatchEngine> dispatchEngine;
 
     public LocalOrderPort(JdbcTemplate db, AuthService auth, OrderService orders,
-                          ObjectProvider<DispatchEngine> dispatchEngine) {
+                          ObjectProvider<DispatchEngine> dispatchEngine, PricingService pricing,
+                          OutboxService outbox, WorkStatusRepository positions) {
+        this.pricing = pricing;
+        this.outbox = outbox;
+        this.positions = positions;
         this.db = db;
         this.auth = auth;
         this.orders = orders;
@@ -74,11 +84,13 @@ public class LocalOrderPort implements OrderPort {
     }
 
     @Override
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public AcceptResult accept(String orderId, String driverId, long expectedVersion, String idempotencyKey) {
         try {
             OrderBrief result = perform(orderId, driverId, "DRIVER", "ACCEPT", expectedVersion);
             return new AcceptResult.Accepted(result.status(), result.version());
         } catch (BizException ex) {
+            org.springframework.transaction.interceptor.TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
             Map<String, Object> data = ex.data() == null ? Map.of() : ex.data();
             Integer currentStatus = data.get("currentStatus") instanceof Number n ? n.intValue() : null;
             Long currentVersion = data.get("currentVersion") instanceof Number n ? n.longValue() : null;
@@ -88,6 +100,7 @@ public class LocalOrderPort implements OrderPort {
     }
 
     /** 司机端订单动作，供统一订单兼容控制器调用。 */
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public OrderBrief perform(String orderId, String actorId, String role, String action, long expectedVersion) {
         if (!"DRIVER".equals(role)) {
             throw new BizException(ErrorCode.FORBIDDEN, "仅司机账号可执行行程动作");
@@ -99,9 +112,15 @@ public class LocalOrderPort implements OrderPort {
         }
 
         Map<String, Object> current = db.queryForList(
-                        "SELECT * FROM ride_orders WHERE id=?", id)
+                        "SELECT * FROM ride_orders WHERE id=? FOR UPDATE", id)
                 .stream().findFirst()
                 .orElseThrow(() -> new BizException(ErrorCode.ORDER_NOT_FOUND));
+        if (!action.equals("ACCEPT") && !actorId.equals(text(current.get("driver_id")))) {
+            throw new BizException(ErrorCode.RESOURCE_NOT_OWNED);
+        }
+        if (action.equals("ACCEPT") && !offered(orderId, actorId)) {
+            throw new BizException(ErrorCode.ORDER_STATE_CONFLICT, "派单已失效或不属于当前司机");
+        }
         long version = number(current.get("version"), 0L);
         if (expectedVersion >= 0 && expectedVersion != version) {
             throw BizException.withData(ErrorCode.VERSION_CONFLICT, "订单已被更新，请刷新后重试",
@@ -110,17 +129,28 @@ public class LocalOrderPort implements OrderPort {
 
         AuthService.User driver = actorUser(actor);
         if (action.equals("ACCEPT")) {
+            db.queryForList("SELECT driver_id FROM t_driver_work_status WHERE driver_id=? FOR UPDATE", actorId);
+            var work = positions.find(actorId).orElseThrow(() -> new BizException(ErrorCode.FORBIDDEN));
+            if (!work.workStatus().name().equals("ONLINE") || work.currentOrderId() != null) {
+                throw new BizException(ErrorCode.ORDER_STATE_CONFLICT, "请先出车并完成已有订单");
+            }
             // C 侧在线状态是派单事实；A 的旧字段只作兼容校验，接单前同步，避免两处状态互相打架。
             db.update("UPDATE ride_users SET online=TRUE WHERE id=? AND role='DRIVER'", actor);
         }
 
+        if (action.equals("CANCEL")) return cancel(driver,id,expectedVersion,"");
+        if (action.equals("ARRIVE_PICKUP") && !"PICKING_UP".equals(current.get("status"))) {
+            throw new BizException(ErrorCode.ORDER_STATE_CONFLICT, "请先出发接乘客");
+        }
+        if (action.equals("ARRIVE_PICKUP") || action.equals("ARRIVE_DEST")) {
+            checkPosition(id,actorId,current,action.equals("ARRIVE_PICKUP") ? "origin" : "dest");
+        }
         String internalAction = switch (action) {
             case "DEPART_PICKUP" -> "depart";
             case "ARRIVE_PICKUP" -> "arrive";
             case "BOARD" -> "start";
             case "ARRIVE_DEST" -> "finish";
             case "REQUEST_PAY" -> "request-payment";
-            case "CANCEL" -> "cancel";
             case "ACCEPT" -> "accept";
             default -> throw BizException.ofField(ErrorCode.INVALID_PARAM, "action",
                     "不支持的动作 " + action);
@@ -130,22 +160,67 @@ public class LocalOrderPort implements OrderPort {
             Map<String, Object> updated = orders.action(driver, id, internalAction);
             if (action.equals("ACCEPT")) {
                 callback(id, "ACCEPTED");
-            } else if (action.equals("CANCEL")) {
-                callback(id, "CANCELLED");
             } else if (action.equals("ARRIVE_DEST")) {
-                // 释放点定在"到达终点"：自动发起收款，收款/支付挂后台，司机立即恢复可接单。
-                // 计价单若账单尚未结算则保持状态6，收款入口可在后台继续，不阻塞司机释放。
-                try {
-                    updated = orders.action(driver, id, "request-payment");
-                } catch (ApiError.Failure ex) {
-                    log.info("到达终点后自动发起收款未成功 orderId={} reason={}", id, ex.getMessage());
+                // 与原工作台一致，到达即收款。基础版复用绑定路线，费用由 D 的价格快照计算。
+                var quotes = db.queryForList("""
+                        SELECT q.* FROM fare_order_quotes b JOIN fare_quotes q ON q.id=b.quote_id
+                        WHERE b.order_id=?
+                        """, id);
+                if (!quotes.isEmpty()) {
+                    var q = quotes.get(0);
+                    pricing.settle(driver,id,text(q.get("id")),decimal(q.get("distance_km")),
+                            decimal(q.get("duration_minutes")));
                 }
+                updated = orders.action(driver, id, "request-payment");
                 callback(id, "COMPLETED");
             }
-            return toBrief(updated);
+            OrderBrief result = toBrief(updated);
+            notifyChange(result, result.driverId());
+            return result;
         } catch (ApiError.Failure failure) {
             throw translate(failure, current);
         }
+    }
+
+    public boolean offered(String orderId, String driverId) {
+        return !db.queryForList("""
+                SELECT id FROM t_dispatch_task WHERE order_id=? AND driver_id=? AND active_flag=1
+                AND status='PUSHED' AND expires_at>? FOR UPDATE
+                """,orderId,driverId,Times.toDb(Instant.now())).isEmpty();
+    }
+
+    private void checkPosition(long id, String driverId, Map<String,Object> order, String point) {
+        var rows = db.queryForList("SELECT quote_id FROM ride_booking WHERE order_id=?",id);
+        if (rows.isEmpty()) return; // 旧工作台造单无路线约束
+        var pos = positions.find(driverId).orElseThrow(() -> new BizException(ErrorCode.FORBIDDEN));
+        if (pos.lastFixAt()==null || pos.lastFixAt().isBefore(Instant.now().minusSeconds(300))
+                || pos.lastLng()==null || pos.lastLat()==null
+                || GeoMath.distanceMeters(pos.lastLng(),pos.lastLat(),
+                        decimal(order.get(point+"_lng")).doubleValue(),
+                        decimal(order.get(point+"_lat")).doubleValue()) > 500) {
+            throw new BizException(ErrorCode.ORDER_STATE_CONFLICT, "请上报最新位置并到达目标点500米以内");
+        }
+    }
+
+    @Transactional
+    public OrderBrief cancel(AuthService.User user, long id, long version, String reason) {
+        var previous = orders.locked(id);
+        OrderBrief result = toBrief(orders.cancel(user,id,version,reason));
+        if (!"CANCELLED".equals(previous.get("status"))) {
+            var assigned = db.queryForList("SELECT driver_id FROM t_dispatch_task WHERE order_id=? AND active_flag=1",
+                    String.class, result.orderId());
+            callback(id,"CANCELLED");
+            notifyChange(result, assigned.isEmpty() ? result.driverId() : assigned.get(0));
+        }
+        return result;
+    }
+
+    private void notifyChange(OrderBrief order, String driver) {
+        var targets = new java.util.ArrayList<Map<String,String>>();
+        targets.add(Map.of("userId",order.passengerId(),"role","PASSENGER"));
+        if (driver!=null) targets.add(Map.of("userId",driver,"role","DRIVER"));
+        outbox.recordPush("ORDER_STATUS",order.orderId(),order.version(),targets,
+                Map.of("orderId",order.orderId(),"status",order.status(),"version",order.version()));
     }
 
     /** 兼容旧联调页：查询进行中的司机订单没有任务时返回 null，而不是 404。 */
@@ -212,7 +287,7 @@ public class LocalOrderPort implements OrderPort {
                 number(row.get("version"), 0L),
                 text(row.get("passenger_id")),
                 text(row.get("driver_id")),
-                cityCodeOf(text(row.get("city"))),
+                row.get("city_code") != null ? text(row.get("city_code")) : cityCodeOf(text(row.get("city"))),
                 text(row.get("origin_name")),
                 text(row.get("destination_name")),
                 decimal(row.get("origin_lng")),

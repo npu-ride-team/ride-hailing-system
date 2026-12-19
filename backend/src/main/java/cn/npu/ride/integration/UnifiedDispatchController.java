@@ -52,8 +52,15 @@ public class UnifiedDispatchController {
                            String originAddress, String destAddress) {
     }
 
-    @GetMapping("/api/order/current")
+    @GetMapping({"/api/order/current","/api/order/current-order-detail"})
     public ApiResponse<OrderBrief> current(AuthContext authContext) {
+        if (authContext.isPassenger()) {
+            var rows = db.queryForList("""
+                    SELECT * FROM ride_orders WHERE passenger_id=?
+                    AND status NOT IN ('PAID','CANCELLED') ORDER BY id DESC LIMIT 1
+                    """, authContext.userId());
+            return ApiResponse.ok(rows.stream().findFirst().map(orderPort::toBrief).orElse(null));
+        }
         requireDriver(authContext);
         OrderBrief current = orderPort.currentForDriver(authContext.userId()).orElse(null);
         return ApiResponse.ok(current);
@@ -80,7 +87,8 @@ public class UnifiedDispatchController {
     public ApiResponse<OrderBrief> detail(AuthContext authContext, @PathVariable String orderId) {
         OrderBrief order = orderPort.findById(orderId)
                 .orElseThrow(() -> new BizException(ErrorCode.ORDER_NOT_FOUND));
-        boolean unassignedForDispatch = order.status() == 1 && order.driverId() == null;
+        boolean unassignedForDispatch = authContext.isDriver() && order.status() == 1
+                && orderPort.offered(orderId, authContext.userId());
         if (!authContext.isAdmin()
                 && !Objects.equals(order.driverId(), authContext.userId())
                 && !Objects.equals(order.passengerId(), authContext.userId())
@@ -96,7 +104,10 @@ public class UnifiedDispatchController {
         if (request == null || request.orderId() == null || request.action() == null) {
             throw BizException.ofField(ErrorCode.INVALID_PARAM, "orderId", "订单号与动作不能为空");
         }
-        long expected = request.expectedVersion() == null ? -1L : request.expectedVersion();
+        if (request.expectedVersion() == null || request.expectedVersion() < 0) {
+            throw new BizException(ErrorCode.INVALID_PARAM, "请提供订单版本");
+        }
+        long expected = request.expectedVersion();
         return ApiResponse.ok(orderPort.perform(request.orderId(), authContext.userId(),
                 authContext.role(), request.action(), expected));
     }
@@ -269,7 +280,7 @@ public class UnifiedDispatchController {
         return (int) Math.round(2 * r * Math.asin(Math.sqrt(a)));
     }
 
-    private static double[] centerOf(String code, String name) {
+    static double[] centerOf(String code, String name) {
         if ("XIAN".equals(code) || "610100".equals(code) || name.contains("西安")) {
             return new double[]{108.940174, 34.341568};
         }

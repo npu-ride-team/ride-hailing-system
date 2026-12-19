@@ -31,7 +31,9 @@ public class RideController {
     @GetMapping("/orders/available") public Object available(@RequestHeader(value="Authorization",required=false)String a){return orders.available(auth.user(a));}
     @GetMapping("/orders/{id}") public Object detail(@RequestHeader(value="Authorization",required=false)String a,@PathVariable long id){return orders.detail(auth.user(a),id);}
     @GetMapping("/orders/{id}/events") public Object events(@RequestHeader(value="Authorization",required=false)String a,@PathVariable long id){return orders.events(auth.user(a),id);}
-    @PostMapping("/orders/{id}/{action}") public Object action(@RequestHeader(value="Authorization",required=false)String a,@PathVariable long id,@PathVariable String action){return orders.action(auth.user(a),id,action);}
+    @PostMapping("/orders/{id}/{action}") public Object action(@RequestHeader(value="Authorization",required=false)String a,@PathVariable long id,@PathVariable String action){var actor = auth.user(a);
+        require(db.queryForList("SELECT order_id FROM ride_booking WHERE order_id=?",id).isEmpty(),409,"请使用统一订单接口操作叫车订单");
+        return orders.action(actor,id,action);}
     @PutMapping("/driver/online") public Object online(@RequestHeader(value="Authorization",required=false)String a,@Valid @RequestBody Online r){orders.online(auth.user(a),r.online());return auth.user(a);}
     @GetMapping("/admin/drivers") public Object drivers(@RequestHeader(value="Authorization",required=false)String a){role(auth.user(a),"ADMIN");return db.queryForList("SELECT id,username,approved,online FROM ride_users WHERE role='DRIVER' ORDER BY id");}
     @PostMapping("/admin/drivers/{id}/approve") public Object approve(@RequestHeader(value="Authorization",required=false)String a,@PathVariable long id){role(auth.user(a),"ADMIN");require(db.update("UPDATE ride_users SET approved=TRUE WHERE id=? AND role='DRIVER'",id)==1,404,"司机不存在");return Map.of("approved",true);}

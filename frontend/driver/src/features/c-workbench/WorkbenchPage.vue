@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
+import { cancelRide } from '../../../../orders/orders';
 import { useRouter } from 'vue-router';
 import { MapCanvas } from '@rh/map';
 import { OrderPushSheet, RhAmount, RhButton, RhIcon, RhStops, toast } from '@rh/ui-mobile';
@@ -142,6 +143,18 @@ async function relocate() {
   }
 }
 
+async function cancelCurrent() {
+  const ride = workbench.order;
+  if (!ride || workbench.actionPending) return;
+  try {
+    if (await cancelRide(ride, false, ride.status >= 3)) toast('订单已取消', 'info');
+  } catch (e) {
+    toast(humanize(e), 'error');
+  } finally {
+    await workbench.refresh();
+  }
+}
+
 async function devCreateOrder() {
   // 造单必须贴着司机当前位置：否则"北京国贸的上车点 + 西安的司机"会因超出派单半径而无候选，
   // 看起来像"派单坏了"，其实是位置对不上。
@@ -276,6 +289,7 @@ async function devCreateOrder() {
               <template #origin>{{ workbench.order.originAddress || '上车点' }}</template>
               <template #destination>{{ workbench.order.destAddress || '目的地' }}</template>
             </RhStops>
+            <button v-if="workbench.order.status < 5" class="details" @click="cancelCurrent">取消订单</button>
             <p v-if="workbench.order.status === 6 || workbench.order.status === 7" class="muted">已到达终点</p>
             <router-link v-else-if="workbench.primaryAction" class="details" :to="workbench.phase === 'TRIP' ? '/trip/onboard' : '/trip/pickup'">
               查看行程轨迹 <RhIcon name="chevron" :size="14" />

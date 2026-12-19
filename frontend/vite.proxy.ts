@@ -36,6 +36,7 @@ export function proxyTable(): Record<string, ProxyOptions> {
   return {
     ...dRoutes,
     '/api': sseAware(),
+    '/dev-api': sseAware(),
     // 仅开发演示的造单入口；禁止进入生产构建的默认部署路径
     '/__mock__': { target: BACKEND, changeOrigin: true },
   };

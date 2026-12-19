@@ -124,7 +124,7 @@ watch(
       position.simulateTowards({ lng: Number(order.originLng), lat: Number(order.originLat) }, 40);
     } else if (phase === 'TRIP' && order?.destLng && order?.destLat) {
       position.simulateTowards({ lng: Number(order.destLng), lat: Number(order.destLat) }, 80);
-    } else if (phase === 'ARRIVED' || phase === 'SETTLE' || phase === 'DONE') {
+    } else if (phase === 'ARRIVED' || phase === 'SETTLE' || phase === 'DONE' || phase === 'IDLE') {
       position.stopSimulation();
     }
   },
@@ -178,6 +178,7 @@ async function alignToOperatingCity(): Promise<CityView | null> {
     </main>
     <nav class="tabbar" aria-label="司机服务">
       <router-link to="/workbench"><RhIcon name="car" />工作台</router-link>
+      <router-link to="/orders"><RhIcon name="route" />行程</router-link>
       <router-link to="/cities"><RhIcon name="pin" />运营城市</router-link>
       <router-link to="/realtime"><RhIcon name="pulse" />实时链路</router-link>
       <FinanceEntry terminal="driver" :token="session.identity?.token"><RhIcon name="wallet" />钱包</FinanceEntry>

@@ -115,17 +115,56 @@ public class OrderService {
         }
         event(id,user.id(),action);return raw(id);
     }
+    public static boolean canCancel(User actor, String status) {
+        return switch (status) {
+            case "WAITING" -> actor.role().equals("PASSENGER") || actor.role().equals("ADMIN");
+            case "ACCEPTED", "PICKING_UP", "ARRIVED" -> true;
+            default -> false;
+        };
+    }
+
+    @Transactional
+    public Map<String,Object> cancel(User actor, long id, long version, String reason) {
+        var current = locked(id);
+        detail(actor, id);
+        String previous = current.get("status").toString();
+        if (previous.equals("CANCELLED")) return current;
+        require(canCancel(actor, previous), 409, "当前状态不能取消订单");
+        String note = reason == null ? "" : reason.strip();
+        require(note.length() <= 200, 400, "取消原因不能超过200字");
+        require(!note.isBlank() || actor.role().equals("PASSENGER")
+                || (actor.role().equals("DRIVER") && previous.equals("ACCEPTED")), 400, "请填写取消原因");
+        require(db.update("""
+                UPDATE ride_orders SET status='CANCELLED',version=version+1,updated_at=CURRENT_TIMESTAMP
+                WHERE id=? AND status=? AND version=?
+                """, id, previous, version) == 1, 409, "订单已更新，请刷新后再确认");
+        db.update("INSERT INTO ride_cancellation(order_id,actor_role,prior_status,reason,trace_id) VALUES (?,?,?,?,?)",
+                id, actor.role(), previous, note, com.rh.common.trace.TraceContext.traceId());
+        event(id, actor.id(), "cancel");
+        return raw(id);
+    }
+
+    public Map<String,Object> locked(long id) {
+        var rows = db.queryForList("SELECT * FROM ride_orders WHERE id=? FOR UPDATE", id);
+        require(!rows.isEmpty(),404,"订单不存在");
+        return rows.get(0);
+    }
+
     private void event(long order,long actor,String action) { db.update("INSERT INTO ride_events(order_id,actor_id,action) VALUES (?,?,?)",order,actor,action); }
     @Transactional public void confirmPayment(long order) {
         var paid=db.queryForList("SELECT id FROM money_payments WHERE order_id=? AND status='SUCCESS'",order);
         require(!paid.isEmpty(),409,"缺少成功支付事实");
-        var o=raw(order);if(o.get("status").equals("PAID"))return;
-        require(db.update("UPDATE ride_orders SET status='PAID',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PAYMENT_REQUESTED'",order)==1,409,"订单不允许支付确认");
+        var o=locked(order);if(o.get("status").equals("PAID"))return;
+        require(db.update("UPDATE ride_orders SET status='PAID',version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('FINISHED','PAYMENT_REQUESTED')",order)==1,409,"订单不允许支付确认");
         event(order,((Number)o.get("passenger_id")).longValue(),"PAYMENT_CONFIRMED");
     }
     @Transactional public void recordRefund(long order,String refund) {
         require(db.queryForObject("SELECT COUNT(*) FROM money_refunds WHERE id=? AND order_id=? AND status='SUCCESS'",Integer.class,refund,order)==1,409,"缺少退款事实");
-        event(order,((Number)raw(order).get("passenger_id")).longValue(),"REFUND_CONFIRMED");
+        var paid = locked(order);
+        require("PAID".equals(paid.get("status")),409,"只能同步已支付订单的退款");
+        if (!db.queryForList("SELECT refund_id FROM ride_refund_receipt WHERE refund_id=? FOR UPDATE",refund).isEmpty()) return;
+        db.update("INSERT INTO ride_refund_receipt(refund_id,order_id) VALUES (?,?)",refund,order);
+        event(order,((Number)paid.get("passenger_id")).longValue(),"REFUND_CONFIRMED");
     }
     public List<Map<String,Object>> events(User user,long id) { detail(user,id);return db.queryForList("SELECT action,actor_id,created_at FROM ride_events WHERE order_id=? ORDER BY id",id); }
     @Transactional

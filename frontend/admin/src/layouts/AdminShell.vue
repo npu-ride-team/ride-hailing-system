@@ -10,7 +10,6 @@ const session = useSession();
 
 // 在路由挂载完成后再启用对应入口。
 const pending = [
-  { label: '订单管理', icon: 'orders' },
   { label: '司机与车辆', icon: 'drivers' },
   ...(import.meta.env.VITE_D_PORTAL === 'true' ? [] : [{ label: '城市与价格', icon: 'pricing' }]),
 ];
@@ -36,6 +35,9 @@ function signOut() {
       <button :aria-current="$route.name === 'dispatch-monitor' ? 'page' : undefined"
         @click="router.push('/dispatch/monitor')">
         <LineIcon name="dispatch" />派单监控
+      </button>
+      <button :aria-current="$route.name === 'orders' ? 'page' : undefined" @click="router.push('/orders')">
+        <LineIcon name="orders" />订单管理
       </button>
       <FinanceEntry terminal="admin" :token="session.identity?.token">
         <LineIcon name="pricing" />城市与资金

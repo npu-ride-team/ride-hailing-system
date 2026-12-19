@@ -21,7 +21,7 @@ class FinanceTest {
     final String password="test-password-123";
     BigDecimal n(String v){return new BigDecimal(v);}
     @BeforeEach void setup(){
-        for(String t:new String[]{"money_refunds","money_withdrawals","money_topups","money_ledger","money_payments","money_wallets","fare_bills","fare_order_quotes","fare_quotes","fare_rules","fare_cities","ride_events","ride_orders","ride_users"})db.update("DELETE FROM "+t);
+        for(String t:new String[]{"ride_refund_receipt","money_refunds","money_withdrawals","money_topups","money_ledger","money_payments","money_wallets","fare_bills","fare_order_quotes","fare_quotes","fare_rules","fare_cities","ride_events","ride_orders","ride_users"})db.update("DELETE FROM "+t);
         passenger=auth.register("money_passenger",password,"PASSENGER");driver=auth.register("money_driver",password,"DRIVER");other=auth.register("money_other",password,"PASSENGER");auth.bootstrapAdmin("money_admin",password);admin=auth.find(db.queryForObject("SELECT id FROM ride_users WHERE username='money_admin'",Long.class));
         pricing.city("XIAN","西安",true);pricing.rule("XIAN","STANDARD",n("10"),n("3"),n("2"),n("0"));
         @SuppressWarnings("unchecked") var q=(Map<String,Object>)pricing.quote(passenger.id(),"XIAN","STANDARD","r1",n("5"),n("10"));

@@ -104,3 +104,17 @@ CREATE TABLE IF NOT EXISTS money_refunds (
  UNIQUE(order_id,request_key), FOREIGN KEY(order_id) REFERENCES ride_orders(id),
  FOREIGN KEY(payment_id) REFERENCES money_payments(id), FOREIGN KEY(actor_id) REFERENCES ride_users(id)
 );
+
+-- A: reference the existing order and D's immutable quote. No duplicate order state.
+CREATE TABLE IF NOT EXISTS ride_booking (
+ order_id BIGINT PRIMARY KEY, passenger_id BIGINT NOT NULL, request_key VARCHAR(80) NOT NULL,
+ quote_id VARCHAR(36) NOT NULL UNIQUE, distance_meters INT NOT NULL, duration_seconds INT NOT NULL,
+ UNIQUE(passenger_id,request_key), FOREIGN KEY(order_id) REFERENCES ride_orders(id)
+);
+CREATE TABLE IF NOT EXISTS ride_cancellation (
+ order_id BIGINT PRIMARY KEY, actor_role VARCHAR(20) NOT NULL, prior_status VARCHAR(30) NOT NULL,
+ reason VARCHAR(200) NOT NULL, trace_id VARCHAR(80), FOREIGN KEY(order_id) REFERENCES ride_orders(id)
+);
+CREATE TABLE IF NOT EXISTS ride_refund_receipt (
+ refund_id VARCHAR(36) PRIMARY KEY, order_id BIGINT NOT NULL, FOREIGN KEY(order_id) REFERENCES ride_orders(id)
+);

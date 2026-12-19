@@ -1,17 +1,13 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from 'vue';
+import { computed, nextTick, onMounted, onBeforeUnmount, watch, ref } from 'vue';
 import { MapCanvas, locate } from '@rh/map';
 import { RhButton, RhIcon, RhSheet, RhStops, toast } from '@rh/ui-mobile';
 import { formatDistance, formatDuration } from '@rh/tokens';
-import { get, humanize } from '@rh/api';
+import { ApiError, get, post, humanize, type CityView, type OrderBrief } from '@rh/api';
+import { identity, signIn, signOut } from '../session';
+import { money, cancelRide, channels, pay, type Ride } from '../../../orders/orders';
 import FinanceEntry from '../../../d/links/FinanceEntry.vue';
 
-/**
- * 乘客端首页（C 的地图能力：定位 → 地址搜索 → 路线规划）。
- *
- * 下单、支付按钮不在这里实现：01-003/01-004 的订单容器由 A 负责，
- * 01-005 的支付组件由 D 负责，本页只提供 routeId 与展示信息（C 与 A/D 的边界）。
- */
 interface PlaceItem {
   name: string;
   address: string;
@@ -39,7 +35,129 @@ const sheetVisible = ref(false);
 const routeInfo = ref<RouteInfo | null>(null);
 const routing = ref(false);
 const locating = ref(false);
-const portalEnabled = import.meta.env.VITE_D_PORTAL === 'true';
+const username = ref('');
+const password = ref('');
+const busy = ref(false);
+const current = ref<Ride>();
+const demo = ref<RouteInfo & { originLng: number; originLat: number; destLng: number; destLat: number }>();
+const cities = ref<CityView[]>([]);
+const city = ref('XIAN');
+const channel = ref('ALIPAY');
+const quote = ref<{ quoteId: string; amountFen: number; routeId: string }>();
+const currentMap = computed(() => {
+  const r = current.value;
+  if (!r?.originLng || !r.destLng) return null;
+  return [
+    { id: 'start', lng: Number(r.originLng), lat: Number(r.originLat), label: r.originAddress || '上车点', kind: 'pickup' },
+    { id: 'end', lng: Number(r.destLng), lat: Number(r.destLat), label: r.destAddress || '目的地', kind: 'dest' },
+  ];
+});
+let timer: number;
+let refreshId = 0;
+watch([routeInfo, city], () => { quote.value = undefined; }, { flush: 'sync' });
+
+async function recover() {
+  const attempt = ++refreshId;
+  if (!identity.value) return;
+  const order = await get<OrderBrief | null>('/api/order/current');
+  const detail = order ? await get<Ride>('/api/order/' + order.orderId + '/detail') : undefined;
+  if (attempt !== refreshId || !identity.value) return;
+  if (current.value && !detail) {
+    clearDestination();
+    toast('订单已结束，可在我的行程查看详情', 'info');
+  }
+  current.value = detail;
+  if (detail) quote.value = undefined;
+}
+
+async function run(task: () => Promise<void>) {
+  if (busy.value) return;
+  busy.value = true;
+  ++refreshId;
+  try { await task(); }
+  catch (error) {
+    toast(humanize(error), 'error', 4000);
+    if (error instanceof ApiError && error.httpStatus === 401 && identity.value) await leave();
+    else if (identity.value) await recover().catch(() => {});
+  } finally { busy.value = false; }
+}
+
+async function init() {
+  await recover();
+  demo.value = await get<NonNullable<typeof demo.value>>('/api/order/demo-route').catch(() => undefined);
+  cities.value = (await get<CityView[]>('/api/cities')).filter(c => c.opened);
+  if (!cities.value.some(c => c.cityCode === city.value)) city.value = cities.value[0]?.cityCode ?? '';
+}
+async function enter(register: boolean) {
+  if (!/^[A-Za-z0-9_]{3,40}$/.test(username.value) || password.value.length < 8) {
+    throw new Error('账号需 3 至 40 位字母、数字或下划线，密码至少 8 位');
+  }
+  await signIn(username.value, password.value, register);
+  password.value = '';
+  await init();
+}
+async function leave() {
+  ++refreshId;
+  await signOut();
+  current.value = undefined;
+  quote.value = undefined;
+  demo.value = undefined;
+  clearDestination();
+}
+function chooseDemo() {
+  const r = demo.value;
+  if (!r) return;
+  ++routeAttempt;
+  routing.value = false;
+  city.value = 'XIAN';
+  setStart({ lng: String(r.originLng), lat: String(r.originLat), name: '西安演示起点', address: '' });
+  destination.value = { lng: String(r.destLng), lat: String(r.destLat), name: '西安演示终点', address: '' };
+  routeInfo.value = { ...r, polyline: [[r.originLng, r.originLat], [r.destLng, r.destLat]] };
+}
+async function getQuote() {
+  const route = routeInfo.value;
+  const requestedCity = city.value;
+  if (!route) return;
+  const result = await post<NonNullable<typeof quote.value>>('/api/order/quote', {
+    routeId: route.routeId, cityCode: requestedCity, carType: 'ECONOMY',
+  });
+  if (route === routeInfo.value && requestedCity === city.value) quote.value = result;
+}
+async function book() {
+  const q = quote.value;
+  if (!q || !destination.value || q.routeId !== routeInfo.value?.routeId) return;
+  try {
+    current.value = await post<Ride>('/api/order/add', {
+      quoteId: q.quoteId, routeId: q.routeId, carType: 'ECONOMY',
+      originAddress: origin.value.name, destAddress: destination.value.name,
+    }, { 'Idempotency-Key': 'book-' + q.quoteId });
+    quote.value = undefined;
+  } catch (error) {
+    if (error instanceof ApiError && error.httpStatus === 409) quote.value = undefined;
+    throw error;
+  }
+}
+async function dispatch() {
+  if (current.value) current.value = await post<Ride>('/api/order/' + current.value.orderId + '/dispatch');
+}
+async function cancel() {
+  if (current.value && await cancelRide(current.value)) await recover();
+}
+async function checkout() {
+  if (!current.value) return;
+  await pay(current.value, channel.value);
+  current.value = undefined;
+  clearDestination();
+  toast('支付成功，可在我的行程查看凭证', 'success');
+  await recover();
+}
+onMounted(() => {
+  if (identity.value) void run(init);
+  timer = window.setInterval(() => {
+    if (current.value && !busy.value && !document.hidden) void run(recover);
+  }, 4000);
+});
+onBeforeUnmount(() => { window.clearInterval(timer); ++refreshId; });
 let routeAttempt = 0;
 let searchAttempt = 0;
 let locateAttempt = 0;
@@ -167,11 +285,39 @@ function clearDestination() {
       <header class="topbar">
         <span class="xj-brand">行间</span>
         <span class="terminal">乘客端</span>
-        <strong>路线规划</strong>
-        <FinanceEntry class="finance" terminal="passenger" :route-id="routeInfo?.routeId">车费与支付</FinanceEntry>
+        <strong>{{ current ? '当前订单' : '路线规划' }}</strong>
+        <router-link v-if="identity" to="/orders">我的行程</router-link>
+        <button v-if="identity" :disabled="busy" @click="run(leave)">退出</button>
+        <FinanceEntry class="finance" terminal="passenger" :token="identity?.token" :route-id="routeInfo?.routeId">车费与支付</FinanceEntry>
       </header>
 
-      <div class="plan">
+      <div v-if="current" class="plan booking" aria-live="polite">
+        <small>订单 #{{ current.orderId }}　{{ current.routeId?.startsWith('demo-') ? '西安演示路线' : '' }}</small>
+        <h1>{{ current.statusName }}</h1>
+        <RhStops>
+          <template #origin>{{ current.originAddress }}</template>
+          <template #destination>{{ current.destAddress }}</template>
+        </RhStops>
+        <p v-if="current.driverId">司机 #{{ current.driverId }}</p>
+        <div class="ticket">
+          <div class="row"><span>{{ current.status < 6 ? '预计车费' : '行程费用' }}</span><b>{{ money(current.amountFen) }}</b></div>
+          <small v-if="current.routeId">按绑定路线结算 · {{ current.distanceMeters / 1000 }} 公里 · {{ current.durationMinutes }} 分钟</small>
+        </div>
+        <template v-if="current.status === 1 && current.dispatchStatus === 'FAILED' && current.routeId">
+          <p>暂时没有司机接单。可在司机上线后重新派单。</p>
+          <RhButton :loading="busy" @click="run(dispatch)">重新派单</RhButton>
+        </template>
+        <p v-else-if="current.status === 1">正在等待司机接单…</p>
+        <template v-if="current.status === 7 && current.routeId">
+          <select v-model="channel" aria-label="支付方式"><option v-for="(name,c) in channels" :key="c" :value="c">{{ name }}</option></select>
+          <RhButton :loading="busy" @click="run(checkout)">模拟支付 {{ money(current.amountFen) }}</RhButton>
+        </template>
+        <div class="row">
+          <button :disabled="busy" @click="run(recover)">刷新进度</button>
+          <button v-if="current.canCancel" :disabled="busy" @click="run(cancel)">免费取消</button>
+        </div>
+      </div>
+      <div v-else class="plan">
         <div class="row">
           <h1><RhIcon name="navigate" /> 现在出发</h1>
           <button class="locate" :disabled="locating" @click="relocate()">
@@ -211,22 +357,51 @@ function clearDestination() {
           </div>
         </div>
 
-        <div class="actions">
-          <FinanceEntry v-if="routeInfo && portalEnabled" class="quote" terminal="passenger" :route-id="routeInfo.routeId">
-            查看车费 <RhIcon name="arrow" />
-          </FinanceEntry>
-          <RhButton v-else-if="destination && !routeInfo" :loading="routing" @click="planRoute">
-            {{ routing ? '正在规划' : '重新规划路线' }}
-          </RhButton>
-          <RhButton v-else @click="openSearch(false)">
-            {{ destination ? '更换目的地' : '选择目的地' }} <RhIcon name="arrow" />
-          </RhButton>
+        <form v-if="!identity" class="booking" @submit.prevent="run(() => enter(false))">
+          <input v-model.trim="username" autocomplete="username" placeholder="乘客账号 · 字母、数字或下划线" required minlength="3" maxlength="40" />
+          <input v-model="password" type="password" autocomplete="current-password" placeholder="密码 · 至少 8 位" required minlength="8" maxlength="72" />
+          <RhButton :loading="busy">登录叫车</RhButton>
+          <button type="button" :disabled="busy" @click="run(() => enter(true))">注册乘客并进入</button>
+        </form>
+        <div v-else class="booking">
+          <div class="row">
+            <select v-model="city" aria-label="运营城市" :disabled="busy || routeInfo?.routeId === demo?.routeId && !!demo">
+              <option v-for="c in cities" :key="c.cityCode" :value="c.cityCode">{{ c.name }} · 经济型</option>
+            </select>
+            <button v-if="demo" :disabled="busy" @click="chooseDemo">西安演示路线</button>
+          </div>
+          <button v-if="!cities.length" :disabled="busy" @click="run(init)">刷新运营城市</button>
+          <small v-if="routeInfo">按所选路线的里程和时长结算</small>
+          <RhButton v-if="quote" :loading="busy" @click="run(book)">确认叫车　{{ money(quote.amountFen) }}</RhButton>
+          <RhButton v-else-if="routeInfo" :loading="busy" @click="run(getQuote)">预估车费</RhButton>
+          <RhButton v-else-if="destination" :loading="routing" @click="planRoute">重新规划路线</RhButton>
+          <RhButton v-else @click="openSearch(false)">选择目的地 <RhIcon name="arrow" /></RhButton>
         </div>
       </div>
-      <MapCanvas class="map" :center="center" :markers="markers" :polyline="routeInfo?.polyline ?? []" :zoom="14" />
+      <div v-if="(current?.routeId || routeInfo?.routeId) === 'demo-xian-01'" class="map demo-map">
+        <svg viewBox="0 0 600 360" role="img" aria-label="西安演示路线示意图">
+          <defs>
+            <pattern id="streets" width="102" height="78" patternUnits="userSpaceOnUse" patternTransform="rotate(-12)">
+              <rect width="102" height="78" fill="#fffcf6"/>
+              <rect x="3" y="3" width="96" height="72" rx="5" fill="#ebe9e2"/>
+              <path d="M40 0v78M0 40h102" stroke="#f8f7f2" stroke-width="3"/>
+            </pattern>
+          </defs>
+          <rect width="600" height="360" fill="url(#streets)"/>
+          <path d="M-20 280Q200 134 355 194T630 134" fill="none" stroke="#c6e1e4" stroke-width="24"/>
+          <path d="M118 76L230 52L255 163L355 142L383 272L492 249" fill="none" stroke="white" stroke-width="13" stroke-linejoin="round"/>
+          <path d="M118 76L230 52L255 163L355 142L383 272L492 249" fill="none" stroke="var(--rh-primary)" stroke-width="6" stroke-linejoin="round"/>
+          <g fill="#202b2b" stroke="white" stroke-width="4"><circle cx="118" cy="76" r="10"/><circle cx="492" cy="249" r="10" fill="var(--rh-primary)"/></g>
+          <g text-anchor="middle" font-size="17" font-weight="600" fill="#242424"><text x="118" y="110">演示起点</text><text x="492" y="284">演示终点</text></g>
+        </svg>
+        <span>西安 · 演示路线示意图</span>
+      </div>
+      <MapCanvas v-else class="map" :center="currentMap ? [currentMap[0].lng, currentMap[0].lat] : center"
+        :markers="currentMap || markers" :polyline="current && current.routeId !== routeInfo?.routeId ? [] : routeInfo?.polyline ?? []" :zoom="14" />
       <footer>
         <RhIcon name="map" :size="16" />
-        <span v-if="routeInfo">路线编号　{{ routeInfo.routeId }}</span>
+        <span v-if="current">订单进度每 4 秒更新</span>
+        <span v-else-if="routeInfo">路线编号　{{ routeInfo.routeId }}</span>
         <span v-else>可搜索地点设置上车点和下车点</span>
       </footer>
     </section>
@@ -300,6 +475,9 @@ function clearDestination() {
   color: var(--rh-text-2);
   font-size: inherit;
 }
+.demo-map { position: relative; overflow: hidden; background: #ebe9e2; }
+.demo-map svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.demo-map span { position: absolute; left: 14px; bottom: 12px; background: #ffffffdf; padding: 6px 10px; font-size: 12px; border-radius: 6px; }
 .map {
   grid-area: map;
   min-height: 0;
@@ -373,19 +551,13 @@ small {
 }
 .estimate span + span { border-left: 1px solid var(--rh-line); }
 .estimate svg { color: var(--rh-text-2); }
-.actions { margin-top: auto; }
-.actions button {
-  color: white;
-  font-weight: 600;
-  font-size: 15px;
-}
-.actions .quote {
-  width: 100%;
-  justify-content: center;
-  height: var(--rh-btn-h);
-  background: var(--rh-primary);
-  border-radius: var(--rh-btn-radius);
-}
+.booking { display: flex; flex-direction: column; gap: 14px; font-size: 14px; }
+.booking input, .booking select { min-width: 0; font: inherit; color: inherit; background: white; border: 1px solid var(--rh-line); border-radius: 8px; padding: 11px; }
+.booking b, .topbar a { color: var(--rh-primary); text-decoration: none; }
+.booking b { font-size: 20px; }
+.booking small { color: var(--rh-text-2); line-height: 1.6; }
+.booking p { margin: 0; line-height: 1.6; }
+.topbar { flex-wrap: wrap; }
 footer {
   grid-area: footer;
   border-top: 1px solid var(--rh-line);
@@ -438,6 +610,7 @@ footer {
   }
   .topbar { height: 58px; gap: 16px; padding: 0 18px; font-size: 13px; }
   .terminal { display: none; }
+  .topbar { height: auto; min-height: 58px; gap: 12px; }
   .map { min-height: 180px; }
   .plan { min-height: 0; padding: 14px 18px 18px; gap: 14px; }
   .ticket { padding: 10px; }

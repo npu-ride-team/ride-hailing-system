@@ -24,7 +24,7 @@ public final class ApiError {
         }
     }
 
-    static void require(boolean condition, int status, String message) {
+    public static void require(boolean condition, int status, String message) {
         if (!condition) {
             throw new Failure(status, message);
         }
