@@ -4,12 +4,14 @@ import { setIdentityProvider } from '@rh/api';
 import '@rh/tokens/tokens.css';
 import App from './App.vue';
 import router from './router';
+import { useSession } from './stores/session';
 
 const app = createApp(App);
 app.use(createPinia());
 app.use(router);
 
-// 乘客端目前只做地图能力演示，身份固定为测试乘客；接入 B 的真实登录后由登录态替换
-setIdentityProvider(() => ({ userId: 'P001', role: 'PASSENGER', terminal: 'passenger' }));
+// 身份只在 store 里维护；未登录时地图接口为匿名路径，仍可浏览与规划路线
+const session = useSession();
+setIdentityProvider(() => session.identity);
 
 app.mount('#app');
