@@ -74,6 +74,21 @@ public class LocalOrderPort implements OrderPort {
     }
 
     @Override
+    public void recordNoDriverAvailable(String orderId) {
+        Long id = parseId(orderId);
+        if (id == null) {
+            return;
+        }
+        try {
+            // 仅记事件供排查与后续补偿；IF-07 要求不要把订单置为失败终态。
+            orders.recordSystemEvent(id, "NO_DRIVER_AVAILABLE");
+            log.info("派单无可用司机已回写事件 orderId={}", orderId);
+        } catch (RuntimeException ex) {
+            log.warn("回写 NO_DRIVER_AVAILABLE 事件失败 orderId={} error={}", orderId, ex.getMessage());
+        }
+    }
+
+    @Override
     public AcceptResult accept(String orderId, String driverId, long expectedVersion, String idempotencyKey) {
         try {
             OrderBrief result = perform(orderId, driverId, "DRIVER", "ACCEPT", expectedVersion);
