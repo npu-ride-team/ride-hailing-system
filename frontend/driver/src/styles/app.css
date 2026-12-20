@@ -1,5 +1,10 @@
 /* 司机端页面级样式（组件级样式写在各自 SFC 里） */
 
+#app.driver-workspace {
+  height: calc(100dvh - var(--ride-nav-height, 76px));
+  min-height: 370px;
+}
+
 .page {
   height: 100%;
   position: relative;
@@ -64,12 +69,22 @@
 .road-view > .map {
   min-height: 170px;
 }
+.inactive-map {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  color: var(--rh-text-2);
+  background: var(--rh-bg-page);
+  font-size: 14px;
+}
+.inactive-map svg { color: var(--rh-primary); }
 .road-view > .controls {
-  padding: 20px;
+  padding: 18px 20px calc(20px + var(--rh-safe-bottom));
   background: white;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 14px;
   overflow-wrap: anywhere;
 }
 .controls .muted {
@@ -78,12 +93,17 @@
 }
 @media (min-width: 820px) {
   .road-view {
-    grid-template-columns: minmax(352px, 39%) minmax(0, 1fr);
+    grid-template-columns: minmax(374px, 42%) minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
   }
   .road-view > .controls {
     grid-area: 1/1;
-    padding: 32px;
+    padding: 22px 26px;
     overflow: auto;
   }
+}
+
+.push-card {
+  max-height: 94dvh;
+  overflow-y: auto;
 }

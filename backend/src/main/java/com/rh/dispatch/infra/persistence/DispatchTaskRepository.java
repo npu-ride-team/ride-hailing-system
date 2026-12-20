@@ -27,6 +27,13 @@ public class DispatchTaskRepository {
         this.jdbcTemplate = jdbcTemplate;
     }
 
+    /** 旧库里的内部占位乘客不能再触发新派单。 */
+    public boolean isLegacyPlaceholder(String passengerId) {
+        return !jdbcTemplate.queryForList("""
+                SELECT id FROM ride_users WHERE id=? AND role='PASSENGER' AND username LIKE '@demo-p:%'
+                """, passengerId).isEmpty();
+    }
+
     private static final RowMapper<DispatchTask> MAPPER = (rs, rowNum) -> new DispatchTask(
             rs.getLong("id"),
             rs.getString("attempt_id"),
@@ -58,6 +65,35 @@ public class DispatchTaskRepository {
         return rows.stream().findFirst();
     }
 
+    /** 创建、拒单及超时重派均先锁订单，和接单/取消使用相同锁序。 */
+    public boolean lockWaitingOrder(String orderId, String passengerId) {
+        return !jdbcTemplate.queryForList("""
+                SELECT id FROM ride_orders
+                WHERE id=? AND passenger_id=? AND status='WAITING' AND driver_id IS NULL FOR UPDATE
+                """, orderId, passengerId).isEmpty();
+    }
+
+    public List<String> triedDrivers(String orderId) {
+        return jdbcTemplate.queryForList(
+                "SELECT driver_id FROM t_dispatch_task WHERE order_id=? ORDER BY round", String.class, orderId);
+    }
+
+    /** 每轮从原始报价读取车型，不能信任重新派单时客户端提交的车型。 */
+    public String requiredVehicleType(String orderId) {
+        return jdbcTemplate.queryForList("""
+                SELECT r.vehicle_type FROM fare_order_quotes f
+                JOIN fare_quotes q ON q.id=f.quote_id JOIN fare_rules r ON r.id=q.rule_id
+                WHERE f.order_id=?
+                """, String.class, orderId).stream().findFirst().orElse(null);
+    }
+
+    public boolean offeredTo(String orderId, String driverId) {
+        return !jdbcTemplate.queryForList("""
+                SELECT id FROM t_dispatch_task WHERE order_id=? AND driver_id=?
+                  AND active_flag=1 AND status='PUSHED' AND expires_at>?
+                """, orderId, driverId, Times.toDb(Instant.now())).isEmpty();
+    }
+
     public Optional<DispatchTask> findActiveByOrderId(String orderId) {
         List<DispatchTask> rows = jdbcTemplate.query(
                 "SELECT * FROM t_dispatch_task WHERE order_id = ? AND active_flag = 1 ORDER BY round DESC LIMIT 1",
@@ -65,17 +101,11 @@ public class DispatchTaskRepository {
         return rows.stream().findFirst();
     }
 
-    /** 同一订单的全部派单尝试（含历史轮次），按轮次升序。 */
-    public List<DispatchTask> findByOrderId(String orderId) {
-        return jdbcTemplate.query(
-                "SELECT * FROM t_dispatch_task WHERE order_id = ? ORDER BY round, id", MAPPER, orderId);
-    }
-
     /** 司机端当前待处理任务（只返回 PUSHED，避免已过期任务继续弹窗）。 */
     public Optional<DispatchTask> findPushedForDriver(String driverId) {
         List<DispatchTask> rows = jdbcTemplate.query("""
                 SELECT * FROM t_dispatch_task
-                WHERE driver_id = ? AND status = 'PUSHED' AND expires_at > ?
+                WHERE driver_id = ? AND status = 'PUSHED' AND active_flag=1 AND expires_at > ?
                 ORDER BY id DESC LIMIT 1
                 """, MAPPER, driverId, Times.toDb(Instant.now()));
         return rows.stream().findFirst();
@@ -84,7 +114,7 @@ public class DispatchTaskRepository {
     public List<DispatchTask> findExpired(Instant now, int limit) {
         return jdbcTemplate.query("""
                 SELECT * FROM t_dispatch_task
-                WHERE status = 'PUSHED' AND expires_at <= ?
+                WHERE status = 'PUSHED' AND active_flag=1 AND expires_at <= ?
                 ORDER BY expires_at LIMIT ?
                 """, MAPPER, Times.toDb(now), limit);
     }

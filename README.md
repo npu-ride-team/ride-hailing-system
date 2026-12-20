@@ -2,6 +2,8 @@
 
 西北工业大学《互联网系统综合项目实践》四人团队项目。
 
+**本机三端联调**　在仓库根目录的 PowerShell 执行 `.\start-unified.ps1`，打开 [行间出行](http://127.0.0.1:8083/)。所有角色共用一个地址，登录后按身份进入工作台。地图配置、角色操作顺序和测试命令见[一体化联调指南](docs/testing/一体化联调.md)。
+
 - 组织：<https://github.com/npu-ride-team>
 - 仓库：<https://github.com/npu-ride-team/ride-hailing-system>
 - 当前形态：**一套模块化单体后端 + 三端 Vue 前端**，可本地运行，尚未配置自动部署。
@@ -44,52 +46,30 @@ deploy/                          MySQL / Redis / 后端 / 三端编排
 - C 的对外状态码仍为 1—9，只在端口适配层转换；前端与契约文档不受内部英文状态名影响。
 - 派单 → 推送在同一进程内直接调用，去掉了 HTTP 跳转与 contract-mock；发件箱仍保留，
   保证推送失败可重试且不阻塞建单。
-- 三端统一请求 `/api/**` 到后端 `:8080`；SSE 仍通过一次性 ticket 鉴权并关闭代理缓冲。
+- 一体化页面通过同源 `/api/**` 调用后端。独立开发使用默认后端端口 `8080`。SSE 通过一次性 ticket 鉴权。
 
-## 快速启动（本地 H2，零外部依赖）
+## 启动与联调
 
-需要 **JDK 21** 与 Maven 3.6.3+：
+准备 JDK 21、Maven 3.9 和 Node.js 22.12+ 或 24。在仓库根目录执行
 
 ```powershell
-$env:RIDE_ADMIN_PASSWORD = Read-Host '设置初始管理员密码 至少12位'
-.\start-local.ps1 -Build
+.\start-unified.ps1
 ```
 
-打开 <http://localhost:8080> 是原有三角色联调页；三端 Vue 页面单独启动：
+在 [统一入口](http://127.0.0.1:8083/) 登录。[界面状态](http://127.0.0.1:8083/api/ui/manifest) 中 `integrated` 应为 `true`。默认数据库为 `backend/data/unified.mv.db`，临时联调可加 `-Memory`。
 
-```bash
-cd frontend
-npm install
-npm run dev:driver      # :5174
-npm run dev:passenger   # :5173
-npm run dev:admin       # :9528
-```
+1. 为前端配置高德 JS API 密钥及安全密钥，为后端配置高德 Web 服务密钥。未取得有效高德驾车路线时无法报价和叫车。
+2. 乘客和司机分别注册，管理员审核司机、绑定车辆并核对已开通城市与车型计价规则。
+3. 司机选择工作城市、出车并允许设备定位。乘客在「地图叫车」搜索起终点，预估后确认叫车。系统依据车辆、城市、真实位置和工作状态匹配司机。
+4. 司机按实际位置推进接驾和行程。乘客在司机结算并发起收款后核对账单并自行支付。教学支付和提现只更新项目内的账务数据，不涉及真实资金划转。
 
-H2 文件库位于 `backend/data/ride`（已忽略）。Redis 可选：未启动时派单退化为 MySQL 查询、
-SSE ticket 退回进程内存储；启动后自动使用 GEO 与 Redis 原子票据。
+同机不同标签页可检查身份、选点、报价和状态同步。完整行程需设备实际到达相应位置，详见[一体化联调指南](docs/testing/一体化联调.md)。
 
-### 司机端体验完整流程
+### 独立开发
 
-1. 打开 <http://localhost:5174>，输入账号密码（≥8 位），点「注册新司机并进入」；
-   本地默认 `RH_DEMO_ENABLED=true`，会自动审核通过。
-2. 「运营城市」选择「西安」并保存。
-3. 回到工作台点「出车接单」。
-4. 点右下角「造一单」（仅 dev 显示）。这次造的是 **真实订单 + 真实派单任务**，
-   不再是替身数据。
-5. 1 秒内出现派单抽屉 →「立即接单」；
-6. 依次「出发接乘客 / 到达上车点 / 接到乘客 / 到达目的地 / 发起收款」。
+单独运行 `start-local.ps1 -Build` 时默认后端地址为 `http://localhost:8080`。若 `/api/ui/manifest` 中 `integrated` 为 `false`，静态页面仅提供历史订单查询、钱包、个人资料、管理员审核和计价等功能。叫车与司机作业使用一体化入口。
 
-对应接口链路：
-
-```text
-POST /__mock__/order
-  → OrderService.create（真实订单）
-  → DispatchEngine.createTask（真实候选筛选 + outbox）
-  → LocalNotifyPort → DeliveryService → SSE
-PUT /api/order (ACCEPT)
-  → LocalOrderPort → OrderService.action
-  → DispatchEngine.handleOrderCallback(ACCEPTED)
-```
+独立前端开发在 `frontend` 中执行 `npm ci`，按需运行 `npm run dev:passenger`、`npm run dev:driver` 或 `npm run dev:admin`。代理和页面说明见 [frontend/README.md](frontend/README.md)。
 
 ## Docker 一键启动
 
@@ -99,15 +79,7 @@ cd deploy
 docker compose -f compose.dev.yaml -f compose.apps.dev.yaml --env-file .env up -d --build
 ```
 
-首次使用或从旧三服务版本升级时，需要重建 MySQL 数据卷以创建 `ride` 库：
-
-```bash
-docker compose -f deploy/compose.dev.yaml down -v
-```
-
-旧版 `deploy/.env` 若已存在，请补充 `RIDE_DB_USER`、`RIDE_DB_PASSWORD`、`RIDE_ADMIN_PASSWORD`
-与 `RH_DEMO_ENABLED`，或直接按 `.env.example` 重新生成；旧的 `RH_DISPATCH_TARGET`、
-`RH_NOTIFY_BASE_URL` 等变量已不再使用。
+已有部署配置请核对 `RIDE_DB_USER`、`RIDE_DB_PASSWORD`、`RIDE_ADMIN_PASSWORD` 和高德服务配置。旧环境升级前先备份并核对 `ride` 库和账号设置，保留已有数据卷。
 
 端口：
 
@@ -127,14 +99,19 @@ mvn -B -f backend/pom.xml verify
 cd frontend && npm run build
 ```
 
-## 账号与演示开关
+在仓库根目录打开新的 PowerShell 窗口执行浏览器回归。测试使用隔离库和真实高德服务，命令会消耗地图调用额度。
 
-- 管理员：设置 `RIDE_ADMIN_PASSWORD`（至少 12 位）后启动，用户名默认 `admin`。
-- 司机/乘客：通过 `/api/auth/register` 或页面注册。
-- `RH_DEMO_ENABLED=true` 才开放：
-  - `POST /api/integration/demo-driver`：把当前司机标为审核通过；
-  - `POST /__mock__/order`：按司机当前位置造真实订单并触发派单。
-- 部署到联网环境时必须设置 `RH_DEMO_ENABLED=false`。
+```powershell
+.\start-unified.ps1 -BuildOnly
+node.exe frontend/d/tests/browser-accounts.mjs backend/target/ride-combined-local.jar tmp/revision-screens --require-unified --amap
+```
+
+仅隔离自动化测试可由测试程序设置浏览器位置。人工验收使用设备定位，设备实地验证须另行记录。
+
+## 账号
+
+- 首次启动可通过 `RIDE_ADMIN_USERNAME` 和 `RIDE_ADMIN_PASSWORD` 设置初始管理员。默认用户名为 `admin`，密码至少 12 位，已有账号沿用原密码。
+- 乘客与司机在登录页自行注册，在「个人中心」维护资料和密码。详见[账号接口和本地验收](docs/api/contracts/IF-01.md)。
 
 ## 文档索引
 
@@ -150,5 +127,5 @@ cd frontend && npm run build
 
 ## 安全提示
 
-高德 Key、数据库口令一律只放在 `deploy/.env` 与 `frontend/.env.local`（均已被 `.gitignore` 忽略）。
+前端高德 JS 配置放在 `frontend/.env.local`。服务端高德 Web 服务密钥放在 `backend/.env.local` 或后端环境变量。部署凭据在部署环境配置，请勿提交密钥、数据库口令或本地环境文件。
 若 Key 曾出现在聊天记录或截图中，请到高德控制台重置后再使用。

@@ -2,12 +2,10 @@ package cn.npu.ride;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -24,28 +22,18 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * 且不占用运力、不误伤已经开始的第二单。
  */
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:h2:mem:background_payment_test;MODE=MySQL;DB_CLOSE_DELAY=-1",
-        "rh.integration.demo-enabled=true"
+        "spring.datasource.url=jdbc:h2:mem:background_payment_test;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
+        "spring.data.redis.host=127.0.0.1",
+        "spring.data.redis.port=1"
 })
 @AutoConfigureMockMvc
-class BackgroundPaymentTest {
+class BackgroundPaymentTest extends CachedRouteTestSupport {
+    @Autowired DriverEligibilityService eligibility;
+    @Autowired AuthService auth;
 
     @Autowired MockMvc http;
     @Autowired ObjectMapper json;
-    @Autowired StringRedisTemplate redis;
-
-    @BeforeEach
-    void cleanRedis() {
-        // 有 Redis 时清理历史序号/GEO；无 Redis 时业务侧已有 MySQL 降级，测试不应因此失败。
-        try {
-            var keys = redis.keys("dispatch:seq:*");
-            if (keys != null && !keys.isEmpty()) redis.delete(keys);
-            var geo = redis.keys("geo:drivers:*");
-            if (geo != null && !geo.isEmpty()) redis.delete(geo);
-        } catch (RuntimeException ignored) {
-            // Redis 是可选依赖：CI runner 或本地未启动时跳过清理
-        }
-    }
+    @Autowired org.springframework.jdbc.core.JdbcTemplate db;
 
     @Test
     void driverCanTakeNextOrderWhilePreviousAwaitsPayment() throws Exception {
@@ -63,8 +51,7 @@ class BackgroundPaymentTest {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         String bearer = "Bearer " + login.path("token").asText();
 
-        http.perform(post("/api/integration/demo-driver").header("Authorization", bearer))
-                .andExpect(status().isOk());
+        eligibility.approveAndBind(login.path("user").path("id").asLong(), "陕A10202", "ECONOMY");
         http.perform(put("/api/city/setting").header("Authorization", bearer)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -84,14 +71,34 @@ class BackgroundPaymentTest {
                                 """))
                 .andExpect(status().isOk());
 
-        String order1 = createAndAccept(bearer);
-        // 走到到达终点：应自动发起收款(状态7)，同时把司机释放回 ONLINE
+        String passenger = passenger("background_first");
+        String order1 = createAndAccept(bearer, passenger);
+        // 报价订单到达终点释放运力，提交实际里程后才允许收款。
         driveToDestination(bearer, order1);
+        http.perform(post("/api/pricing/orders/" + order1 + "/settle-and-request")
+                .header("Authorization", bearer).contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"distanceKm":7,"durationMinutes":15}
+                        """)).andExpect(status().isOk());
 
         JsonNode order1Detail = body(http.perform(get("/api/order/" + order1)
                 .header("Authorization", bearer)).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString());
-        assertEquals(7, order1Detail.path("data").path("status").asInt(), "第一单应自动进入待支付");
+        assertEquals(7, order1Detail.path("data").path("status").asInt(), "第一单结算后应进入待支付");
+
+        // 覆盖旧账单被近期已付款订单挤出列表的情形。
+        for (int i = 0; i < 31; i++) {
+            db.update("""
+                    INSERT INTO ride_orders(passenger_id,driver_id,city,origin_name,destination_name,distance_km,amount,status)
+                    SELECT passenger_id,driver_id,city,origin_name,destination_name,distance_km,amount,'PAID'
+                    FROM ride_orders WHERE id=?
+                    """, order1);
+        }
+        JsonNode background = body(http.perform(get("/api/order/background").header("Authorization", bearer))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).path("data");
+        assertEquals(31, background.size());
+        assertEquals(order1, background.get(30).path("orderId").asText());
+        assertEquals(7, background.get(30).path("status").asInt());
 
         JsonNode freed = body(http.perform(get("/api/work-status").header("Authorization", bearer))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
@@ -100,7 +107,7 @@ class BackgroundPaymentTest {
                 "到达终点后不应再占用当前订单");
 
         // 旧单待支付期间，司机可以立即接第二单
-        String order2 = createAndAccept(bearer);
+        String order2 = createAndAccept(bearer, passenger("background_second"));
         assertNotNull(order2);
 
         JsonNode busy = body(http.perform(get("/api/work-status").header("Authorization", bearer))
@@ -108,8 +115,11 @@ class BackgroundPaymentTest {
         assertEquals("BUSY", busy.path("data").path("workStatus").asText());
         assertEquals(order2, busy.path("data").path("currentOrderId").asText());
 
-        // 旧单的"支付完成"通知不应把司机的新单状态清掉：
-        // 这里用顾客支付路径需要账单，演示单无账单，故直接验证"旧单仍可查询、新单仍是当前单"。
+        // 第二单接单后真正完成旧单的模拟付款，验证旧单确认不会释放第二单的运力。
+        payOrder(passenger, order1, 200);
+        JsonNode paid = body(http.perform(get("/api/order/" + order1).header("Authorization", bearer))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertEquals(8, paid.at("/data/status").asInt());
         JsonNode order2Detail = body(http.perform(get("/api/order/" + order2)
                 .header("Authorization", bearer)).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString());
@@ -120,16 +130,15 @@ class BackgroundPaymentTest {
         assertEquals(order2, stillCurrent.path("data").path("orderId").asText(), "当前订单应仍为第二单");
     }
 
-    private String createAndAccept(String bearer) throws Exception {
-        JsonNode created = body(http.perform(post("/__mock__/order").header("Authorization", bearer)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"cityCode":"XIAN","originLng":108.940174,"originLat":34.341568,
-                                 "originAddress":"当前位置","destAddress":"目的地"}
-                                """))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
-        String orderId = created.path("data").path("order").path("orderId").asText();
-        assertEquals(200, created.path("data").path("dispatch").path("status").asInt());
+    private String passenger(String username) {
+        auth.register(username, "test-password-123", "PASSENGER");
+        return "Bearer " + auth.login(username, "test-password-123").get("token");
+    }
+
+    private String createAndAccept(String bearer, String passenger) throws Exception {
+        JsonNode created = bookTrip(passenger);
+        String orderId = created.get("orderId").asText();
+        assertEquals("PUSHED", created.get("dispatchStatus").asText());
 
         JsonNode detail = body(http.perform(get("/api/order/" + orderId)
                 .header("Authorization", bearer)).andExpect(status().isOk())
@@ -147,6 +156,13 @@ class BackgroundPaymentTest {
 
     private void driveToDestination(String bearer, String orderId) throws Exception {
         for (String action : new String[]{"DEPART_PICKUP", "ARRIVE_PICKUP", "BOARD", "ARRIVE_DEST"}) {
+            if (action.equals("ARRIVE_DEST")) {
+                http.perform(post("/api/point/upload").header("Authorization", bearer)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"orderId":"%s","lng":108.948874,"lat":34.351068,"seq":2}
+                                """.formatted(orderId))).andExpect(status().isOk());
+            }
             JsonNode current = body(http.perform(get("/api/order/" + orderId)
                     .header("Authorization", bearer)).andExpect(status().isOk())
                     .andReturn().getResponse().getContentAsString());

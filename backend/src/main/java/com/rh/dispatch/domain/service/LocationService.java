@@ -4,10 +4,12 @@ import com.rh.common.error.BizException;
 import com.rh.common.error.ErrorCode;
 import com.rh.common.geo.GeoMath;
 import com.rh.dispatch.config.DispatchProperties;
+import com.rh.dispatch.domain.event.DriverAvailable;
 import com.rh.dispatch.domain.event.OutboxService;
 import com.rh.dispatch.domain.model.DispatchTask;
 import com.rh.dispatch.domain.model.DriverWorkStatus;
 import com.rh.dispatch.domain.model.LocationFix;
+import com.rh.dispatch.domain.model.TaskStatus;
 import com.rh.dispatch.domain.model.WorkStatus;
 import com.rh.dispatch.infra.persistence.DispatchTaskRepository;
 import com.rh.dispatch.infra.persistence.LocationRepository;
@@ -17,7 +19,10 @@ import com.rh.dispatch.infra.redis.PushThrottle;
 import com.rh.dispatch.infra.redis.SeqGuard;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -32,7 +37,7 @@ import java.util.Map;
  * <ol>
  *   <li>采集时间超过阈值 → 丢弃（{@code STALE}）；</li>
  *   <li>Redis 序号 CAS 挡回退包（{@code SEQ_OUT_OF_ORDER}，返回 lastSeq 让客户端重置）；</li>
- *   <li>数据库 {@code (driver_id, seq)} 唯一索引兜底，重复上传按幂等成功处理。</li>
+ *   <li>数据库 {@code (driver_id, seq)} 唯一索引兜底，重复上报返回最新序号。</li>
  * </ol>
  */
 @Service
@@ -56,10 +61,12 @@ public class LocationService {
     private final PushThrottle pushThrottle;
     private final OutboxService outboxService;
     private final DispatchProperties properties;
+    private final ApplicationEventPublisher events;
 
     public LocationService(LocationRepository locationRepository, WorkStatusRepository workStatusRepository,
                            DispatchTaskRepository taskRepository, SeqGuard seqGuard, DriverGeoIndex geoIndex,
-                           PushThrottle pushThrottle, OutboxService outboxService, DispatchProperties properties) {
+                           PushThrottle pushThrottle, OutboxService outboxService, DispatchProperties properties,
+                           ApplicationEventPublisher events) {
         this.locationRepository = locationRepository;
         this.workStatusRepository = workStatusRepository;
         this.taskRepository = taskRepository;
@@ -68,8 +75,10 @@ public class LocationService {
         this.pushThrottle = pushThrottle;
         this.outboxService = outboxService;
         this.properties = properties;
+        this.events = events;
     }
 
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public UploadResult upload(String driverId, UploadCommand command) {
         if (!GeoMath.isValidLngLat(command.lng(), command.lat())) {
             throw BizException.ofField(ErrorCode.INVALID_PARAM, "lng",
@@ -78,35 +87,54 @@ public class LocationService {
 
         Instant collectedAt = command.collectedAt() == null ? Instant.now() : command.collectedAt();
         long ageSeconds = Duration.between(collectedAt, Instant.now()).getSeconds();
-        if (ageSeconds > properties.getLocationMaxAgeSeconds()) {
+        if (ageSeconds > properties.getLocationMaxAgeSeconds() || ageSeconds < -5) {
             return new UploadResult(false, "STALE", seqGuard.lastSeq(driverId));
         }
 
+        workStatusRepository.findOrCreate(driverId);
+        DriverWorkStatus status = workStatusRepository.lock(driverId);
+        if (command.orderId() != null && !command.orderId().isBlank()
+                && (status.workStatus() != WorkStatus.BUSY || !command.orderId().equals(status.currentOrderId()))) {
+            throw new BizException(ErrorCode.RESOURCE_NOT_OWNED, "只能上报当前承接订单的位置");
+        }
+        // 以司机行锁串行检查上报，即使 Redis 不可用也不能用重放或迟到的坐标覆盖当前位置。
+        var previous = locationRepository.findLastByDriver(driverId).orElse(null);
+        if (!LocationFix.usable(command.accuracyM())) {
+            return new UploadResult(false, "INACCURATE", previous == null ? 0L : previous.seq());
+        }
+        if (previous != null && command.seq() <= previous.seq()) {
+            return new UploadResult(false, "SEQ_OUT_OF_ORDER", previous.seq());
+        }
+        if (previous != null && collectedAt.isBefore(previous.collectedAt())) {
+            return new UploadResult(false, "STALE", previous.seq());
+        }
         long guard = seqGuard.tryAdvance(driverId, command.seq(), Duration.ofSeconds(SEQUENCE_TTL_SECONDS));
         if (guard != -1L) {
             // 守卫返回当前最大序号：客户端应使用 lastSeq + 1 继续
             return new UploadResult(false, "SEQ_OUT_OF_ORDER", guard);
         }
 
-        DriverWorkStatus status = workStatusRepository.findOrCreate(driverId).orElse(null);
-        String cityCode = status != null && status.hasOperatingCity() ? status.operatingCityCodes().get(0) : null;
+        String cityCode = status.hasOperatingCity() ? status.operatingCityCodes().get(0) : null;
 
         boolean inserted = locationRepository.insert(new LocationFix(
                 driverId, command.orderId(), cityCode, command.lng(), command.lat(),
                 command.accuracyM(), collectedAt, command.seq()));
 
+        if (!inserted) return new UploadResult(false, "SEQ_OUT_OF_ORDER", command.seq());
         workStatusRepository.updateLastFix(driverId, command.lng(), command.lat(), collectedAt);
 
-        if (status != null && status.workStatus() != WorkStatus.OFFLINE) {
+        if (status.workStatus() != WorkStatus.OFFLINE) {
             List<String> cities = status.hasOperatingCity() ? status.operatingCityCodes() : List.of();
             cities.forEach(city -> geoIndex.add(city, driverId, command.lng(), command.lat()));
         }
 
         if (command.orderId() != null && !command.orderId().isBlank()) {
             pushToPassenger(driverId, command.orderId(), command.lng(), command.lat(), collectedAt);
+        } else if (status.workStatus() == WorkStatus.ONLINE && status.currentOrderId() == null) {
+            events.publishEvent(new DriverAvailable(driverId));
         }
 
-        return new UploadResult(true, inserted ? null : "DUPLICATE", command.seq());
+        return new UploadResult(true, null, command.seq());
     }
 
     /**
@@ -116,11 +144,9 @@ public class LocationService {
      * 按订单节流，避免 SSE 被位置事件淹没。</p>
      */
     private void pushToPassenger(String driverId, String orderId, double lng, double lat, Instant collectedAt) {
-        if (!pushThrottle.acquire(orderId, properties.getLocationPushThrottleMs())) {
-            return;
-        }
         DispatchTask task = taskRepository.findActiveByOrderId(orderId).orElse(null);
-        if (task == null || task.passengerId() == null) {
+        if (task == null || task.status() != TaskStatus.ACCEPTED || !driverId.equals(task.driverId())
+                || task.passengerId() == null || !pushThrottle.acquire(orderId, properties.getLocationPushThrottleMs())) {
             return;
         }
 

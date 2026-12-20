@@ -1,0 +1,68 @@
+/* 登录后的公共导航。业务页面保留自己的表单与地图样式。 */
+#workspace[hidden], #appHeader[hidden], body > #notice:empty { display:none !important; }
+#appHeader {
+  display:block; background:white; color:#202b35; border-bottom:1px solid #e5e4e0;
+  font:14px/1.5 "Microsoft YaHei UI", "PingFang SC", sans-serif;
+}
+#appHeader * { box-sizing:border-box; }
+#appHeader .topbar, #appHeader .brand, #appHeader .profile,
+#appHeader #identity, #appHeader nav, #appHeader nav a {
+  display:flex; align-items:center; white-space:nowrap;
+}
+#appHeader .topbar {
+  margin:auto; padding:0 3%; max-width:1440px; min-height:64px;
+  gap:clamp(20px, 3vw, 48px); flex-wrap:nowrap;
+}
+#appHeader a { color:inherit; text-decoration:none; }
+#appHeader .brand {
+  font-weight:800; font-size:21px; gap:11px; flex:none;
+  transform:skewX(-8deg); color:#202b35;
+}
+#appHeader .brand i { display:flex; transform:skewX(-17deg); gap:2px; }
+#appHeader .brand i::before, #appHeader .brand i::after {
+  content:''; width:9px; height:19px; background:#c94c36; border-radius:5px 5px 0 0;
+}
+#appHeader .brand i::after { transform:translateY(2px); border-radius:0 0 5px 5px; }
+#appHeader nav {
+  position:relative; gap:clamp(15px, 2vw, 32px); align-self:stretch; min-width:0;
+  overflow-x:auto; scrollbar-width:none; color:#586571; flex-wrap:nowrap;
+}
+#appHeader nav::-webkit-scrollbar { display:none; }
+#appHeader nav a { position:relative; height:100%; flex:none; }
+#appHeader nav [aria-current] { color:#202b35; font-weight:650; }
+#appHeader nav [aria-current]::after {
+  content:''; position:absolute; left:0; right:0; bottom:0; height:3px; background:#c94c36;
+}
+#appHeader .profile { min-width:0; margin-left:auto; gap:14px; font-size:13px; }
+#appHeader #identity { min-width:0; gap:9px; max-width:174px; }
+#appHeader #identity span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#appHeader #identity::before {
+  display:grid; place-items:center; flex:none; border-radius:50%; width:32px; height:32px;
+  font-weight:650; background:#f9ded1; content:attr(data-initial); color:#873b29;
+}
+#appHeader .settings { color:#ad3b28; flex:none; }
+#appHeader #logout {
+  width:auto; padding:6px 0; min-height:36px; background:none; color:#626e76;
+  cursor:pointer; border:0; font:inherit; flex:none;
+}
+#appHeader a:hover, #appHeader #logout:hover { color:#ad3b28; }
+body > #notice:not(:empty) { padding:14px 3%; color:#ad3b28; background:#fff1ec; }
+body > #notice button { background:transparent; border:0; color:inherit; float:right; }
+#appHeader #driverOffer:not([hidden]) {
+  display:block; padding:10px 16px; text-align:center; font-weight:600;
+  color:white; background:#b63e28;
+}
+#appHeader ~ .rh-toast-host { top:calc(var(--ride-nav-height, 64px) + 10px); }
+@media (max-width:1150px) {
+  #appHeader .topbar { flex-wrap:wrap; gap:0; padding:0 18px; }
+  #appHeader .brand { min-height:52px; }
+  #appHeader nav { order:3; width:100%; height:42px; gap:22px; }
+  #appHeader .profile { max-width:calc(100% - 88px); gap:12px; }
+}
+@media (max-width:560px) {
+  #appHeader .topbar { padding-inline:14px; }
+  #appHeader #identity::before { display:none; }
+  #appHeader .profile { font-size:12px; gap:10px; }
+  #appHeader .brand { font-size:18px; }
+  #appHeader nav { font-size:13px; gap:18px; }
+}

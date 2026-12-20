@@ -1,0 +1,112 @@
+package cn.npu.ride.integration;
+
+import cn.npu.ride.ApiError;
+import cn.npu.ride.OrderService;
+import com.rh.common.error.BizException;
+import com.rh.common.geo.GeoMath;
+import com.rh.dispatch.config.DispatchProperties;
+import com.rh.dispatch.domain.event.DriverAvailable;
+import com.rh.dispatch.domain.model.DriverWorkStatus;
+import com.rh.dispatch.domain.model.WorkStatus;
+import com.rh.dispatch.domain.port.DriverQualificationPort;
+import com.rh.dispatch.infra.persistence.DispatchTaskRepository;
+import com.rh.dispatch.infra.persistence.WorkStatusRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.event.TransactionalEventListener;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.time.Instant;
+import java.util.Map;
+
+
+/** 司机先定位再出车、先出车再定位，都在提交后从现有待接订单中补派。 */
+@Service
+public class WaitingOrderMatcher {
+    private static final Logger log = LoggerFactory.getLogger(WaitingOrderMatcher.class);
+    private final TransactionTemplate tx;
+    private final NamedParameterJdbcTemplate db;
+    private final WorkStatusRepository work;
+    private final DriverQualificationPort eligibility;
+    private final DispatchTaskRepository tasks;
+    private final DispatchProperties properties;
+    private final OrderService orders;
+    private final QuotedDispatchBridge bridge;
+
+    public WaitingOrderMatcher(PlatformTransactionManager manager, NamedParameterJdbcTemplate db,
+                               WorkStatusRepository work, DriverQualificationPort eligibility,
+                               DispatchTaskRepository tasks, DispatchProperties properties, OrderService orders,
+                               QuotedDispatchBridge bridge) {
+        this.tx = new TransactionTemplate(manager);
+        tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        tx.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        this.db = db;
+        this.work = work;
+        this.eligibility = eligibility;
+        this.tasks = tasks;
+        this.properties = properties;
+        this.orders = orders;
+        this.bridge = bridge;
+    }
+
+    private record Waiting(long id, double lng, double lat) {}
+
+    @TransactionalEventListener
+    public void available(DriverAvailable event) {
+        try {
+            tx.executeWithoutResult(status -> match(event.driverId()));
+        } catch (BizException | ApiError.Failure changed) {
+            // 并发接单、取消、收车均可能使候选失效；下一次位置更新会重查。
+            log.debug("补派条件已变化 driver={}", event.driverId());
+        }
+    }
+
+    private void match(String driver) {
+        DriverWorkStatus state = work.find(driver).orElse(null);
+        if (!idle(state) || state.lastLng() == null || state.lastLat() == null || state.lastFixAt() == null
+                || state.lastFixAt().isBefore(Instant.now().minusSeconds(properties.getLocationMaxAgeSeconds()))
+                || tasks.findPushedForDriver(driver).isPresent()) return;
+        var qualification = eligibility.get(driver).orElse(null);
+        if (qualification == null || !qualification.approved() || !qualification.hasVehicle()) return;
+
+        // 仅补派真实乘客的坐标订单，排除有效任务以及该司机曾处理过的订单。
+        var candidates = db.query("""
+                SELECT o.id,o.origin_lng,o.origin_lat FROM ride_orders o
+                JOIN fare_order_quotes f ON f.order_id=o.id JOIN fare_quotes q ON q.id=f.quote_id
+                JOIN fare_rules r ON r.id=q.rule_id JOIN fare_cities c ON c.code=r.city_code AND c.enabled=TRUE
+                JOIN ride_users p ON p.id=o.passenger_id
+                WHERE o.status='WAITING' AND o.driver_id IS NULL AND r.city_code IN (:cities)
+                  AND r.vehicle_type=:vehicle AND o.origin_lng IS NOT NULL AND o.origin_lat IS NOT NULL
+                  AND o.dest_lng IS NOT NULL AND o.dest_lat IS NOT NULL
+                  AND p.username NOT LIKE '@demo-p:%'
+                  AND NOT EXISTS (
+                      SELECT 1 FROM t_dispatch_task t WHERE t.order_id=CONCAT('',o.id)
+                        AND (t.active_flag=1 OR t.driver_id=:driver))
+                ORDER BY o.id
+                """, Map.of("cities", state.operatingCityCodes(), "vehicle", qualification.carType(),
+                        "driver", driver),
+                (rs, i) -> new Waiting(rs.getLong("id"),
+                        rs.getDouble("origin_lng"), rs.getDouble("origin_lat")));
+        int maxRadius = properties.radiusForRound(properties.getMaxRounds());
+        for (var pickup : candidates) {
+            if (GeoMath.distanceMetersRounded(state.lastLng(), state.lastLat(), pickup.lng(), pickup.lat()) > maxRadius)
+                continue;
+            // 与正常派单相同，先锁订单再锁司机。并发落选时复核先前的匹配结果。
+            var order = orders.locked(pickup.id());
+            if (!"WAITING".equals(order.get("status")) || order.get("driver_id") != null) continue;
+            String id = Long.toString(pickup.id());
+            if (tasks.findActiveByOrderId(id).isPresent() || tasks.triedDrivers(id).contains(driver)) continue;
+            bridge.offer(order);
+            return;
+        }
+    }
+
+    private boolean idle(DriverWorkStatus state) {
+        return state != null && state.workStatus() == WorkStatus.ONLINE && state.currentOrderId() == null
+                && state.hasOperatingCity();
+    }
+}

@@ -9,16 +9,19 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest(properties={"spring.datasource.url=jdbc:h2:mem:pricing_test;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1"})
-class PricingTest {
+class PricingTest extends CachedRouteFixture {
+    @Autowired DriverEligibilityService eligibility;
     @Autowired PricingService fares;@Autowired AuthService auth;@Autowired OrderService orders;@Autowired JdbcTemplate db;
     AuthService.User passenger,driver;
     BigDecimal n(String v){return new BigDecimal(v);}
     @BeforeEach void setup(){
-        for(String t:new String[]{"fare_bills","fare_order_quotes","fare_quotes","fare_rules","fare_cities","ride_events","ride_orders","ride_users"})db.update("DELETE FROM "+t);
+        for(String t:new String[]{"ride_refund_receipt","ride_cancellation","ride_booking","fare_bills","fare_order_quotes","fare_quotes","fare_rules","fare_cities","ride_events","ride_orders","ride_users"})db.update("DELETE FROM "+t);
         passenger=auth.register("pricing_passenger","test-password","PASSENGER");driver=auth.register("pricing_driver","test-password","DRIVER");
+        eligibility.approveAndBind(driver.id(), "陕A10206", "STANDARD");
+        driver=auth.find(driver.id());
         fares.city("XIAN","西安",true);fares.rule("XIAN","STANDARD",n("10"),n("3"),n("2"),n("0.1"));
     }
-    @SuppressWarnings("unchecked") Map<String,Object> quote(){return (Map<String,Object>)fares.quote(passenger.id(),"XIAN","STANDARD","route-1",n("5"),n("10"));}
+    @SuppressWarnings("unchecked") Map<String,Object> quote(){return (Map<String,Object>)fares.quote(passenger.id(),"XIAN","STANDARD",cacheRoute(5000,600),n("5"),n("10"));}
     @Test void quoteAndVersionArePersistent(){
         var q=quote();assertEquals(n("15.00"),q.get("amount"));
         fares.rule("XIAN","STANDARD",n("20"),n("3"),n("2"),n("0"));
@@ -28,14 +31,14 @@ class PricingTest {
     }
     @Test void closedCityAndUnknownVehicleRejected(){fares.city("XIAN","西安",false);assertThrows(ApiError.Failure.class,this::quote);assertTrue(fares.cities(false).isEmpty());}
     @Test void quotedOrderBindsOnceAndCityCannotClose(){
-        var q=quote();String id=q.get("id").toString();var first=orders.createQuoted(passenger,id,"学校","车站");
+        var q=quote();String id=q.get("id").toString();var first=orders.createQuoted(passenger,id,"学校","车站",id);
         assertEquals(n("15.00"),first.get("amount"));
-        assertEquals(first.get("id"),orders.createQuoted(passenger,id,"学校","车站").get("id"));
-        assertThrows(ApiError.Failure.class,()->orders.createQuoted(passenger,id,"其他地点","车站"));
+        assertEquals(first.get("id"),orders.createQuoted(passenger,id,"学校","车站",id).get("id"));
+        assertThrows(ApiError.Failure.class,()->orders.createQuoted(passenger,id,"其他地点","车站",id));
         assertThrows(ApiError.Failure.class,()->fares.city("XIAN","西安",false));
     }
     @Test void finalBillUsesOriginalRuleAndProtectsAccessAndRetry(){
-        var q=quote();long id=((Number)orders.create(passenger,"西安","学校","车站",n("5")).get("id")).longValue();
+        var q=quote();long id=legacyOrder(passenger,"STANDARD",5);
         db.update("UPDATE ride_orders SET driver_id=?,status='FINISHED' WHERE id=?",driver.id(),id);
         fares.rule("XIAN","STANDARD",n("100"),n("0"),n("10"),n("0"));
         String quote=q.get("id").toString();
@@ -50,7 +53,7 @@ class PricingTest {
     }
     @Test void expiredQuoteCannotSettle(){
         var q=quote();db.update("UPDATE fare_quotes SET expires_at=DATEADD('MINUTE',-1,CURRENT_TIMESTAMP) WHERE id=?",q.get("id"));
-        long id=((Number)orders.create(passenger,"西安","学校","车站",n("5")).get("id")).longValue();
+        long id=legacyOrder(passenger,"STANDARD",5);
         db.update("UPDATE ride_orders SET driver_id=?,status='FINISHED' WHERE id=?",driver.id(),id);
         assertThrows(ApiError.Failure.class,()->fares.settle(driver,id,q.get("id").toString(),n("5"),n("10")));
     }

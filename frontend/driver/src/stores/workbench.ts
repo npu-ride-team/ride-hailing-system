@@ -1,8 +1,9 @@
 import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
-import { get, post, put, humanize, ApiError } from '@rh/api';
+import { get, post, put, http, humanize, ApiError } from '@rh/api';
 import type { DispatchTask, OrderBrief, WorkStatusView } from '@rh/api';
 import { toast } from '@rh/ui-mobile';
+import { usePosition } from './position';
 
 export type Phase = 'BOOT' | 'OFFLINE' | 'IDLE' | 'PUSHED' | 'PICKUP' | 'ARRIVED' | 'TRIP' | 'SETTLE' | 'DONE';
 
@@ -11,6 +12,21 @@ export interface PrimaryAction {
   label: string;
   hint?: string;
   disabled?: boolean;
+}
+
+interface DriverStats {
+  todayOrderCount: number;
+  todayIncomeFen: number;
+  cancelledCount: number;
+  onlineSeconds: number;
+}
+interface Eligibility {
+  approved: boolean;
+  eligible: boolean;
+  disabled: boolean;
+  disabledReason?: string;
+  plateNo?: string;
+  vehicleType?: string;
 }
 
 /**
@@ -27,6 +43,9 @@ export const useWorkbench = defineStore('workbench', () => {
   const workStatus = ref<WorkStatusView | null>(null);
   const order = ref<OrderBrief | null>(null);
   const task = ref<DispatchTask | null>(null);
+  const position = usePosition();
+  const statistics = ref<DriverStats | null>(null);
+  const eligibility = ref<Eligibility | null>(null);
   // 后台挂起的单（已到达终点/待支付/已完成）：不占用运力，仅用于角标与支付结果查看
   const backgroundOrders = ref<OrderBrief[]>([]);
   const lastError = ref<string | null>(null);
@@ -59,7 +78,7 @@ export const useWorkbench = defineStore('workbench', () => {
     return workStatus.value.workStatus === 'OFFLINE' ? 'OFFLINE' : 'IDLE';
   });
 
-  const isOnline = computed(() => workStatus.value?.workStatus !== 'OFFLINE');
+  const isOnline = computed(() => Boolean(workStatus.value && workStatus.value.workStatus !== 'OFFLINE'));
 
   const primaryAction = computed<PrimaryAction | null>(() => {
     if (!order.value) return null;
@@ -71,35 +90,50 @@ export const useWorkbench = defineStore('workbench', () => {
       case 4:
         return { action: 'BOARD', label: '接到乘客' };
       case 5:
-        // 到达目的地已内含"自动发起收款"，司机到此即可结束行程、继续接单
         return { action: 'ARRIVE_DEST', label: '到达目的地' };
       default:
         return null;
     }
   });
 
+  let refreshVersion = 0;
   async function refresh() {
+    const version = ++refreshVersion;
     loading.value = true;
     try {
       const [status, currentOrder, currentTask, pending] = await Promise.all([
         get<WorkStatusView>('/api/work-status'),
-        get<OrderBrief | null>('/api/order/current').catch(() => null),
-        get<DispatchTask | null>('/api/dispatch/tasks/current').catch(() => null),
-        get<OrderBrief[]>('/api/order/background').catch(() => []),
+        get<OrderBrief | null>('/api/order/current'),
+        get<DispatchTask | null>('/api/dispatch/tasks/current'),
+        get<OrderBrief[]>('/api/order/background'),
       ]);
+      if (version !== refreshVersion) return;
       workStatus.value = status;
       order.value = currentOrder;
       backgroundOrders.value = pending;
       // 有进行中的订单时不再展示派单弹窗，避免 A 的停派回调延迟造成重复提示
-      task.value = currentOrder ? null : currentTask;
+      task.value = !currentOrder && status.workStatus === 'ONLINE' && currentTask
+        && Date.parse(currentTask.expiresAt) - Date.now() >= 500 ? currentTask : null;
+      // 统计和车辆信息单独刷新，不能让统计查询超时吞掉派单的响应时间。
+      void get<DriverStats>('/api/bill/statistics').then(data => {
+        if (version === refreshVersion) statistics.value = data;
+      }).catch(() => {
+        if (version === refreshVersion) statistics.value = null;
+      });
+      void http.get<Eligibility>('/api/driver/eligibility').then(({ data }) => {
+        if (version === refreshVersion) eligibility.value = data;
+      }).catch(() => {
+        if (version === refreshVersion) eligibility.value = null;
+      });
       lastError.value = null;
     } catch (error) {
+      if (version !== refreshVersion) return;
       lastError.value = humanize(error);
       if (error instanceof ApiError && error.httpStatus === 401) {
         toast('登录已失效，请重新登录', 'error');
       }
     } finally {
-      loading.value = false;
+      if (version === refreshVersion) loading.value = false;
     }
   }
 
@@ -126,6 +160,7 @@ export const useWorkbench = defineStore('workbench', () => {
   const goOffline = () => setOnlineTarget(false);
 
   async function setCities(cityCodes: string[]) {
+    if (actionPending.value) return false;
     actionPending.value = true;
     try {
       await put('/api/city/setting', {
@@ -137,6 +172,7 @@ export const useWorkbench = defineStore('workbench', () => {
       return true;
     } catch (error) {
       handleError(error);
+      await refresh();
       return false;
     } finally {
       actionPending.value = false;
@@ -148,7 +184,10 @@ export const useWorkbench = defineStore('workbench', () => {
     if (!task.value || actionPending.value) return;
     actionPending.value = true;
     try {
-      const detail = await get<OrderBrief>(`/api/order/${task.value.orderId}`);
+      const offer = task.value;
+      const detail = await get<OrderBrief>(`/api/order/${offer.orderId}`);
+      if (task.value?.attemptId !== offer.attemptId || detail.status !== 1
+          || Date.parse(offer.expiresAt) <= Date.now()) throw Error('派单已更新，请重新确认');
       await put('/api/order', {
         orderId: detail.orderId,
         action: 'ACCEPT',
@@ -160,6 +199,29 @@ export const useWorkbench = defineStore('workbench', () => {
       handleError(error);
       await refresh();
     } finally {
+      actionPending.value = false;
+    }
+  }
+
+  async function cancelCurrent() {
+    const ride = order.value;
+    if (!ride || ride.status >= 5 || actionPending.value) return;
+    const reason = window.prompt(`确认取消订单 #${ride.orderId}？请输入原因（${ride.status >= 3 ? '必填' : '选填'}）`);
+    if (reason === null) return;
+    if (ride.status >= 3 && !reason.trim()) {
+      toast('已出发接驾，请填写取消原因', 'error');
+      return;
+    }
+    actionPending.value = true;
+    try {
+      await http.post(`/api/orders/${ride.orderId}/cancel`, null, {
+        params: { reason: reason.trim(), expectedVersion: ride.version },
+      });
+      toast('订单已取消', 'info');
+    } catch (error) {
+      handleError(error);
+    } finally {
+      await refresh();
       actionPending.value = false;
     }
   }
@@ -181,16 +243,25 @@ export const useWorkbench = defineStore('workbench', () => {
   }
 
   async function performAction(action: string) {
-    if (!order.value || actionPending.value) return;
+    const current = order.value;
+    if (!current || actionPending.value || position.sending || primaryAction.value?.action !== action) return;
     actionPending.value = true;
     try {
+      if (action === 'ARRIVE_PICKUP' || action === 'BOARD' || action === 'ARRIVE_DEST') {
+        const sameTrip = () => isOnline.value && order.value?.orderId === current.orderId
+          && order.value?.version === current.version;
+        if (current.originLng == null || current.originLat == null || current.destLng == null || current.destLat == null)
+          throw Error('订单缺少路线坐标，请联系管理员核对。');
+        const accepted = await position.report(current.orderId, sameTrip);
+        if (!sameTrip()) throw Error('行程状态已变化，请查看最新订单。');
+        if (!accepted) throw Error(position.issue || '定位未更新，请重新获取设备定位。');
+      }
       const result = await put<{ status: number; version: number }>('/api/order', {
-        orderId: order.value.orderId,
+        orderId: current.orderId,
         action,
-        expectedVersion: order.value.version,
+        expectedVersion: current.version,
       });
-      toast(`操作成功：${actionLabel(action)}`, 'success');
-      order.value = { ...order.value, status: result.status, version: result.version };
+      toast(result.status === 6 ? '已到达目的地，请核对实际行程并结算' : `已${actionLabel(action)}`, 'success');
       await refresh();
     } catch (error) {
       // 绝不乐观推进：失败一律以服务端为准
@@ -203,10 +274,6 @@ export const useWorkbench = defineStore('workbench', () => {
 
   function handleError(error: unknown) {
     if (error instanceof ApiError) {
-      if (error.isConflict) {
-        toast('订单状态已变化，正在刷新…', 'error');
-        return;
-      }
       if (error.code === 'DRIVER_NOT_APPROVED' || error.code === 'DRIVER_DISABLED') {
         toast(error.message, 'error');
         return;
@@ -240,6 +307,7 @@ export const useWorkbench = defineStore('workbench', () => {
 
   function clearTask() {
     task.value = null;
+    if (!actionPending.value && !document.hidden) void refresh();
   }
 
   return {
@@ -248,6 +316,8 @@ export const useWorkbench = defineStore('workbench', () => {
     workStatus,
     order,
     task,
+    statistics,
+    eligibility,
     backgroundOrders,
     pendingCount,
     phase,
@@ -259,6 +329,7 @@ export const useWorkbench = defineStore('workbench', () => {
     goOffline,
     setCities,
     acceptTask,
+    cancelCurrent,
     rejectTask,
     performAction,
     clearTask,

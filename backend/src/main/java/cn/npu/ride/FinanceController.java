@@ -12,11 +12,29 @@ public class FinanceController {
     public FinanceController(AuthService auth,FinanceService money){this.auth=auth;this.money=money;}
     public record Pay(@NotBlank @Size(max=80) String requestKey,@NotBlank String channel,@NotBlank String outcome){}
     public record Preference(@NotBlank String channel){}
+    public record PayoutAccount(@NotBlank @Size(max=80) String accountLabel,
+                                @NotBlank @Size(max=72) String password) {}
     public record Topup(@Positive long ownerId,@NotNull @DecimalMin("0.01") @DecimalMax("9999999.99") @Digits(integer=7,fraction=2) BigDecimal amount,@NotBlank @Size(max=80) String requestKey,@NotBlank @Size(max=72) String password){}
     public record Withdrawal(@NotNull @DecimalMin("0.01") @DecimalMax("9999999.99") @Digits(integer=7,fraction=2) BigDecimal amount,@NotBlank @Size(max=80) String accountLabel,@NotBlank @Size(max=80) String requestKey,@NotBlank @Size(max=72) String password){}
     public record Decision(@NotNull Boolean approved,@NotBlank @Size(max=72) String password){}
     public record Refund(@NotNull @DecimalMin("0.01") @DecimalMax("9999999.99") @Digits(integer=7,fraction=2) BigDecimal amount,@NotBlank @Size(max=80) String requestKey,@NotBlank @Size(max=200) String reason,@NotBlank @Size(max=72) String password){}
     @GetMapping("/wallet") public Object wallet(@RequestHeader(value="Authorization",required=false)String a){return money.wallet(auth.user(a));}
+    @GetMapping("/orders/{id}/checkout")
+    public FinanceService.Checkout checkout(@RequestHeader(value="Authorization", required=false) String bearer,
+                                            @PathVariable long id) {
+        return money.checkout(auth.user(bearer), id);
+    }
+
+    @GetMapping("/payout-account")
+    public Object payoutAccount(@RequestHeader(value="Authorization", required=false) String bearer) {
+        return money.payoutAccount(auth.user(bearer));
+    }
+
+    @PutMapping("/payout-account")
+    public Object bindPayoutAccount(@RequestHeader(value="Authorization", required=false) String bearer,
+                                    @Valid @RequestBody PayoutAccount account) {
+        return money.bindPayoutAccount(auth.user(bearer), account.accountLabel(), account.password());
+    }
     @GetMapping("/ledger") public Object ledger(@RequestHeader(value="Authorization",required=false)String a){return money.ledger(auth.user(a));}
     @GetMapping("/summary") public Object summary(@RequestHeader(value="Authorization",required=false)String a){return money.summary(auth.user(a));}
     @PutMapping("/preference") public Object preference(@RequestHeader(value="Authorization",required=false)String a,@Valid @RequestBody Preference r){return money.preference(auth.user(a),r.channel());}

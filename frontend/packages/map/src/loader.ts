@@ -41,10 +41,10 @@ export function loadAmap(): Promise<any> {
 import { wgs84ToGcj02 } from './coord';
 
 /** 定位失败的原因，用于给用户可操作的提示（而不是笼统的"定位失败"）。 */
-export type LocateFailure = 'unsupported' | 'insecure' | 'denied' | 'unavailable' | 'timeout';
+export type LocateFailure = 'unsupported' | 'insecure' | 'denied' | 'unavailable' | 'timeout' | 'stale' | 'inaccurate';
 
 export type LocateResult =
-  | { ok: true; lng: number; lat: number; accuracy?: number }
+  | { ok: true; lng: number; lat: number; accuracy: number; timestamp: number }
   | { ok: false; reason: LocateFailure };
 
 /**
@@ -68,12 +68,27 @@ export function locate(): Promise<LocateResult> {
 
     navigator.geolocation.getCurrentPosition(
       (position) => {
-        const converted = wgs84ToGcj02(position.coords.longitude, position.coords.latitude);
+        const { longitude, latitude, accuracy } = position.coords;
+        const age = Date.now() - position.timestamp;
+        // 能返回坐标并不代表该点能用于派单，例如桌面浏览器可能只提供数百公里精度的网络位置。
+        if (!Number.isFinite(accuracy) || accuracy < 0 || accuracy > 200 ||
+            !Number.isFinite(longitude) || Math.abs(longitude) > 180 ||
+            !Number.isFinite(latitude) || Math.abs(latitude) > 90 ||
+            (longitude === 0 && latitude === 0)) {
+          resolve({ ok: false, reason: 'inaccurate' });
+          return;
+        }
+        if (!Number.isFinite(age) || age < -5000 || age > 60_000) {
+          resolve({ ok: false, reason: 'stale' });
+          return;
+        }
+        const converted = wgs84ToGcj02(longitude, latitude);
         resolve({
           ok: true,
           lng: converted.lng,
           lat: converted.lat,
-          accuracy: position.coords.accuracy,
+          accuracy,
+          timestamp: position.timestamp,
         });
       },
       (error) => {
@@ -85,7 +100,7 @@ export function locate(): Promise<LocateResult> {
               : 'timeout';
         resolve({ ok: false, reason });
       },
-      { enableHighAccuracy: true, timeout: 8000, maximumAge: 10_000 },
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 },
     );
   });
 }

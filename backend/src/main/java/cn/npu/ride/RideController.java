@@ -1,11 +1,11 @@
 package cn.npu.ride;
 
-import java.math.BigDecimal;
 import java.util.*;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.*;
+import cn.npu.ride.integration.QuotedDispatchBridge;
 import static cn.npu.ride.AuthService.role;
 import static cn.npu.ride.ApiError.require;
 
@@ -13,26 +13,90 @@ import static cn.npu.ride.ApiError.require;
 @RequestMapping("/api")
 public class RideController {
     private final AuthService auth;private final OrderService orders;private final JdbcTemplate db;
-    public RideController(AuthService auth,OrderService orders,JdbcTemplate db){this.auth=auth;this.orders=orders;this.db=db;}
-    public record Register(@NotBlank @Pattern(regexp="[a-zA-Z0-9_]{3,40}") String username,@NotBlank @Size(min=8,max=72) String password,@NotBlank String role){}
+    private final QuotedDispatchBridge dispatch;
+    private final DriverEligibilityService eligibility;
+    public RideController(AuthService auth,OrderService orders,JdbcTemplate db, QuotedDispatchBridge dispatch,
+                          DriverEligibilityService eligibility) {
+        this.eligibility = eligibility;
+        this.auth=auth;
+        this.orders=orders;
+        this.db=db;
+        this.dispatch=dispatch;
+    }
+    public record Register(String username, String password, String role, String nickname, String confirmPassword) {}
+    public record Profile(String nickname) {}
+    public record PasswordChange(String currentPassword, String newPassword, String confirmPassword) {}
     public record Login(@NotBlank @Size(max=40) String username,@NotBlank @Size(max=72) String password){}
-    public record NewOrder(@NotBlank @Size(max=40) String city,@NotBlank @Size(max=120) String origin,@NotBlank @Size(max=120) String destination,@NotNull @DecimalMin("0.1") @DecimalMax("200") @Digits(integer=3,fraction=2) BigDecimal distanceKm){}
     public record Online(@NotNull Boolean online){}
-    public record QuotedOrder(@NotBlank @Size(max=36) String quoteId,@NotBlank @Size(max=120) String origin,@NotBlank @Size(max=120) String destination){}
-    @PostMapping("/quoted-orders") public Object quotedOrder(@RequestHeader(value="Authorization",required=false)String a,@Valid @RequestBody QuotedOrder r){return orders.createQuoted(auth.user(a),r.quoteId(),r.origin(),r.destination());}
+    @PostMapping("/orders/{id}/redispatch")
+    public Object redispatch(@RequestHeader(value="Authorization",required=false) String bearer, @PathVariable long id) {
+        var passenger = auth.user(bearer);
+        role(passenger, "PASSENGER");
+        var order = orders.detail(passenger, id);
+        require("WAITING".equals(order.get("status")),409,"该订单不再等待接单");
+        require(order.get("origin_lng") != null,409,"该订单没有可用的上车点坐标");
+        return dispatch.dispatch(order);
+    }
     @GetMapping("/health") public Object health(){db.queryForObject("SELECT 1",Integer.class);return Map.of("status","UP","mode","local-integration","payment","SIMULATED");}
-    @PostMapping("/auth/register") public Object register(@Valid @RequestBody Register r){return auth.register(r.username(),r.password(),r.role());}
+    @GetMapping("/auth/username-available")
+    public Map<String, Boolean> usernameAvailable(@RequestParam String username) {
+        return Map.of("available", auth.usernameAvailable(username));
+    }
+
+    @PostMapping("/auth/register")
+    public AuthService.User register(@RequestBody Register request) {
+        return auth.register(request.username(), request.password(), request.role(),
+                request.nickname(), request.confirmPassword());
+    }
+
+    @PutMapping("/auth/profile")
+    public AuthService.User updateProfile(@RequestHeader(value = "Authorization", required = false) String bearer,
+                                          @RequestBody Profile request) {
+        return auth.updateNickname(auth.user(bearer), request.nickname());
+    }
+
+    @PutMapping("/auth/password")
+    public Map<String, Boolean> changePassword(@RequestHeader(value = "Authorization", required = false) String bearer,
+                                               @RequestBody PasswordChange request) {
+        auth.changePassword(auth.user(bearer), request.currentPassword(), request.newPassword(), request.confirmPassword());
+        return Map.of("changed", true);
+    }
+
     @PostMapping("/auth/login") public Object login(@Valid @RequestBody Login r){return auth.login(r.username(),r.password());}
     @PostMapping("/auth/logout") public void logout(@RequestHeader(value="Authorization",required=false)String a){auth.logout(a);}
     @GetMapping("/auth/me") public Object me(@RequestHeader(value="Authorization",required=false)String a){return auth.user(a);}
-    @GetMapping("/fare/estimate") public Object estimate(@RequestHeader(value="Authorization",required=false)String a,@RequestParam BigDecimal distanceKm){auth.user(a);return Map.of("amount",orders.estimate(distanceKm),"simulated",true,"rule","起步10元含3公里，超出每公里2元");}
-    @PostMapping("/orders") public Object create(@RequestHeader(value="Authorization",required=false)String a,@Valid @RequestBody NewOrder r){return orders.create(auth.user(a),r.city(),r.origin(),r.destination(),r.distanceKm());}
     @GetMapping("/orders") public Object list(@RequestHeader(value="Authorization",required=false)String a){return orders.list(auth.user(a));}
     @GetMapping("/orders/available") public Object available(@RequestHeader(value="Authorization",required=false)String a){return orders.available(auth.user(a));}
     @GetMapping("/orders/{id}") public Object detail(@RequestHeader(value="Authorization",required=false)String a,@PathVariable long id){return orders.detail(auth.user(a),id);}
     @GetMapping("/orders/{id}/events") public Object events(@RequestHeader(value="Authorization",required=false)String a,@PathVariable long id){return orders.events(auth.user(a),id);}
-    @PostMapping("/orders/{id}/{action}") public Object action(@RequestHeader(value="Authorization",required=false)String a,@PathVariable long id,@PathVariable String action){return orders.action(auth.user(a),id,action);}
+    @PostMapping("/orders/{id}/cancel")
+    public Object cancel(@RequestHeader(value="Authorization",required=false) String bearer,
+                         @PathVariable long id, @RequestParam(required=false) Long expectedVersion,
+                         @RequestParam(required=false) String reason) {
+        var user = auth.user(bearer);
+        // 旧端无版本的取消只能撤回仍然在等待的订单，避免与接单同时成功。
+        if (expectedVersion == null) return orders.action(user, id, "cancel");
+        return orders.cancel(user, id, expectedVersion, reason);
+    }
+
+    @PostMapping("/orders/{id}/{action}")
+    public Object action(@RequestHeader(value="Authorization",required=false) String bearer,
+                         @PathVariable long id, @PathVariable String action) {
+        var user = auth.user(bearer);
+        require(!"pay".equals(action),409,"请在支付与钱包中核对账单后支付");
+        return orders.action(user,id,action);
+    }
     @PutMapping("/driver/online") public Object online(@RequestHeader(value="Authorization",required=false)String a,@Valid @RequestBody Online r){orders.online(auth.user(a),r.online());return auth.user(a);}
-    @GetMapping("/admin/drivers") public Object drivers(@RequestHeader(value="Authorization",required=false)String a){role(auth.user(a),"ADMIN");return db.queryForList("SELECT id,username,approved,online FROM ride_users WHERE role='DRIVER' ORDER BY id");}
-    @PostMapping("/admin/drivers/{id}/approve") public Object approve(@RequestHeader(value="Authorization",required=false)String a,@PathVariable long id){role(auth.user(a),"ADMIN");require(db.update("UPDATE ride_users SET approved=TRUE WHERE id=? AND role='DRIVER'",id)==1,404,"司机不存在");return Map.of("approved",true);}
+    @GetMapping("/admin/drivers")
+    public Object drivers(@RequestHeader(value="Authorization",required=false) String bearer) {
+        role(auth.user(bearer),"ADMIN");
+        return eligibility.drivers();
+    }
+    @PostMapping("/admin/drivers/{id}/approve")
+    public Object approve(@RequestHeader(value="Authorization",required=false) String bearer,
+                          @PathVariable long id, @Valid @RequestBody(required=false) DriverEligibilityController.Vehicle vehicle) {
+        role(auth.user(bearer),"ADMIN");
+        return eligibility.approveAndBind(id, vehicle == null ? null : vehicle.plateNo(),
+                vehicle == null ? null : vehicle.vehicleType());
+    }
 }

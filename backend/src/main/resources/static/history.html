@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>订单记录 · 行间</title>
+    <link rel="stylesheet" href="/app.css" />
+    <link rel="stylesheet" href="/history.css" />
+  </head>
+  <body>
+    <header id="appHeader" hidden></header>
+    <main class="container">
+      <div id="notice" role="status"></div>
+      <section id="workspace" hidden>
+        <div class="section-title">
+          <h1 id="historyTitle">订单记录</h1>
+          <button type="button" id="historyRefresh" class="secondary">刷新订单</button>
+        </div>
+        <article id="driverToday" hidden>
+          <h2>今日收入明细</h2>
+          <dl id="historyStats"></dl>
+          <p class="muted" id="statsInfo"></p>
+        </article>
+        <article>
+          <form id="historyFilters">
+            <label
+              >订单状态
+              <select id="historyStatus" name="status">
+                <option value="ALL">全部</option>
+                <option value="ACTIVE">进行中</option>
+                <option value="COMPLETED">行程已完成</option>
+                <option value="CANCELLED">已取消</option>
+                <optgroup label="具体进度">
+                  <option value="WAITING">等待接单</option>
+                  <option value="ACCEPTED">已接单</option>
+                  <option value="PICKING_UP">前往接驾</option>
+                  <option value="ARRIVED">已到上车点</option>
+                  <option value="IN_PROGRESS">行程中</option>
+                  <option value="FINISHED">已到终点</option>
+                  <option value="PAYMENT_REQUESTED">待支付</option>
+                  <option value="PAID">已支付</option>
+                </optgroup>
+              </select>
+            </label>
+            <label>开始日期<input type="date" id="historyFrom" name="from" /></label>
+            <label>结束日期<input type="date" id="historyTo" name="to" /></label>
+            <label
+              >订单编号
+              <input
+                id="historyOrderId"
+                name="orderId"
+                placeholder="输入编号"
+                inputmode="numeric"
+                maxlength="19"
+                pattern="[1-9][0-9]*"
+                title="请输入正整数"
+              />
+            </label>
+            <label id="passengerFilter" hidden
+              >乘客账号
+              <input
+                id="historyPassenger"
+                name="passenger"
+                placeholder="完整用户名"
+                maxlength="40"
+                disabled
+              />
+            </label>
+            <div class="buttons">
+              <button id="historySearch" type="submit">查询</button>
+              <button class="secondary" type="reset">重置</button>
+            </div>
+          </form>
+          <p class="muted">最近 12 个月的订单 · 按下单时间倒序 · 北京时间</p>
+          <div id="historyList"></div>
+          <p id="historyInfo" role="status" class="muted"></p>
+          <button type="button" id="historyMore" class="secondary" hidden>加载更多</button>
+        </article>
+        <dialog id="historyDetail" aria-labelledby="detailHeading">
+          <div class="section-title">
+            <h2 id="detailHeading">订单详情</h2>
+            <form method="dialog"><button class="plain" autofocus>关闭</button></form>
+          </div>
+          <p id="detailStatus" role="status"></p>
+          <dl id="historyFacts"></dl>
+          <ol id="historyTimeline"></ol>
+          <details id="historyCancel" hidden>
+            <summary>取消订单</summary>
+            <form id="historyCancelForm">
+              <label>
+                <span id="historyReasonLabel">取消原因</span>
+                <input id="historyReason" name="reason" maxlength="200" autocomplete="off"
+                  placeholder="最多 200 字，请勿填写联系方式等个人信息" />
+              </label>
+              <button type="submit" id="confirmHistoryCancel">确认取消订单</button>
+            </form>
+          </details>
+          <p id="historyCancelError" role="alert"></p>
+          <div class="section-title">
+            <button type="button" id="reloadDetail" class="secondary">刷新详情</button>
+            <a id="historyContinue" hidden></a>
+            <a id="historyTrack" hidden>查看行程轨迹</a>
+            <a id="historyReport" hidden>查看电子行程单</a>
+            <a href="/finance.html" id="historyFinance" hidden>查看支付与退款</a>
+          </div>
+        </dialog>
+      </section>
+    </main>
+    <script src="/ui.js"></script>
+    <script src="/history.js"></script>
+  </body>
+</html>

@@ -68,8 +68,7 @@ public class InternalDispatchController {
                 request.distanceMeters(),
                 request.durationSeconds(),
                 request.estimatedAmountFen(),
-                request.ttlSeconds(),
-                null));
+                request.ttlSeconds()));
 
         DispatchTask task = result.task();
         Map<String, Object> data = new LinkedHashMap<>();

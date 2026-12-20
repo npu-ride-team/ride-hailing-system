@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>司机审核 · 行间</title>
+    <link rel="stylesheet" href="/app.css" />
+  </head>
+  <body>
+    <header id="appHeader" hidden></header>
+    <main class="container">
+      <div id="notice" role="status"></div>
+      <section id="workspace" hidden>
+        <article id="adminPanel" hidden>
+          <div class="section-title">
+            <h1>司机审核</h1>
+            <button type="button" id="refresh" class="secondary">刷新列表</button>
+          </div>
+          <p class="muted">司机通过审核并绑定测试车辆后，方可出车。换绑、解绑或禁止运营前需先收车。</p>
+          <div id="drivers"></div>
+        </article>
+      </section>
+    </main>
+    <dialog id="review" aria-labelledby="reviewTitle">
+      <form id="reviewForm">
+        <h2 id="reviewTitle"></h2>
+        <p id="reviewTarget"></p>
+        <section id="vehicleFields">
+          <label>测试车牌
+            <input name="plateNo" maxlength="8" autocomplete="off" placeholder="例如 陕A12345" />
+          </label>
+          <label>车型
+            <select name="vehicleType">
+              <option value="ECONOMY">经济型</option>
+              <option value="STANDARD">标准型</option>
+              <option value="PREMIUM">舒适型</option>
+            </select>
+          </label>
+        </section>
+        <label id="disableReason">禁止原因（可选）<input name="reason" maxlength="120" /></label>
+        <p class="muted" id="reviewHint"></p>
+        <p id="reviewError" role="alert"></p>
+        <div class="buttons">
+          <button type="button" class="secondary" id="closeReview">取消</button>
+          <button type="submit" id="confirmReview">确认</button>
+        </div>
+      </form>
+    </dialog>
+    <script src="/ui.js"></script>
+    <script src="/driver-review.js"></script>
+  </body>
+</html>

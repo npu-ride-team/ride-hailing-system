@@ -6,6 +6,9 @@ server:
     max-connections: 2000
 
 spring:
+  config:
+    # 从仓库根目录或 backend 启动时均可读取本地地图配置。环境变量仍有更高优先级。
+    import: "optional:file:./backend/.env.local[.properties],optional:file:./.env.local[.properties]"
   application:
     name: ride-backend
   lifecycle:
@@ -70,8 +73,6 @@ rh:
       - /api/route/**
   internal:
     token: ${RH_INTERNAL_TOKEN:rh-dev-internal-token-change-me}
-  integration:
-    demo-enabled: ${RH_DEMO_ENABLED:true}
   dispatch:
     search-radius-meters: ${RH_DISPATCH_RADIUS:3000}
     radius-schedule-meters: ${RH_DISPATCH_RADIUS_SCHEDULE:3000,5000,8000}

@@ -11,11 +11,9 @@ import java.time.Instant;
 import java.util.List;
 
 /**
- * 派单超时扫描：司机 30s 未响应则任务置 {@code EXPIRED}，并触发下一轮重派
- * （半径递增 + 排除已拒/已超时司机，最多 {@code rh.dispatch.max-rounds} 轮）。
+ * 派单超时扫描：司机 30s 未响应则任务置 {@code EXPIRED}。
  *
- * <p>具体迁移与重派逻辑在 {@link DispatchEngine#expireOverdue(DispatchTask)} 中，
- * 每个任务单独一个事务，单项失败不影响同一批其他任务。</p>
+ * 各订单独立事务关闭旧轮次、尝试下一位司机。
  */
 @Component
 public class DispatchTimeoutJob {
@@ -23,11 +21,12 @@ public class DispatchTimeoutJob {
     private static final Logger log = LoggerFactory.getLogger(DispatchTimeoutJob.class);
 
     private final DispatchTaskRepository taskRepository;
-    private final DispatchEngine dispatchEngine;
 
-    public DispatchTimeoutJob(DispatchTaskRepository taskRepository, DispatchEngine dispatchEngine) {
+    private final DispatchEngine engine;
+
+    public DispatchTimeoutJob(DispatchTaskRepository taskRepository, DispatchEngine engine) {
         this.taskRepository = taskRepository;
-        this.dispatchEngine = dispatchEngine;
+        this.engine = engine;
     }
 
     @Scheduled(fixedDelayString = "${rh.dispatch.timeout-scan-interval-ms:1000}")
@@ -35,10 +34,9 @@ public class DispatchTimeoutJob {
         List<DispatchTask> expired = taskRepository.findExpired(Instant.now(), 50);
         for (DispatchTask task : expired) {
             try {
-                dispatchEngine.expireOverdue(task);
+                engine.expire(task);
             } catch (RuntimeException ex) {
-                log.warn("派单超时处理失败 orderId={} attemptId={} error={}",
-                        task.orderId(), task.attemptId(), ex.getMessage());
+                log.warn("派单超时处理失败，下轮重试 attemptId={}", task.attemptId(), ex);
             }
         }
     }

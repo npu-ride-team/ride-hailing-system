@@ -1,0 +1,241 @@
+.access-page {
+  display: grid;
+  min-height: 100svh;
+  place-items: center;
+  padding: 32px;
+}
+.access-page main {
+  width: min(1030px, 100%);
+  min-width: 0;
+}
+.access-page #access {
+  display: grid;
+  grid-template-columns: minmax(390px, 42%) 1fr;
+  padding: 0;
+  margin: 0;
+  overflow: hidden;
+  border-radius: 20px;
+  box-shadow: 0 16px 50px #41362a0a;
+}
+.access-content {
+  padding: 38px 44px 28px;
+  min-width: 0;
+}
+.access-content .brand {
+  width: fit-content;
+  margin-bottom: 32px;
+}
+.access-content h1 {
+  font-size: 20px;
+  margin-bottom: 20px;
+}
+.access-art {
+  background: #dfe9e6 url('/xian.webp') 75% center/cover no-repeat;
+}
+.access-page footer {
+  padding: 20px 0 0;
+  font-size: 12px;
+}
+.access-page:has(#role:not([hidden])) {
+  padding-block: 16px;
+}
+.access-content:has(#role:not([hidden])) {
+  padding-block: 24px 16px;
+}
+.access-content:has(#role:not([hidden])) .brand {
+  float: right;
+  margin: 0;
+}
+#accessForm:has(#role:not([hidden])) h1 {
+  margin-bottom: 16px;
+}
+.access-content:has(#role:not([hidden])) + .access-art {
+  background-position: 81% center;
+}
+#accessForm:has(#role:not([hidden])) .field {
+  margin-bottom: 10px;
+}
+#role {
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 0 0 16px;
+}
+#role legend {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+.role-choice {
+  display: flex;
+  padding: 4px;
+  background: var(--paper);
+  border-radius: 10px;
+}
+.role-choice label {
+  display: grid;
+  position: relative;
+  flex: 1;
+  height: 35px;
+  place-items: center;
+  border-radius: 7px;
+  margin: 0;
+  font-size: 14px;
+}
+.role-choice input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  min-height: 0;
+  height: 100%;
+  cursor: pointer;
+  opacity: 0;
+}
+.role-choice label:has(:checked) {
+  color: var(--pressed);
+  background: white;
+  font-weight: 650;
+  box-shadow: 0 1px 4px #41362a18;
+}
+.role-choice label:has(:focus-visible) {
+  outline: 2px solid var(--primary);
+}
+.field {
+  margin-bottom: 18px;
+}
+.field label {
+  margin: 0;
+}
+.field label span {
+  font-weight: 400;
+  margin-left: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.field input {
+  min-height: 44px;
+}
+.field input[aria-invalid='true'] {
+  border-color: var(--primary);
+}
+.field-note,
+.hint {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+  margin: 6px 0 0;
+}
+.field-note:empty,
+#feedback:empty {
+  display: none;
+}
+.field-note[data-state='error'],
+#feedback.error {
+  color: #a73020;
+}
+.field-note[data-state='ok'],
+#feedback {
+  color: var(--green);
+}
+#feedback {
+  margin: -8px 0 16px;
+  font-size: 13px;
+}
+.secret {
+  position: relative;
+}
+.secret input {
+  padding-right: 58px;
+}
+.secret button.plain {
+  position: absolute;
+  right: 7px;
+  top: 50%;
+  transform: translateY(-50%);
+  padding-inline: 8px;
+}
+.primary-action {
+  margin-top: 6px;
+  width: 100%;
+  min-height: 46px;
+}
+.change-mode {
+  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  font-size: 13px;
+}
+.change-mode button.plain {
+  color: var(--pressed);
+  font-weight: 600;
+}
+.account-page {
+  max-width: 900px;
+  margin: auto;
+}
+.account-columns {
+  display: grid;
+  grid-template-columns: 1fr 1.14fr;
+  align-items: start;
+  gap: 24px;
+}
+.account-info {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 14px 22px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 20px;
+  margin-bottom: 20px;
+}
+.account-info dt {
+  color: var(--muted);
+}
+.account-info dd {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 920px) {
+  .access-page {
+    padding: 18px 14px;
+    align-items: start;
+  }
+  .access-page main {
+    max-width: 480px;
+  }
+  .access-page #access {
+    display: flex;
+    flex-direction: column;
+  }
+  .access-content {
+    padding: 22px 24px 16px;
+  }
+  .access-content .brand {
+    margin-bottom: 20px;
+  }
+  .access-art {
+    order: -1;
+    width: 100%;
+    aspect-ratio: 2.45;
+    background-position: center 65%;
+  }
+  .access-page #access:has(#role:not([hidden])) .access-art {
+    display: none;
+  }
+  .access-page footer {
+    padding: 14px 8px;
+  }
+  .account-columns {
+    display: block;
+  }
+}
+@media (max-width: 400px) {
+  .access-content {
+    padding-inline: 18px;
+  }
+  .field input {
+    font-size: 16px;
+  }
+}

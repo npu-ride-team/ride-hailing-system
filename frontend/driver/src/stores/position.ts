@@ -1,91 +1,71 @@
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
-import { locate, type LocateFailure } from '@rh/map';
+import { humanize } from '@rh/api';
+import { locate } from '@rh/map';
+import { uploadPosition } from '../services/locationReporter';
+import { describeLocateFailure } from '../utils/locate';
 
 export interface LngLat {
   lng: number;
   lat: number;
 }
 
-const BEIJING_CENTER: LngLat = { lng: 116.397428, lat: 39.90923 };
-
-/**
- * 司机位置。
- *
- * 演示环境的两个现实问题：
- * 1. 桌面浏览器通常没有可用定位 → 失败时回落市中心坐标，仍可走完整流程；
- * 2. 需要在没有真车移动的情况下演示"接驾途中位置变化" → 提供模拟匀速移动，
- *    它产生的坐标与真实上报走同一条接口，不做前端特判。
- */
+/** 位置只来自设备采集。地图视野、上下车点和历史轨迹均不参与定位上报。 */
 export const usePosition = defineStore('position', () => {
-  const current = ref<LngLat>({ ...BEIJING_CENTER });
-  const mode = ref<'sim' | 'gps'>('sim');
-  const moving = ref(false);
-  /** 上次定位失败的原因，用来给用户可操作的提示 */
-  const lastFailure = ref<LocateFailure | null>(null);
+  const current = ref<LngLat | null>(null);
+  const located = computed(() => current.value !== null);
+  const issue = ref('');
+  const sending = ref(false);
   const accuracy = ref<number | null>(null);
-  let timer: number | null = null;
+  let revision = 0;
 
-  function set(point: LngLat) {
-    current.value = { ...point };
+  function reset() {
+    ++revision;
+    current.value = null;
+    accuracy.value = null;
+    sending.value = false;
+    issue.value = '';
   }
 
-  /**
-   * 尝试真实定位。
-   *
-   * 失败时**不假装成功**：位置保持在默认点，但把失败原因抛给调用方去提示用户
-   * （否则用户会以为"定位到北京"是系统的真实位置）。
-   */
-  async function tryGps(): Promise<{ ok: boolean; reason?: LocateFailure }> {
-    const result = await locate();
-    if (result.ok) {
-      current.value = { lng: result.lng, lat: result.lat };
-      accuracy.value = result.accuracy ?? null;
-      mode.value = 'gps';
-      lastFailure.value = null;
-      return { ok: true };
-    }
-    mode.value = 'sim';
-    lastFailure.value = result.reason;
-    return { ok: false, reason: result.reason };
-  }
-
-  /**
-   * 朝目标匀速移动（每 2s 一步）。用于演示接驾与行程中的位置上报。
-   *
-   * @param seconds 预计抵达时间，决定步数；不会真的等这么久，只是步长
-   */
-  function simulateTowards(target: LngLat, seconds = 40) {
-    stopSimulation();
-    const start = { ...current.value };
-    const deltaLng = target.lng - start.lng;
-    const deltaLat = target.lat - start.lat;
-    const steps = Math.max(6, Math.round(seconds / 2));
-    let index = 0;
-    moving.value = true;
-
-    timer = window.setInterval(() => {
-      index += 1;
-      const progress = Math.min(1, index / steps);
-      // 缓入缓出，视觉上更像真实行驶
-      const eased = progress < 0.5 ? 2 * progress * progress : 1 - Math.pow(-2 * progress + 2, 2) / 2;
-      current.value = {
-        lng: start.lng + deltaLng * eased,
-        lat: start.lat + deltaLat * eased,
-      };
-      if (progress >= 1) {
-        stopSimulation();
+  // 按钮和行程动作始终重新采样；后台查询晚于用户点击返回时丢弃旧结果。
+  async function report(orderId: string | undefined, stillCurrent: () => boolean, background = false) {
+    if (sending.value || !stillCurrent()) return false;
+    const request = ++revision;
+    if (!background) sending.value = true;
+    try {
+      const result = await locate();
+      if (request !== revision || !stillCurrent()) return false;
+      if (!result.ok) {
+        current.value = null;
+        accuracy.value = null;
+        issue.value = describeLocateFailure(result.reason);
+        return false;
       }
-    }, 2000);
-  }
-
-  function stopSimulation() {
-    if (timer !== null) {
-      window.clearInterval(timer);
-      timer = null;
+      const { lng, lat, accuracy: meters, timestamp } = result;
+      const accuracyM = Math.ceil(meters);
+      const uploaded = await uploadPosition({ lng, lat, accuracyM, timestamp }, orderId);
+      if (request !== revision || !stillCurrent()) return false;
+      if (!uploaded.accepted) {
+        if (uploaded.reason === 'INACCURATE') throw Error(describeLocateFailure('inaccurate'));
+        if (uploaded.reason === 'STALE') throw Error(describeLocateFailure('stale'));
+        if (uploaded.reason === 'SEQ_OUT_OF_ORDER') throw Error('请关闭同一司机账号的其他窗口，再更新定位。');
+        throw Error('位置未被接受，请重新获取设备定位。');
+      }
+      current.value = { lng, lat };
+      accuracy.value = accuracyM;
+      issue.value = '';
+      return true;
+    } catch (error) {
+      if (request === revision && stillCurrent()) {
+        issue.value = humanize(error);
+        current.value = null;
+        accuracy.value = null;
+      }
+      return false;
+    } finally {
+      if (request === revision) sending.value = false;
     }
-    moving.value = false;
   }
 
-  return { current, mode, moving, lastFailure, accuracy, set, tryGps, simulateTowards, stopSimulation };
+  return { current, located, issue, sending, accuracy, reset, report };
 });

@@ -15,17 +15,25 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest(properties={"spring.datasource.url=jdbc:h2:mem:money_test;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1"})
 @AutoConfigureMockMvc
-class FinanceTest {
+class FinanceTest extends CachedRouteFixture {
+    @Autowired DriverEligibilityService eligibility;
     @Autowired FinanceService money;@Autowired PricingService pricing;@Autowired OrderService orders;@Autowired AuthService auth;@Autowired JdbcTemplate db;@Autowired MockMvc http;
     AuthService.User passenger,driver,admin,other;long id;String token;
     final String password="test-password-123";
     BigDecimal n(String v){return new BigDecimal(v);}
     @BeforeEach void setup(){
-        for(String t:new String[]{"money_refunds","money_withdrawals","money_topups","money_ledger","money_payments","money_wallets","fare_bills","fare_order_quotes","fare_quotes","fare_rules","fare_cities","ride_events","ride_orders","ride_users"})db.update("DELETE FROM "+t);
+        for (String table : List.of("ride_refund_receipt", "ride_cancellation", "ride_booking",
+                "money_refunds", "money_withdrawals", "money_topups", "money_ledger", "money_payments",
+                "money_wallets", "fare_bills", "fare_order_quotes", "fare_quotes", "fare_rules",
+                "fare_cities", "ride_events", "ride_orders", "ride_users")) {
+            db.update("DELETE FROM " + table);
+        }
         passenger=auth.register("money_passenger",password,"PASSENGER");driver=auth.register("money_driver",password,"DRIVER");other=auth.register("money_other",password,"PASSENGER");auth.bootstrapAdmin("money_admin",password);admin=auth.find(db.queryForObject("SELECT id FROM ride_users WHERE username='money_admin'",Long.class));
+        eligibility.approveAndBind(driver.id(), "陕A10205", "STANDARD");
+        driver=auth.find(driver.id());
         pricing.city("XIAN","西安",true);pricing.rule("XIAN","STANDARD",n("10"),n("3"),n("2"),n("0"));
-        @SuppressWarnings("unchecked") var q=(Map<String,Object>)pricing.quote(passenger.id(),"XIAN","STANDARD","r1",n("5"),n("10"));
-        id=((Number)orders.createQuoted(passenger,q.get("id").toString(),"学校","车站").get("id")).longValue();
+        @SuppressWarnings("unchecked") var q=(Map<String,Object>)pricing.quote(passenger.id(),"XIAN","STANDARD",cacheRoute(5000,600),n("5"),n("10"));
+        id=((Number)orders.createQuoted(passenger,q.get("id").toString(),"学校","车站",q.get("id").toString()).get("id")).longValue();
         db.update("UPDATE ride_orders SET driver_id=?,status='FINISHED' WHERE id=?",driver.id(),id);
         pricing.settle(driver,id,q.get("id").toString(),n("7"),n("20"));orders.action(driver,id,"request-payment");
         token=auth.login(passenger.username(),password).get("token").toString();
@@ -55,6 +63,7 @@ class FinanceTest {
         assertEquals(1,db.queryForObject("SELECT COUNT(*) FROM money_refunds",Integer.class));
     }
     @Test void rejectedWithdrawalRestoresFundsOnce(){
+        money.bindPayoutAccount(driver, "DEMO-ACCOUNT", password);
         money.pay(passenger,id,"paid","ALIPAY","SUCCESS");
         @SuppressWarnings("unchecked") var w=(Map<String,Object>)money.withdraw(driver,n("10"),"DEMO-ACCOUNT","w1",password);
         assertEquals(w,money.withdraw(driver,n("10"),"DEMO-ACCOUNT","w1",password));assertEquals(n("8.00"),balance(driver));
@@ -62,10 +71,12 @@ class FinanceTest {
         assertThrows(ApiError.Failure.class,()->money.withdraw(driver,n("1"),"DEMO","w2","wrong-password"));
     }
     @Test void concurrentWithdrawalsNeverOverdraw() throws Exception {
+        money.bindPayoutAccount(driver, "DEMO", password);
         money.pay(passenger,id,"paid","ALIPAY","SUCCESS");var start=new CountDownLatch(1);var pool=Executors.newFixedThreadPool(2);
         try{List<Future<Boolean>> futures=new ArrayList<>();for(int i=0;i<2;i++){String key="race"+i;futures.add(pool.submit(()->{start.await();try{money.withdraw(driver,n("12"),"DEMO",key,password);return true;}catch(ApiError.Failure e){return false;}}));}start.countDown();int successes=0;for(var f:futures)if(f.get(15,TimeUnit.SECONDS))successes++;assertEquals(1,successes);assertEquals(n("6.00"),balance(driver));}finally{pool.shutdownNow();}
     }
     @Test void balanceRefundAndApprovedWithdrawalAreConsistent(){
+        money.bindPayoutAccount(driver, "DEMO", password);
         money.topup(admin,passenger.id(),n("30"),"seed",password);money.pay(passenger,id,"paid","BALANCE","SUCCESS");
         money.refund(admin,id,n("3"),"r1","部分退款",password);assertEquals(n("15.00"),balance(passenger));assertEquals(n("15.00"),balance(driver));
         @SuppressWarnings("unchecked") var w=(Map<String,Object>)money.withdraw(driver,n("10"),"DEMO","w1",password);

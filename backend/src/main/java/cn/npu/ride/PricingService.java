@@ -23,7 +23,13 @@ public class PricingService {
             try { db.update("INSERT INTO fare_cities(code,name,enabled) VALUES (?,?,?)",code,name,enabled); }
             catch(org.springframework.dao.DuplicateKeyException e){throw new ApiError.Failure(409,"城市编码或名称已存在");}
         } else {
-            if(!enabled) require(db.queryForObject("SELECT COUNT(*) FROM ride_orders o JOIN fare_cities c ON o.city=c.name WHERE c.code=? AND o.status NOT IN ('PAID','CANCELLED')",Integer.class,code)==0,409,"城市存在活动订单，不能停用");
+            if(!enabled) {
+                require(db.queryForObject("SELECT COUNT(*) FROM ride_orders o JOIN fare_cities c ON o.city=c.name WHERE c.code=? AND o.status NOT IN ('PAID','CANCELLED')",Integer.class,code)==0,409,"城市存在活动订单，不能停用");
+                require(db.queryForObject("""
+                        SELECT COUNT(*) FROM t_driver_work_status
+                        WHERE work_status IN ('ONLINE','BUSY') AND LOCATE(?,operating_city_codes)>0
+                        """,Integer.class,"\"" + code + "\"")==0,409,"城市仍有在线司机，请先收车");
+            }
             String old=db.queryForObject("SELECT name FROM fare_cities WHERE code=?",String.class,code);
             require(old.equals(name),409,"城市名称不可直接修改，避免破坏历史引用");
             db.update("UPDATE fare_cities SET enabled=? WHERE code=?",enabled,code);
@@ -47,12 +53,42 @@ public class PricingService {
     }
     @Transactional
     public Object quote(long owner,String city,String vehicle,String route,BigDecimal distance,BigDecimal minutes) {
+        return quote(owner, city, vehicle, route, distance, minutes, null);
+    }
+    @Transactional
+    public Map<String,Object> quote(long owner, String city, String vehicle, String route, BigDecimal distance,
+                                    BigDecimal minutes, TripRoute points) {
+        if (points != null) points.validate();
         require(!db.queryForList("SELECT code FROM fare_cities WHERE code=? AND enabled=TRUE FOR UPDATE",city).isEmpty(),400,"城市未开通或已停用");
         var rows=db.queryForList("SELECT * FROM fare_rules WHERE city_code=? AND vehicle_type=? ORDER BY version DESC LIMIT 1",city,vehicle);
         require(!rows.isEmpty(),400,"城市车型尚未配置价格");
         var r=rows.get(0);String id=UUID.randomUUID().toString();
         db.update("INSERT INTO fare_quotes(id,owner_id,rule_id,route_id,distance_km,duration_minutes,amount,expires_at) VALUES (?,?,?,?,?,?,?,?)",id,owner,r.get("id"),route,distance,minutes,calculate(r,distance,minutes),java.sql.Timestamp.from(Instant.now().plusSeconds(900)));
+        if (points != null) {
+            db.update("""
+                    INSERT INTO fare_quote_routes(quote_id,origin_name,destination_name,origin_lng,origin_lat,dest_lng,dest_lat)
+                    VALUES (?,?,?,?,?,?,?)
+                    """, id, points.origin(), points.destination(), points.originLng(), points.originLat(),
+                    points.destLng(), points.destLat());
+        }
         return db.queryForMap("SELECT * FROM fare_quotes WHERE id=?",id);
+    }
+
+    /** 结算、应收金额和收款请求同事务提交。重复提交同一组实际行程数据可安全重试。 */
+    @Transactional
+    public Object settleAndRequest(AuthService.User driver, long id, BigDecimal km, BigDecimal minutes) {
+        AuthService.role(driver, "DRIVER");
+        var rows = db.queryForList("SELECT driver_id,status FROM ride_orders WHERE id=? FOR UPDATE", id);
+        require(!rows.isEmpty(), 404, "订单不存在");
+        var order = rows.get(0);
+        require(order.get("driver_id") instanceof Number owner && owner.longValue() == driver.id(),
+                403, "只能结算本人承接的订单");
+        var binding = db.queryForList("SELECT quote_id FROM fare_order_quotes WHERE order_id=?", String.class, id);
+        require(!binding.isEmpty(), 409, "订单没有绑定报价，请联系管理员核对");
+        var bill = settle(driver, id, binding.get(0), km, minutes);
+        if ("FINISHED".equals(order.get("status"))) orders.action(driver, id, "request-payment");
+        else require(Set.of("PAYMENT_REQUESTED", "PAID").contains(order.get("status")),409,"当前状态不能收款");
+        return bill;
     }
     @Transactional
     public Object settle(AuthService.User actor,long order,String quote,BigDecimal distance,BigDecimal minutes) {

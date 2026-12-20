@@ -4,12 +4,7 @@ import { RhButton, toast } from '@rh/ui-mobile';
 import { useRealtime } from '../../stores/realtime';
 import { useWorkbench } from '../../stores/workbench';
 
-/**
- * 实时链路自检页（C 的排障入口）。
- *
- * 演示时被问到"怎么证明不是轮询"时，直接开这一页：
- * 能看到连接状态、重连次数、每条事件的到达时间与 payload。
- */
+/** 查看推送连接状态、重连次数和事件到达时间。 */
 const realtime = useRealtime();
 const workbench = useWorkbench();
 

@@ -19,7 +19,7 @@ const summary = computed(() => {
 
 function trip(fare) {
   const minutes = Math.floor(fare.durationSeconds / 60)
-  const seconds = fare.durationSeconds % 60
+  const seconds = Math.round(fare.durationSeconds * 10) % 600 / 10
   const duration = seconds
     ? minutes + ' 分 ' + seconds + ' 秒'
     : minutes + ' 分钟'

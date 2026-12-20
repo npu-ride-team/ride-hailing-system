@@ -33,6 +33,6 @@ public class LocalCityCatalogPort implements CityCatalogPort {
                 String.valueOf(row.get("name")),
                 opened,
                 "unified-v1",
-                Set.of("ECONOMY", "PREMIUM")));
+                Set.of("ECONOMY", "STANDARD", "PREMIUM")));
     }
 }

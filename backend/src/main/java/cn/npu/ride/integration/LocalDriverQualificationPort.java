@@ -1,8 +1,8 @@
 package cn.npu.ride.integration;
 
+import cn.npu.ride.DriverEligibilityService;
 import com.rh.dispatch.domain.port.DriverQualificationPort;
 import com.rh.dispatch.domain.port.QualificationView;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 import java.util.Optional;
@@ -17,10 +17,10 @@ import java.util.Set;
 @Component
 public class LocalDriverQualificationPort implements DriverQualificationPort {
 
-    private final JdbcTemplate db;
+    private final DriverEligibilityService eligibility;
 
-    public LocalDriverQualificationPort(JdbcTemplate db) {
-        this.db = db;
+    public LocalDriverQualificationPort(DriverEligibilityService eligibility) {
+        this.eligibility = eligibility;
     }
 
     @Override
@@ -31,20 +31,13 @@ public class LocalDriverQualificationPort implements DriverQualificationPort {
         } catch (NumberFormatException ex) {
             return Optional.empty();
         }
-        var rows = db.queryForList(
-                "SELECT id, approved FROM ride_users WHERE id=? AND role='DRIVER'", id);
-        if (rows.isEmpty()) {
-            return Optional.empty();
-        }
-        boolean approved = Boolean.TRUE.equals(rows.get(0).get("approved"));
-        return Optional.of(new QualificationView(
-                driverId,
-                approved ? "APPROVED" : "PENDING",
-                false,
-                approved ? "CAR-" + id : null,
-                approved ? "陕A" + String.format("%05d", id) : null,
-                approved ? "ECONOMY" : null,
-                Set.of(),
-                approved ? 1L : 0L));
+        return eligibility.find(id).map(row -> {
+            boolean approved = Boolean.TRUE.equals(row.get("approved"));
+            boolean eligible = Boolean.TRUE.equals(row.get("eligible"));
+            String plate = (String) row.get("plateNo");
+            return new QualificationView(driverId, approved ? "APPROVED" : "PENDING",
+                    Boolean.TRUE.equals(row.get("disabled")), eligible ? plate : null, plate,
+                    (String) row.get("vehicleType"), Set.of(), eligible ? 1L : 0L);
+        });
     }
 }

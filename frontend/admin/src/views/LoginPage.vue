@@ -13,6 +13,8 @@ const error = ref('');
 const busy = ref(false);
 
 async function signIn() {
+  if (busy.value) return;
+  session.message = '';
   if (!username.value.trim() || !password.value) {
     error.value = '请输入管理员账号和密码';
     return;
@@ -26,11 +28,12 @@ async function signIn() {
     });
     const data = response.data as { token: string; user: { id: number; role: string } };
     if (data.user.role !== 'ADMIN') {
-      error.value = '该账号不是管理员';
+      error.value = '请使用管理员账号登录';
+      await session.revoke(data.token);
       return;
     }
     session.signIn(String(data.user.id), data.token);
-    void router.replace('/dispatch/monitor');
+    await router.replace('/dispatch/monitor');
   } catch (err) {
     error.value = humanize(err);
   } finally {
@@ -52,8 +55,8 @@ async function signIn() {
         <label>密码
           <input v-model="password" type="password" autocomplete="current-password" placeholder="输入密码" />
         </label>
-        <p v-if="error" role="alert">{{ error }}</p>
-        <button :disabled="busy">{{ busy ? '登录中…' : '进入后台' }}</button>
+        <p v-if="error || session.message" role="alert">{{ error || session.message }}</p>
+        <button type="submit" :disabled="busy">{{ busy ? '登录中…' : '进入后台' }}</button>
         <small><LineIcon name="lock" />仅限已授权的管理员使用</small>
       </form>
       <div class="city" aria-hidden="true"></div>

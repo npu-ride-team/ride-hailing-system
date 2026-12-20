@@ -58,18 +58,18 @@ public class LocationRepository {
     public List<LocationFix> findByOrder(String orderId, int limit) {
         return jdbcTemplate.query("""
                 SELECT * FROM t_driver_location
-                WHERE order_id = ?
+                WHERE order_id = ? AND (accuracy_m IS NULL OR accuracy_m BETWEEN 0 AND ?)
                 ORDER BY seq ASC
                 LIMIT ?
-                """, MAPPER, orderId, limit);
+                """, MAPPER, orderId, LocationFix.MAX_ACCURACY_METERS, limit);
     }
 
     public Optional<LocationFix> findLastByOrder(String orderId) {
         List<LocationFix> rows = jdbcTemplate.query("""
                 SELECT * FROM t_driver_location
-                WHERE order_id = ?
+                WHERE order_id = ? AND (accuracy_m IS NULL OR accuracy_m BETWEEN 0 AND ?)
                 ORDER BY seq DESC LIMIT 1
-                """, MAPPER, orderId);
+                """, MAPPER, orderId, LocationFix.MAX_ACCURACY_METERS);
         return rows.stream().findFirst();
     }
 

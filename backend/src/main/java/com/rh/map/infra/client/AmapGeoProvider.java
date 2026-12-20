@@ -225,7 +225,8 @@ public class AmapGeoProvider implements GeoProviderPort {
                     .retrieve()
                     .body(String.class);
         } catch (RestClientException ex) {
-            log.warn("调用高德失败 path={} error={}", path, ex.getMessage());
+            // RestClient 的异常消息可能包含带 key 的请求地址。
+            log.warn("调用高德失败 path={} error={}", path, ex.getClass().getSimpleName());
             throw new BizException(failure, "地图服务暂时不可用，请稍后重试");
         }
 

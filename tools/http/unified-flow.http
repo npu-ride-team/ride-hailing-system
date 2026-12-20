@@ -1,76 +1,99 @@
-### 统一后端垂直切片（VS Code REST Client / IntelliJ HTTP Client）
-### 先启动后端：mvn -f backend/pom.xml spring-boot:run
+### 行间一体化联调，适用于 VS Code REST Client 和 IntelliJ HTTP Client
+# 在仓库根目录执行 .\start-unified.ps1 -Memory，确认测试账号和初始配置。
+# 本文件的变量由 HTTP 客户端私有环境提供。请勿把密码、令牌或真实个人资料保存到仓库。
+# 按步骤单独发送请求，确认叫车和支付会更改当前测试库。定位、接单和行程推进在司机工作台完成。
 
-@base = http://localhost:8080
-@driverName = driver_http
-@password = test-password-123
+@base = http://127.0.0.1:8083
 
-### 1. 注册并登录司机（首次执行注册；重复执行可删掉注册请求）
-POST {{base}}/api/auth/register
-Content-Type: application/json
+### 1. 确认 integrated 为 true。若为 false，请重新构建并启动一体化应用。
+GET {{base}}/api/ui/manifest
 
-{"username":"{{driverName}}","password":"{{password}}","role":"DRIVER"}
-
-> {%
-  client.global.set("token", response.body.token);
-%}
-
-### 2. 登录（把返回 token 填到下面的 @token，或使用上一个请求的脚本）
+### 2. 先在登录页分别注册。管理员审核司机并绑定车辆。将乘客登录响应中的 token 保存为 passengerToken。
 POST {{base}}/api/auth/login
 Content-Type: application/json
 
-{"username":"{{driverName}}","password":"{{password}}"}
+{"username":"{{passengerUsername}}","password":"{{passengerPassword}}"}
 
-### 3. 本地演示审核
-POST {{base}}/api/integration/demo-driver
-Authorization: Bearer {{token}}
-
-### 4. 设置运营城市
-PUT {{base}}/api/city/setting
-Authorization: Bearer {{token}}
+### 3. 司机登录响应中的 token 单独保存为 driverToken。司机在工作台选择城市、出车并允许设备定位。
+POST {{base}}/api/auth/login
 Content-Type: application/json
 
-{"cityCodes":["XIAN"],"expectedVersion":0}
+{"username":"{{driverUsername}}","password":"{{driverPassword}}"}
 
-### 5. 上报位置（seq 必须递增）
-POST {{base}}/api/point/upload
-Authorization: Bearer {{token}}
+### 4. 读取已开通城市。选择同城记录，将 code、name 分别用于 cityCode、cityName。
+GET {{base}}/api/pricing/cities
+Authorization: Bearer {{passengerToken}}
+
+### 5. 从城市规则中读取与司机车辆一致的 vehicle_type，保存为 carType。
+GET {{base}}/api/pricing/rules?cityCode={{cityCode}}
+Authorization: Bearer {{passengerToken}}
+
+### 6. 搜索上车点。核对 data 中选择的地点，将该条记录的 lng、lat、名称及地址用于 originLng、originLat、originAddress。
+GET {{base}}/api/address/search?keyword={{originKeyword}}&cityCode={{cityName}}
+Authorization: Bearer {{passengerToken}}
+
+### 7. 搜索目的地。核对选择的地点，将该条记录的 lng、lat、名称及地址用于 destLng、destLat、destAddress。
+GET {{base}}/api/address/search?keyword={{destKeyword}}&cityCode={{cityName}}
+Authorization: Bearer {{passengerToken}}
+
+### 8. 仅使用上两步选定的高德坐标。确认 data.provider 为 AMAP，保存 data.routeId。规划失败时停止后续操作。
+GET {{base}}/api/route?originLng={{originLng}}&originLat={{originLat}}&destLng={{destLng}}&destLat={{destLat}}
+Authorization: Bearer {{passengerToken}}
+
+### 9. 以路线编号报价。核对 data.amountFen、data.expiresAt 与 data.routeId，保存 data.quoteId。
+POST {{base}}/api/order/quote
+Authorization: Bearer {{passengerToken}}
 Content-Type: application/json
 
-{"lng":108.940174,"lat":34.341568,"accuracyM":20,"seq":1}
+{"routeId":"{{routeId}}","cityCode":"{{cityCode}}","carType":"{{carType}}"}
 
-### 6. 出车
-PUT {{base}}/api/driver-user-work-status
-Authorization: Bearer {{token}}
+### 10. 乘客确认叫车，保存 data.orderId。同一报价重试沿用幂等键和全部参数。
+POST {{base}}/api/order/add
+Authorization: Bearer {{passengerToken}}
+Idempotency-Key: book-{{quoteId}}
 Content-Type: application/json
 
-{"workStatus":"ONLINE","expectedVersion":1}
+{"quoteId":"{{quoteId}}","routeId":"{{routeId}}","carType":"{{carType}}","originAddress":"{{originAddress}}","destAddress":"{{destAddress}}"}
 
-### 7. 真实造单 + 派单
-POST {{base}}/__mock__/order
-Authorization: Bearer {{token}}
-Content-Type: application/json
-
-{"cityCode":"XIAN","originLng":108.940174,"originLat":34.341568,"originAddress":"当前位置","destAddress":"模拟目的地"}
-
-### 8. 查询派单任务
+### 11. 司机查看当前派单任务。未收到派单时核对工作台城市、车型、在线状态与设备定位。
 GET {{base}}/api/dispatch/tasks/current
-Authorization: Bearer {{token}}
+Authorization: Bearer {{driverToken}}
 
-### 9. 接单（orderId/expectedVersion 用上一步返回值）
-PUT {{base}}/api/order
-Authorization: Bearer {{token}}
+### 12. 乘客核对订单、状态和派单结果。司机在工作台接单，按实际位置完成接驾、上车和送达。
+GET {{base}}/api/order/{{orderId}}/detail
+Authorization: Bearer {{passengerToken}}
+
+### 13. 司机上报位置后，乘客查看本单已有的轨迹点。
+GET {{base}}/api/point/track/{{orderId}}
+Authorization: Bearer {{passengerToken}}
+
+### 14. 司机核对实际行程、结算并发起收款后，乘客读取最终账单。仅在 canPay 为 true 时继续。
+GET {{base}}/api/finance/orders/{{orderId}}/checkout
+Authorization: Bearer {{passengerToken}}
+
+### 15. 仅乘客本人确认教学支付。paymentKey 为本次唯一请求编号，重试时沿用原值。此处选择教学支付宝成功分支。
+POST {{base}}/api/finance/orders/{{orderId}}/payments
+Authorization: Bearer {{passengerToken}}
 Content-Type: application/json
 
-{"orderId":"1","action":"ACCEPT","expectedVersion":1}
+{"requestKey":"{{paymentKey}}","channel":"ALIPAY","outcome":"SUCCESS"}
 
-### 10. 行程动作：DEPART_PICKUP / ARRIVE_PICKUP / BOARD / ARRIVE_DEST / REQUEST_PAY
-PUT {{base}}/api/order
-Authorization: Bearer {{token}}
-Content-Type: application/json
+### 16. 查询原支付记录。状态未确认时先核对，不更换请求编号重复支付。
+GET {{base}}/api/finance/orders/{{orderId}}/payments
+Authorization: Bearer {{passengerToken}}
 
-{"orderId":"1","action":"DEPART_PICKUP","expectedVersion":2}
+### 17. 司机核对收入和可用余额。
+GET {{base}}/api/finance/wallet
+Authorization: Bearer {{driverToken}}
 
-### 11. SSE ticket（拿 ticket 后浏览器/curl 连接 /api/connect?ticket=...）
+### 18. 司机在「我的钱包」发起教学提现后查询记录。支付和提现仅更新项目内账务。
+GET {{base}}/api/finance/withdrawals
+Authorization: Bearer {{driverToken}}
+
+### 可选。行程中由本单司机查询当前允许的操作。位置核验和操作提交仍在司机工作台完成。
+GET {{base}}/api/order/{{orderId}}/actions
+Authorization: Bearer {{driverToken}}
+
+### 可选。司机工作台排查实时通知时获取一次性 SSE 票据。不要复制到共享日志。
 POST {{base}}/api/sse/ticket
-Authorization: Bearer {{token}}
+Authorization: Bearer {{driverToken}}

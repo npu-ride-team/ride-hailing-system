@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>个人中心 · 行间</title>
+    <link rel="stylesheet" href="/app.css" />
+    <link rel="stylesheet" href="/account.css" />
+  </head>
+  <body>
+    <header id="appHeader" hidden></header>
+    <main class="container">
+      <div id="notice" role="status"></div>
+      <section id="workspace" class="account-page" hidden>
+        <h1>个人中心</h1>
+        <div class="account-columns">
+          <article>
+            <h2>个人资料</h2>
+            <dl class="account-info">
+              <dt>用户名</dt>
+              <dd id="username"></dd>
+              <dt>账号编号</dt>
+              <dd id="identifier"></dd>
+              <dt>身份</dt>
+              <dd id="roleName"></dd>
+            </dl>
+            <form id="profileForm" novalidate method="post">
+              <div class="field">
+                <label for="nickname">昵称</label>
+                <input
+                  name="nickname"
+                  id="nickname"
+                  autocomplete="nickname"
+                  placeholder="1–12 个字符"
+                  required
+                  aria-describedby="nicknameStatus"
+                />
+                <p class="field-note" id="nicknameStatus" aria-live="polite"></p>
+              </div>
+              <button type="submit">保存昵称</button>
+            </form>
+          </article>
+          <article>
+            <h2>修改密码</h2>
+            <form id="passwordForm" novalidate method="post">
+              <div class="field">
+                <label for="currentPassword">原密码</label>
+                <input
+                  type="password"
+                  id="currentPassword"
+                  name="currentPassword"
+                  placeholder="输入目前使用的密码"
+                  autocomplete="current-password"
+                  required
+                  aria-describedby="currentPasswordStatus"
+                />
+                <p class="field-note" id="currentPasswordStatus" aria-live="polite"></p>
+              </div>
+              <div class="field">
+                <label for="newPassword">新密码</label>
+                <input
+                  type="password"
+                  id="newPassword"
+                  name="newPassword"
+                  placeholder="设置不同于原密码的新密码"
+                  autocomplete="new-password"
+                  required
+                  aria-describedby="passwordHint newPasswordStatus"
+                />
+                <p class="hint" id="passwordHint"></p>
+                <p class="field-note" id="newPasswordStatus" aria-live="polite"></p>
+              </div>
+              <div class="field">
+                <label for="confirmPassword">确认新密码</label>
+                <input
+                  type="password"
+                  id="confirmPassword"
+                  name="confirmPassword"
+                  placeholder="再次输入新密码"
+                  autocomplete="new-password"
+                  required
+                  aria-describedby="confirmPasswordStatus"
+                />
+                <p class="field-note" id="confirmPasswordStatus" aria-live="polite"></p>
+              </div>
+              <button type="submit">修改密码并重新登录</button>
+              <p class="hint">修改后，此账号的所有登录会话将失效。</p>
+            </form>
+          </article>
+        </div>
+      </section>
+    </main>
+    <script src="/ui.js"></script>
+    <script src="/account-fields.js"></script>
+    <script src="/account.js"></script>
+  </body>
+</html>

@@ -72,6 +72,11 @@ public class AuthFilter extends OncePerRequestFilter {
             chain.doFilter(request, response);
             return;
         }
+        // 已发送但过期、撤销或不合法的令牌不能降级成开发身份。
+        if (tokenResolver != null) {
+            writeUnauthorized(response);
+            return;
+        }
 
         String userId;
         String role;
@@ -98,7 +103,7 @@ public class AuthFilter extends OncePerRequestFilter {
 
     /**
      * 统一单体没有独立网关注入身份头，此时使用与登录接口共用的 Bearer 会话。
-     * 令牌优先；仅在无令牌时才回落到显式身份头，保留原微服务模式的自动化联调能力。
+     * 统一单体有令牌解析器，不允许通过用户自带的开发身份头绕过登录。
      */
     private AuthContext resolveByToken(HttpServletRequest request) {
         if (tokenResolver == null) {

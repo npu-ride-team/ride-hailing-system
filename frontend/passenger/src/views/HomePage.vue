@@ -1,297 +1,197 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from 'vue';
-import { useRouter } from 'vue-router';
-import { MapCanvas, locate } from '@rh/map';
-import { RhButton, RhIcon, RhSheet, RhStops, toast } from '@rh/ui-mobile';
+import { computed, ref, watch } from 'vue';
+import { MapCanvas, locate, amapConfigured } from '@rh/map';
+import { RhButton, RhIcon, RhSheet, RhStops } from '@rh/ui-mobile';
 import { formatDistance, formatDuration } from '@rh/tokens';
-import { get, post, humanize } from '@rh/api';
-import FinanceEntry from '../../../d/links/FinanceEntry.vue';
-import carImage from '../../../d/src/brand/car.webp';
-import { useSession } from '../stores/session';
+import { useBooking, tripStates, vehicleNames, canCancel, awaitingResult, historyUrl, canPay, paymentHint } from '../useBooking';
+import { useMapTrip } from '../useMapTrip';
+import TrackDiagram from './TrackDiagram.vue';
 
-/**
- * 乘客端首页（C 的地图能力：定位 → 地址搜索 → 路线规划 → 呼叫车辆）。
- * 呼叫车辆走统一后端的乘客下单入口，随后进入行程进度/车辆跟踪页（C04）。
- */
-interface PlaceItem {
-  name: string;
-  address: string;
-  lng: string;
-  lat: string;
-  adcode?: string;
+const integrated = import.meta.env.BASE_URL === '/passenger/';
+const mapConfigured = amapConfigured();
+const mapUnavailable = ref(!mapConfigured);
+
+const { origin, destination, hasOrigin, center, routeInfo, routing, locating, locationHint, routeHint,
+  editingOrigin, keyword, searchInput, results, searching, searchHint, sheetVisible, resetMap,
+  relocate, openSearch, search, pick, swapStops, planRoute, clearDestination } = useMapTrip(locate);
+const {
+  passenger, hasSession, busy, error, syncError, cities, city, vehicles, vehicle, quote, current, unpaid, waitingPlan,
+  dispatchHint, cancelledByOther, track, canBook, login, logout, restore, refresh, estimate, orderAction, reloadFares, changeCity,
+} = useBooking(routeInfo, origin, destination);
+const lastFix = computed(() => track.value?.points.at(-1));
+const trace = computed<[number, number][]>(() => track.value?.points.map(p => [Number(p.lng), Number(p.lat)]) ?? []);
+const planned = computed(() => !current.value || current.value.status === 'WAITING');
+const mapLine = computed(() => planned.value
+  ? (current.value ? waitingPlan.value : routeInfo.value)?.polyline ?? [] : trace.value);
+const bookReady = computed(() => canBook.value && !!routeInfo.value && !locating.value);
+const username = ref('');
+const password = ref('');
+const loginOpen = ref(false);
+async function signIn() {
+  await login(username.value, password.value);
+  password.value = '';
+  if (passenger.value) loginOpen.value = false;
 }
-
-interface RouteInfo {
-  routeId: string;
-  distanceMeters: number;
-  durationSeconds: number;
-  polyline: [number, number][];
-}
-
-interface CityOption {
-  cityCode: string;
-  name: string;
-  opened?: boolean;
-  centerLng?: number;
-  centerLat?: number;
-}
-
-interface HailResult {
-  orderId: string;
-  dispatch?: { status?: number; body?: { message?: string } };
-}
-
-const router = useRouter();
-const session = useSession();
-const ordering = ref(false);
-
-const origin = ref<PlaceItem>({ lng: '108.940174', lat: '34.341568', name: '西安默认位置', address: '' });
-const center = computed<[number, number]>(() => [Number(origin.value.lng), Number(origin.value.lat)]);
-const destination = ref<PlaceItem | null>(null);
-const editingOrigin = ref(false);
-const keyword = ref('');
-const searchInput = ref<HTMLInputElement>();
-const results = ref<PlaceItem[]>([]);
-const searching = ref(false);
-const sheetVisible = ref(false);
-const routeInfo = ref<RouteInfo | null>(null);
-const routing = ref(false);
-const locating = ref(false);
-const portalEnabled = import.meta.env.VITE_D_PORTAL === 'true';
-let routeAttempt = 0;
-let searchAttempt = 0;
-let locateAttempt = 0;
+const money = (amount: number) => '¥' + Number(amount).toFixed(2);
+const mapCenter = computed<[number, number]>(() => {
+  const o = current.value;
+  return o && o.origin_lng != null && o.origin_lat != null ? [o.origin_lng, o.origin_lat] : center.value;
+});
+const cityName = computed(() => cities.value.find(c => c.code === city.value)?.name);
 
 const markers = computed(() => {
-  const points = [{ id: 'start', lng: center.value[0], lat: center.value[1], label: origin.value.name, kind: 'pickup' }];
+  const o = current.value;
+  if (o) {
+    if (o.origin_lng == null || o.origin_lat == null || o.dest_lng == null || o.dest_lat == null) return [];
+    const stops = [
+      { id: 'start', lng: o.origin_lng, lat: o.origin_lat, label: '起 · ' + o.origin_name, kind: 'pickup' },
+      { id: 'end', lng: o.dest_lng, lat: o.dest_lat, label: '终 · ' + o.destination_name, kind: 'dest' },
+    ];
+    const fix = lastFix.value;
+    if (fix) stops.push({ id: 'driver', lng: Number(fix.lng), lat: Number(fix.lat), label: '司机上报位置', kind: 'driver' });
+    return stops;
+  }
+  const points = hasOrigin.value ? [{ id: 'start', lng: center.value[0], lat: center.value[1], label: '起 · ' + origin.value.name, kind: 'pickup' }] : [];
   const dest = destination.value;
-  if (dest) points.push({ id: 'end', lng: Number(dest.lng), lat: Number(dest.lat), label: dest.name, kind: 'dest' });
+  if (dest) points.push({ id: 'end', lng: Number(dest.lng), lat: Number(dest.lat), label: '终 · ' + dest.name, kind: 'dest' });
   return points;
 });
+const diagramMarkers = computed(() => markers.value.map(point => ({
+  ...point, label: point.kind === 'pickup' ? '上车点' : point.kind === 'dest' ? '目的地' : '司机上报',
+})));
 
-onMounted(() => relocate(true));
-
-async function relocate(silent = false) {
-  const attempt = ++locateAttempt;
-  locating.value = true;
-  try {
-    const located = await locate();
-    if (attempt !== locateAttempt) return;
-    if (located.ok) {
-      origin.value = { lng: String(located.lng), lat: String(located.lat), name: '我的位置', address: '' };
-      void planRoute();
-      if (!silent) toast('已定位到当前位置', 'success');
-    } else if (!silent) {
-      const reasons = {
-        insecure: '请通过 HTTPS 或 localhost 打开页面后定位',
-        denied: '请在浏览器中允许定位，或手动选择上车点',
-        timeout: '定位超时，请确认系统位置服务已开启',
-        unsupported: '当前浏览器不支持定位，请手动选择上车点',
-        unavailable: '定位失败，请手动选择上车点',
-      };
-      toast(reasons[located.reason], 'error', 4500);
-    }
-  } finally {
-    if (attempt === locateAttempt) locating.value = false;
-  }
-}
-
-async function openSearch(start: boolean) {
-  editingOrigin.value = start;
-  ++searchAttempt;
-  results.value = [];
-  keyword.value = '';
-  searching.value = false;
-  sheetVisible.value = true;
-  await nextTick();
-  searchInput.value?.focus();
-}
-
-async function search() {
-  const query = keyword.value.trim();
-  if (!query || searching.value) return;
-  const attempt = ++searchAttempt;
-  searching.value = true;
-  results.value = [];
-  try {
-    const places = await get<PlaceItem[]>('/api/address/search', {
-      keyword: query,
-      lng: center.value[0],
-      lat: center.value[1],
-      limit: 20,
-    });
-    if (attempt !== searchAttempt) return;
-    results.value = places;
-    if (!places.length) toast('没有找到相关地点，换个关键词试试', 'info');
-  } catch (error) {
-    if (attempt === searchAttempt) toast(humanize(error), 'error');
-  } finally {
-    if (attempt === searchAttempt) searching.value = false;
-  }
-}
-
-// 手动选点后，晚到的定位或路线响应不能覆盖新路线。
-function setStart(place: PlaceItem) {
-  ++locateAttempt;
-  locating.value = false;
-  origin.value = place;
-}
-
-function pick(place: PlaceItem) {
-  if (editingOrigin.value) setStart(place);
-  else destination.value = place;
-  sheetVisible.value = false;
-  void planRoute();
-}
-
-function swapStops() {
-  const dest = destination.value;
-  if (!dest) return;
-  destination.value = origin.value;
-  setStart(dest);
-  void planRoute();
-}
-
-async function planRoute() {
-  const attempt = ++routeAttempt;
-  const dest = destination.value;
-  routeInfo.value = null;
-  routing.value = Boolean(dest);
-  if (!dest) return;
-  try {
-    const route = await get<RouteInfo>('/api/route', {
-      originLng: center.value[0],
-      originLat: center.value[1],
-      destLng: Number(dest.lng),
-      destLat: Number(dest.lat),
-    });
-    if (attempt === routeAttempt) routeInfo.value = route;
-  } catch (error) {
-    if (attempt === routeAttempt) toast(humanize(error), 'error');
-  } finally {
-    if (attempt === routeAttempt) routing.value = false;
-  }
-}
-
-function clearDestination() {
-  destination.value = null;
-  void planRoute();
-}
-
-function signOut() {
-  session.signOut();
-  toast('已退出登录', 'info');
-}
-
-/** 选择离出发地最近的已开通城市（取不到城市中心时退化为第一个已开通城市）。 */
-async function nearestCity(): Promise<CityOption | null> {
-  const cities = await get<CityOption[]>('/api/cities');
-  const opened = cities.filter((city) => city.opened !== false);
-  if (!opened.length) return null;
-  const lng = Number(origin.value.lng);
-  const lat = Number(origin.value.lat);
-  let best = opened[0];
-  let bestDistance = Number.POSITIVE_INFINITY;
-  for (const city of opened) {
-    if (city.centerLng == null || city.centerLat == null) continue;
-    const distance = (city.centerLng - lng) ** 2 + (city.centerLat - lat) ** 2;
-    if (distance < bestDistance) {
-      bestDistance = distance;
-      best = city;
-    }
-  }
-  return best;
-}
-
-async function hailRide() {
-  if (!routeInfo.value || !destination.value || ordering.value) return;
-  if (!session.isLoggedIn) {
-    void router.push({ path: '/login', query: { redirect: '/' } });
+watch(city, (next, previous) => {
+  if (previous && previous !== next) resetMap();
+});
+watch(() => current.value?.id, id => { if (id) resetMap(); });
+let triedLocate = false;
+watch([passenger, busy, current], () => {
+  if (!passenger.value) {
+    triedLocate = false;
     return;
   }
-  ordering.value = true;
-  try {
-    const city = await nearestCity().catch(() => null);
-    if (!city) {
-      toast('当前没有可用的运营城市', 'error');
-      return;
-    }
-    const result = await post<HailResult>('/api/passenger/orders', {
-      cityCode: city.cityCode,
-      originLng: Number(origin.value.lng),
-      originLat: Number(origin.value.lat),
-      originAddress: origin.value.name || origin.value.address || '上车点',
-      destLng: Number(destination.value.lng),
-      destLat: Number(destination.value.lat),
-      destAddress: destination.value.name || destination.value.address || '目的地',
-      distanceMeters: routeInfo.value.distanceMeters,
-      durationSeconds: routeInfo.value.durationSeconds,
-    });
-    const dispatchStatus = result.dispatch?.status;
-    if (dispatchStatus && dispatchStatus !== 200) {
-      toast(result.dispatch?.body?.message ?? '当前暂无可用司机，已为您保留订单', 'info', 4000);
-    } else {
-      toast('已呼叫车辆，等待司机接单', 'success');
-    }
-    void router.push(`/order/${result.orderId}`);
-  } catch (error) {
-    toast(humanize(error), 'error');
-  } finally {
-    ordering.value = false;
+  if (!triedLocate && !current.value && !busy.value && !hasOrigin.value && !locating.value) {
+    triedLocate = true;
+    void relocate();
   }
-}
+}, { immediate: true });
 </script>
 
 <template>
-  <main class="passenger">
+  <main class="passenger" :class="{integrated}">
     <section class="journey">
-      <header class="topbar">
+      <header v-if="!integrated" class="topbar">
         <span class="xj-brand">行间</span>
         <span class="terminal">乘客端</span>
-        <strong>路线规划</strong>
-        <span class="account">
-          <template v-if="session.isLoggedIn">
-            乘客 {{ session.identity?.userId }}
-            <button class="text-link" type="button" @click="signOut">退出</button>
-          </template>
-          <router-link v-else class="text-link" :to="{ path: '/login', query: { redirect: '/' } }">乘客登录</router-link>
-        </span>
-        <FinanceEntry class="finance" terminal="passenger" :route-id="routeInfo?.routeId">车费与支付</FinanceEntry>
+        <strong>{{ current ? '当前行程' : '路线规划' }}</strong>
+        <a v-if="passenger" class="history" href="/history.html">我的订单</a>
+        <a v-if="passenger" href="/finance.html">我的钱包</a>
       </header>
 
       <div class="plan">
+        <div v-if="!integrated" class="row identity">
+          <template v-if="passenger">
+            <a href="/account.html">{{ passenger.nickname || passenger.username }}</a>
+            <button class="clear" :disabled="busy" @click="logout">退出登录</button>
+          </template>
+          <template v-else-if="hasSession">
+            <button :disabled="busy" @click="restore">{{ busy ? '正在恢复登录…' : '重新连接' }}</button>
+            <button class="clear" :disabled="busy" @click="logout">退出登录</button>
+          </template>
+          <template v-else>
+            <button @click="loginOpen = !loginOpen">{{ loginOpen ? '收起登录' : '乘客登录' }}</button>
+            <a href="/login.html">注册账号</a>
+          </template>
+        </div>
+        <a v-else-if="!hasSession" href="/login.html">重新登录</a>
+        <form v-if="!integrated && loginOpen && !hasSession" id="passenger-login" @submit.prevent="signIn">
+          <input v-model.trim="username" required name="username" aria-label="用户名" placeholder="用户名" autocomplete="username" />
+          <input v-model="password" required name="password" type="password" aria-label="密码" placeholder="密码" autocomplete="current-password" />
+          <RhButton size="normal" :loading="busy">登录</RhButton>
+        </form>
+        <p v-if="error" role="alert">{{ error }}</p>
+        <div v-if="syncError" role="alert">
+          {{ syncError }} <button :disabled="busy" @click="refresh">刷新订单</button>
+        </div>
+        <div v-if="cancelledByOther" class="ticket row" role="status">
+          <a :href="historyUrl(cancelledByOther)">订单 #{{ cancelledByOther }} 已取消，查看详情</a>
+          <button class="clear" @click="cancelledByOther = null">知道了</button>
+        </div>
+        <section v-if="current" id="active-order" class="ticket" aria-live="polite">
+          <div class="row">
+            <b>{{ tripStates[current.status] }}</b>
+            <a :href="historyUrl(current.id)">订单 #{{ current.id }}</a>
+          </div>
+          <p>{{ current.origin_name }} → {{ current.destination_name }}</p>
+          <p>
+            <span v-if="current.city">{{ current.city }} · </span>
+            <span v-if="current.vehicle_type">{{ vehicleNames[current.vehicle_type] || current.vehicle_type }} · </span>
+            {{ current.distance_km }} 公里 · 预估 {{ money(current.amount) }}
+            <span v-if="current.driver_id"> · 司机 #{{ current.driver_id }}</span>
+          </p>
+          <p v-if="current.status === 'WAITING' && dispatchHint">{{ dispatchHint }}</p>
+          <p v-if="lastFix">司机最近上报 {{ new Date(lastFix.collectedAt).toLocaleTimeString('zh-CN') }}</p>
+          <router-link id="track-trip" :to="'/track/' + current.id">查看进度与车辆轨迹 →</router-link>
+          <div class="row" v-if="canCancel(current.status)">
+            <RhButton v-if="current.status === 'WAITING' && current.origin_lng != null" id="redispatch-trip" size="normal" :disabled="busy" @click="orderAction('redispatch')">重新匹配</RhButton>
+            <RhButton id="cancel-trip" type="ghost" size="normal" :disabled="busy" @click="orderAction('cancel')">取消订单</RhButton>
+          </div>
+        </section>
+        <div v-for="o in unpaid" :key="o.id" class="ticket row">
+          <div>
+            <a :href="historyUrl(o.id)">订单 #{{ o.id }}</a>
+            <small>{{ o.origin_name }} → {{ o.destination_name }}</small>
+            <small v-if="paymentHint(o)">{{ paymentHint(o) }}</small>
+          </div>
+          <a v-if="canPay(o)" class="pay-order" :href="'/finance.html?orderId=' + o.id">{{ awaitingResult(o) ? '查询结果' : '去支付' }} {{ money(o.amount) }}</a>
+          <router-link v-else :to="'/track/' + o.id">查看进度</router-link>
+        </div>
+        <template v-if="!current">
+        <div v-if="passenger" class="row fares">
+          <select id="fare-city" v-model="city" aria-label="出发城市" :disabled="busy" @change="changeCity">
+            <option v-for="c in cities" :key="c.code" :value="c.code">{{ c.name }}</option>
+          </select>
+          <select id="fare-vehicle" v-model="vehicle" aria-label="车型" :disabled="busy || !vehicle">
+            <option v-for="v in vehicles" :key="v" :value="v">{{ vehicleNames[v] || v }}</option>
+          </select>
+        </div>
         <div class="row">
           <h1><RhIcon name="navigate" /> 现在出发</h1>
-          <button class="locate" :disabled="locating" @click="relocate()">
+          <button id="locate-pickup" class="locate" :disabled="locating || busy" @click="relocate()">
             <RhIcon name="locate" :size="16" /> {{ locating ? '定位中' : '重新定位' }}
           </button>
         </div>
         <RhStops>
           <template #origin>
-            <button class="stop" @click="openSearch(true)">
-              {{ origin.name }} <small>上车点</small>
+            <button id="map-origin" class="stop" :disabled="busy" @click="openSearch(true)">
+              {{ origin.name || '选择上车点' }}
+              <small>{{ origin.accuracy != null ? '定位精度约 ' + Math.ceil(origin.accuracy) + ' 米' : origin.address || '上车点' }}</small>
             </button>
           </template>
           <template #destination>
-            <button class="stop" @click="openSearch(false)">
-              {{ destination?.name || '想去哪里？' }} <small>下车点</small>
+            <button id="map-destination" class="stop" :disabled="busy" @click="openSearch(false)">
+              {{ destination?.name || '想去哪里？' }} <small>{{ destination?.address || '下车点' }}</small>
             </button>
           </template>
           <template #action>
-            <button class="swap" aria-label="交换起终点" :disabled="!destination" @click="swapStops">
+            <button class="swap" aria-label="交换起终点" :disabled="busy || !hasOrigin || !destination" @click="swapStops">
               <RhIcon name="swap" :size="16" />
             </button>
           </template>
         </RhStops>
+        <p v-if="locationHint" id="location-hint" class="map-hint" role="status">
+          {{ locationHint }}请搜索并选择上车点，或重新定位。
+        </p>
+        <p v-if="routeHint" class="map-hint" role="alert">{{ routeHint }}</p>
 
         <div class="ticket" aria-live="polite">
           <div class="row">
-            <img :src="carImage" alt="" width="79" height="31" />
+            <img src="../../../d/src/brand/car.webp" alt="" width="79" height="31" />
             <div>
-              <b>驾车路线</b>
-              <small>{{ routing ? '正在规划路线…' : routeInfo ? '预计行程' : destination ? '路线暂不可用' : '选好地点后查看距离和时间' }}</small>
+              <b>高德驾车路线</b>
+              <small>{{ routing ? '正在规划路线…' : routeInfo ? '预计行程' : destination && hasOrigin ? '路线暂不可用' : '选好地点后查看距离和时间' }}</small>
             </div>
-            <button v-if="destination" class="clear" @click="clearDestination">清除</button>
+            <button v-if="destination" class="clear" :disabled="busy" @click="clearDestination">清除</button>
           </div>
           <div v-if="routeInfo" class="estimate">
             <span><RhIcon name="route" /> {{ formatDistance(routeInfo.distanceMeters) }}</span>
@@ -299,35 +199,59 @@ async function hailRide() {
           </div>
         </div>
 
+        <div v-if="quote" class="row amount" aria-live="polite">
+          <strong>预估 {{ money(quote.amount) }}</strong>
+          <small>有效至 {{ new Date(quote.expires_at).toLocaleTimeString('zh-CN', { hour12: false }) }}</small>
+        </div>
         <div class="actions">
-          <RhButton v-if="routeInfo" :loading="ordering" @click="hailRide">
-            {{ session.isLoggedIn ? '呼叫车辆' : '登录后呼叫车辆' }} <RhIcon name="arrow" />
-          </RhButton>
+          <template v-if="routeInfo">
+            <RhButton v-if="!hasSession && !integrated" @click="loginOpen = true">登录后预估车费</RhButton>
+            <RhButton v-else-if="!passenger" :loading="busy" @click="restore">恢复登录</RhButton>
+            <RhButton v-else-if="!vehicle" :loading="busy" @click="reloadFares">重新获取车型</RhButton>
+            <RhButton v-else-if="!quote" id="quote-trip" :disabled="!bookReady" @click="estimate">预估车费</RhButton>
+            <RhButton v-else id="book-trip" :disabled="!bookReady" @click="orderAction('book')">确认叫车 · {{ money(quote.amount) }}</RhButton>
+          </template>
+          <RhButton v-else-if="!hasOrigin" :disabled="busy" @click="openSearch(true)">搜索上车点 <RhIcon name="arrow" /></RhButton>
           <RhButton v-else-if="destination && !routeInfo" :loading="routing" @click="planRoute">
             {{ routing ? '正在规划' : '重新规划路线' }}
           </RhButton>
           <RhButton v-else @click="openSearch(false)">
             {{ destination ? '更换目的地' : '选择目的地' }} <RhIcon name="arrow" />
           </RhButton>
-          <FinanceEntry v-if="routeInfo && portalEnabled" class="quote" terminal="passenger" :route-id="routeInfo.routeId">
-            查看车费 <RhIcon name="arrow" />
-          </FinanceEntry>
         </div>
+        </template>
       </div>
-      <MapCanvas class="map" :center="center" :markers="markers" :polyline="routeInfo?.polyline ?? []" :zoom="14" />
+      <TrackDiagram v-if="mapUnavailable && markers.length" class="map"
+        :markers="diagramMarkers" :path="mapLine" :planned="planned" />
+      <div v-else-if="mapUnavailable" class="map missing-map">
+        <RhIcon name="map" :size="34" />
+        <strong>{{ mapConfigured ? '高德底图加载失败' : '尚未配置高德底图' }}</strong>
+        <span>可搜索地点，使用服务端返回的路线。</span>
+      </div>
+      <MapCanvas v-else class="map" :center="mapCenter" :markers="markers" :polyline="mapLine" :zoom="14"
+        :overview="planned ? 'plan' : 'trace'"
+        @error="mapUnavailable = true" @ready="mapUnavailable = false" />
       <footer>
         <RhIcon name="map" :size="16" />
-        <span v-if="routeInfo">路线编号　{{ routeInfo.routeId }}</span>
+        <span v-if="mapUnavailable" id="map-config-hint" role="status">
+          {{ mapConfigured ? '请检查高德地图授权与网络连接。' : '请配置高德地图 JS API 密钥和安全密钥后重新构建。' }}
+          地址搜索和路线规划需要服务端高德 Web 服务密钥。
+        </span>
+        <span v-else-if="current && waitingPlan && mapLine.length > 1">图中为叫车时的规划路线，等待司机接单。</span>
+        <span v-else-if="current && trace.length > 1">蓝线为司机上报的行驶轨迹。</span>
+        <span v-else-if="current">订单状态自动更新，可在「我的订单」查看详情。</span>
+        <span v-else-if="routeInfo">请确认上车点和目的地后叫车。</span>
         <span v-else>可搜索地点设置上车点和下车点</span>
       </footer>
     </section>
 
     <RhSheet v-model="sheetVisible" :title="editingOrigin ? '选择上车点' : '选择目的地'">
-      <form class="search-input" @submit.prevent="search">
+      <form class="search-input" @submit.prevent="search(cityName)">
         <input ref="searchInput" v-model="keyword" type="search" aria-label="搜索地点"
           placeholder="搜索地址、地标、小区" enterkeyhint="search" />
         <RhButton size="normal" :block="false" :loading="searching">搜索</RhButton>
       </form>
+      <p v-if="searchHint" role="alert">{{ searchHint }}</p>
       <ul class="results">
         <li v-for="place in results" :key="place.name + place.lng + place.lat">
           <button class="result" @click="pick(place)">
@@ -335,7 +259,7 @@ async function hailRide() {
             <span>{{ place.name }}<small>{{ place.address }}</small></span>
           </button>
         </li>
-        <li v-if="!results.length" class="empty">
+        <li v-if="!results.length && !searchHint" class="empty">
           <RhIcon name="search" /> {{ searching ? '正在搜索…' : '输入地点名称后搜索' }}
         </li>
       </ul>
@@ -347,9 +271,25 @@ async function hailRide() {
 .passenger {
   min-height: 100%;
   display: grid;
+  grid-template-columns: minmax(0,1fr);
   place-items: center;
   padding: 24px;
 }
+.integrated { min-height: calc(100dvh - var(--ride-nav-height, 70px)); }
+.integrated .journey { grid-template-areas: 'plan map' 'footer footer'; }
+.missing-map {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  background: var(--rh-bg-page);
+  color: var(--rh-text-2);
+  font-size: 14px;
+}
+.missing-map strong { color: var(--rh-text-1); }
+.map-hint { font-size: 13px; margin: 0; color: var(--rh-text-2); }
+#track-trip { display: inline-block; margin: 0 0 12px; }
 .journey {
   display: grid;
   width: min(100%, 1120px);
@@ -361,7 +301,7 @@ async function hailRide() {
   overflow: hidden;
   box-shadow: var(--rh-shadow-card);
 }
-.topbar, footer, .row, h1, .locate, .estimate, .estimate span, .result, .empty, .quote {
+.topbar, footer, .row, h1, .locate, .estimate, .estimate span, .result, .empty {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -387,23 +327,6 @@ async function hailRide() {
   border-bottom: 3px solid var(--rh-primary);
   padding-top: 3px;
 }
-.topbar .finance {
-  color: var(--rh-text-2);
-  font-size: inherit;
-}
-.account {
-  margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  color: var(--rh-text-2);
-}
-.text-link {
-  color: var(--rh-primary-press);
-  font-size: 13px;
-  text-decoration: none;
-}
 .map {
   grid-area: map;
   min-height: 0;
@@ -420,7 +343,7 @@ h1 {
   margin: 0;
   font-size: 15px;
 }
-.plan button, .result {
+.plan button:not(.rh-btn), .result {
   color: inherit;
 }
 .plan .locate, .plan .clear {
@@ -433,6 +356,7 @@ h1 {
   color: var(--rh-primary);
 }
 .stop, .result {
+  overflow-wrap: anywhere;
   width: 100%;
   padding: 9px 0;
   text-align: left;
@@ -477,19 +401,29 @@ small {
 }
 .estimate span + span { border-left: 1px solid var(--rh-line); }
 .estimate svg { color: var(--rh-text-2); }
-.actions { margin-top: auto; display: flex; flex-direction: column; gap: 10px; }
+.actions { margin-top: auto; }
 .actions button {
   color: white;
   font-weight: 600;
   font-size: 15px;
 }
-.actions .quote {
-  width: 100%;
-  justify-content: center;
-  height: var(--rh-btn-h);
-  background: var(--rh-primary);
-  border-radius: var(--rh-btn-radius);
+.identity, .amount, .ticket.row, #active-order .row { justify-content: space-between; overflow-wrap: anywhere; }
+.identity, .passenger a { color: var(--rh-primary-press); font-size: 14px; }
+.history, .pay-order { margin-left: auto; white-space: nowrap; }
+#passenger-login { display: grid; gap: 10px; }
+#passenger-login input, .fares select {
+  flex: 1;
+  min-width: 0;
+  height: 42px;
+  border: 1px solid var(--rh-line);
+  border-radius: var(--rh-radius-s);
+  background: white;
+  color: var(--rh-text-1);
+  padding: 0 10px;
 }
+[role="alert"] { font-size: 14px; color: var(--rh-danger); margin: 0; }
+#active-order { overflow-wrap: anywhere; }
+#active-order .row button { flex: 1; padding: 0 8px; }
 footer {
   grid-area: footer;
   border-top: 1px solid var(--rh-line);
@@ -542,6 +476,12 @@ footer {
   }
   .topbar { height: 58px; gap: 16px; padding: 0 18px; font-size: 13px; }
   .terminal { display: none; }
+  .integrated .journey {
+    grid-template-areas: 'map' 'plan' 'footer';
+    grid-template-rows: clamp(178px, 58vw, 280px) auto auto;
+    min-height: 0;
+  }
+  .integrated .map { min-height: 0; }
   .map { min-height: 180px; }
   .plan { min-height: 0; padding: 14px 18px 18px; gap: 14px; }
   .ticket { padding: 10px; }

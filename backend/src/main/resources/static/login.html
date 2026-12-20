@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>登录 · 行间</title>
+    <link rel="stylesheet" href="/app.css" />
+    <link rel="stylesheet" href="/account.css" />
+  </head>
+  <body class="access-page">
+    <main>
+      <article id="access">
+        <section class="access-content">
+          <div class="brand"><i aria-hidden="true"></i>行间</div>
+          <form id="accessForm" novalidate method="post">
+            <h1 id="title">账号登录</h1>
+            <div id="feedback" role="status"></div>
+            <fieldset id="role" hidden disabled>
+              <legend>选择注册身份</legend>
+              <div class="role-choice">
+                <label><input type="radio" name="role" value="PASSENGER" checked />乘客</label>
+                <label><input type="radio" name="role" value="DRIVER" />司机</label>
+              </div>
+              <p id="driverHint" class="hint" hidden>请联系管理员审核并绑定车辆，再选择运营城市接单。</p>
+            </fieldset>
+            <div class="field">
+              <label for="username">用户名</label>
+              <input
+                name="username"
+                id="username"
+                required
+                autocomplete="username"
+                placeholder="请输入用户名"
+                spellcheck="false"
+                autocapitalize="none"
+                aria-describedby="usernameHint usernameStatus"
+              />
+              <p id="usernameHint" class="hint" hidden>3–40 位，可用英文字母、数字和下划线</p>
+              <p class="field-note" id="usernameStatus" aria-live="polite"></p>
+            </div>
+            <div class="field" id="nicknameField" hidden>
+              <label for="nickname">昵称 <span>选填</span></label>
+              <input
+                name="nickname"
+                id="nickname"
+                autocomplete="nickname"
+                placeholder="最多 12 个字符，默认显示用户名"
+                aria-describedby="nicknameStatus"
+                disabled
+              />
+              <p class="field-note" id="nicknameStatus" aria-live="polite"></p>
+            </div>
+            <div class="field">
+              <label for="password">密码</label>
+              <input
+                name="password"
+                id="password"
+                type="password"
+                required
+                autocomplete="current-password"
+                placeholder="请输入密码"
+                aria-describedby="passwordHint passwordStatus"
+              />
+              <p id="passwordHint" class="hint" hidden>8–72 个字符，不能全为空格，最多 72 字节</p>
+              <p class="field-note" id="passwordStatus" aria-live="polite"></p>
+            </div>
+            <div class="field" id="confirmField" hidden>
+              <label for="confirmPassword">确认密码</label>
+              <input
+                name="confirmPassword"
+                id="confirmPassword"
+                type="password"
+                required
+                disabled
+                autocomplete="new-password"
+                placeholder="再次输入密码"
+                aria-describedby="confirmPasswordStatus"
+              />
+              <p class="field-note" id="confirmPasswordStatus" aria-live="polite"></p>
+            </div>
+            <button class="primary-action" id="login" type="submit">登录</button>
+            <div class="change-mode">
+              <span id="modeHint">还没有账号？</span>
+              <button class="plain" id="register" type="button">注册账号</button>
+            </div>
+          </form>
+        </section>
+        <div class="access-art" aria-hidden="true"></div>
+      </article>
+      <footer id="accessCaption">乘客、司机和管理员共用此入口，登录后自动识别身份。</footer>
+    </main>
+    <script src="/ui.js"></script>
+    <script src="/account-fields.js"></script>
+    <script src="/login.js"></script>
+  </body>
+</html>

@@ -8,6 +8,10 @@ import type { LocateFailure } from '@rh/map';
  */
 export function describeLocateFailure(reason?: LocateFailure | string): string {
   switch (reason) {
+    case 'inaccurate':
+      return '定位精度不足或坐标无效，请开启精确定位并移至开阔处重试。精度需在 200 米内。';
+    case 'stale':
+      return '定位已过期，请重新获取 60 秒内的位置。';
     case 'insecure':
       return '请用 localhost 打开：非 HTTPS / IP 访问时浏览器会禁用定位';
     case 'denied':

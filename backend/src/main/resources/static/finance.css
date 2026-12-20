@@ -1,0 +1,45 @@
+#checkout {
+  display: grid;
+  grid-template-columns: 1fr 1.15fr;
+  gap: clamp(24px, 5vw, 60px);
+  align-items: center;
+}
+#walletAction {
+  margin-right: auto;
+  font-weight: 600;
+}
+.bill {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#billAmount {
+  font: 600 36px/1.2 var(--numbers);
+}
+#paymentStatus {
+  font-weight: 600;
+}
+#paymentStatus[data-state='SUCCESS'] {
+  color: var(--green);
+}
+#paymentStatus[data-state='FAILED'],
+#paymentStatus[data-state='UNKNOWN'],
+#paymentStatus[data-state='error'] {
+  color: var(--pressed);
+}
+#paymentForm button[type='submit'] {
+  width: 100%;
+}
+#payoutStatus,
+#orderFunds,
+#resultText {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 760px) {
+  #checkout {
+    grid-template-columns: 100%;
+    gap: 12px;
+  }
+  #paymentForm .inline button {
+    flex-grow: 1;
+  }
+}

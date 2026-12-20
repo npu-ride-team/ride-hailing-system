@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
+import { useRouter } from 'vue-router';
 import { RhButton, toast } from '@rh/ui-mobile';
 import { get, humanize } from '@rh/api';
 import type { CityView } from '@rh/api';
 import { useWorkbench } from '../../stores/workbench';
-import { usePosition } from '../../stores/position';
 
 /**
  * 运营城市（02-011）。
@@ -13,13 +13,17 @@ import { usePosition } from '../../stores/position';
  * 但**是否开城仍由服务端在保存时校验**——前端列表只是"可选范围"，不是"可运营权限"。
  */
 const workbench = useWorkbench();
-const position = usePosition();
+const router = useRouter();
 const cities = ref<CityView[]>([]);
 const selected = ref<string[]>([]);
 const loading = ref(true);
 const degraded = ref(false);
 
 const selectedCount = computed(() => selected.value.length);
+
+watch(() => workbench.workStatus, (value, previous) => {
+  if (!previous && value) selected.value = [...value.operatingCityCodes];
+});
 
 onMounted(async () => {
   selected.value = [...(workbench.workStatus?.operatingCityCodes ?? [])];
@@ -59,15 +63,7 @@ async function save() {
 
   selected.value = [...(workbench.workStatus?.operatingCityCodes ?? [])];
 
-  // 定位失败（桌面浏览器很常见）时，把地图与上报位置落到所选城市，
-  // 否则用户会看到"我在西安，地图在北京"，后续造的订单也对不上位置。
-  if (position.mode === 'sim') {
-    const city = cities.value.find((item) => selected.value.includes(item.cityCode));
-    if (city?.centerLng && city?.centerLat) {
-      position.set({ lng: city.centerLng, lat: city.centerLat });
-      toast(`未取到真实定位，已把位置设为${city.name}中心`, 'info', 4000);
-    }
-  }
+  void router.push('/workbench');
 }
 </script>
 
@@ -87,12 +83,12 @@ async function save() {
         class="city-list__item"
         :class="{ 'city-list__item--active': selected.includes(city.cityCode) }"
       >
-        <button :aria-pressed="selected.includes(city.cityCode)" @click="toggle(city.cityCode)">
+        <button :disabled="!city.opened && !selected.includes(city.cityCode)" :aria-pressed="selected.includes(city.cityCode)" @click="toggle(city.cityCode)">
           <div>
             <p class="city-list__name">{{ city.name }}</p>
             <p class="muted">
               {{ city.cityCode }}
-              <span v-if="!city.opened"> · 未开通（保存会被拒绝）</span>
+              <span v-if="!city.opened"> · 未开通</span>
             </p>
           </div>
           <i class="city-list__check" />
@@ -102,7 +98,7 @@ async function save() {
 
     <footer class="cities__footer">
       <p class="muted">已选 {{ selectedCount }} 个城市</p>
-      <RhButton :loading="workbench.actionPending" @click="save">保存</RhButton>
+      <RhButton :disabled="!workbench.workStatus || loading" :loading="workbench.actionPending" @click="save">保存</RhButton>
     </footer>
 
     <p v-if="degraded" class="muted cities__note">

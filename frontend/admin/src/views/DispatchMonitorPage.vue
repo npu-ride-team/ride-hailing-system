@@ -68,12 +68,17 @@ async function load() {
   }
 }
 
+function refreshVisible() {
+  if (!document.hidden) void load();
+}
 onMounted(() => {
   void load();
-  timer = window.setInterval(() => void load(), 5000);
+  document.addEventListener('visibilitychange', refreshVisible);
+  timer = window.setInterval(refreshVisible, 5000);
 });
 
 onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', refreshVisible);
   if (timer !== null) window.clearInterval(timer);
 });
 </script>

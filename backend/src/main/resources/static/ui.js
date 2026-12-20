@@ -1,15 +1,125 @@
 // 订单、城市和钱包页面的共用显示逻辑。动态内容始终用文本节点写入。
 const ui = (() => {
-  // 从浏览器前进/后退缓存恢复时，其他页面可能已经换号。
-  let cachedToken;
+  const token = sessionStorage.getItem('ride.token');
+  const header = document.getElementById('appHeader');
+  const mode = header && token
+    ? fetch('/api/ui/manifest', { cache: 'no-store' })
+        .then((res) => res.json()).then((info) => info.integrated === true).catch(() => false)
+    : Promise.resolve(false);
+  if (header) {
+    const css = document.createElement('link');
+    css.rel = 'stylesheet';
+    css.href = '/portal.css';
+    document.head.append(css);
+  }
+  const destinations = {
+    orders: '/orders.html',
+    funds: '/funds/',
+    monitor: '/admin/dispatch/monitor',
+    cities: '/driver/cities',
+    realtime: '/driver/realtime',
+    track: '/passenger/track/',
+    pricing: '/pricing.html',
+    finance: '/finance.html',
+    account: '/account.html',
+    history: '/history.html',
+  };
+
+  // 只保留已知站内入口和数字订单号，换号、退出或会话过期时清除旧上下文。
+  function loginPath() {
+    const track = location.pathname.match(/^\/passenger\/track\/(\d+)$/);
+    if (track) return '/login.html?next=track&orderId=' + track[1];
+    const target = Object.keys(destinations).find((key) => destinations[key] === location.pathname);
+    const order = new URLSearchParams(location.search).get('orderId');
+    if (!target) return '/login.html';
+    return (
+      '/login.html?next=' +
+      target +
+      (['finance', 'history', 'funds', 'orders', 'pricing'].includes(target) && /^[1-9]\d{0,18}$/.test(order)
+        ? '&orderId=' + order + (target === 'history' && location.hash === '#detail' ? '&detail=1' : '') : '')
+    );
+  }
+  function enter() {
+    const params = new URLSearchParams(location.search);
+    const next = params.get('next');
+    const path = Object.hasOwn(destinations, next) ? destinations[next] : '/';
+    const order = params.get('orderId');
+    if (next === 'track') return location.replace(/^\d+$/.test(order) ? path + order : '/');
+    location.replace(
+      path +
+        (['finance', 'history', 'funds', 'orders', 'pricing'].includes(next) && /^[1-9]\d{0,18}$/.test(order)
+          ? '?orderId=' + order + (next === 'history' && params.get('detail') === '1' ? '#detail' : '') : ''),
+    );
+  }
+  if (header && !token) location.replace(loginPath());
+  // 后退缓存可能仍保有另一位用户的页面，恢复前重新校验会话。
   window.addEventListener('pagehide', () => {
-    cachedToken = sessionStorage.getItem('ride.token');
-  });
-  window.addEventListener('pageshow', (event) => {
-    if (event.persisted && cachedToken !== sessionStorage.getItem('ride.token')) {
-      location.replace(location.pathname);
+    if (header) {
+      header.hidden = true;
+      document.getElementById('workspace').hidden = true;
     }
   });
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted) location.reload();
+  });
+  // 其他标签页可能刚改过密码。回到没有订单轮询的页面时也要复核令牌。
+  if (header && token) {
+    window.addEventListener('focus', async () => {
+      if (header.hidden) return;
+      try {
+        identity(await api('/auth/me'));
+      } catch (error) {
+        if (error.name !== 'AbortError') notice(error.message, true);
+      }
+    });
+  }
+  function endSession(reason) {
+    if (header) {
+      header.hidden = true;
+      get('workspace').hidden = true;
+    }
+    sessionStorage.removeItem('ride.token');
+    location.replace('/login.html?reason=' + reason);
+  }
+
+  async function api(path, method = 'GET', body) {
+    if (header && (!token || token !== sessionStorage.getItem('ride.token')))
+      throw new DOMException('登录身份已改变', 'AbortError');
+    let response, raw;
+    try {
+      response = await fetch('/api' + path, {
+        method,
+        cache: 'no-store',
+        headers: {
+          ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+          ...(header && token ? { Authorization: 'Bearer ' + token } : {}),
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      raw = await response.text();
+    } catch {
+      throw Error('暂时无法连接服务，请检查网络后重试');
+    }
+    if (header && token !== sessionStorage.getItem('ride.token'))
+      throw new DOMException('登录身份已改变', 'AbortError');
+    if (header && response.status === 401) {
+      endSession('expired');
+      throw new DOMException('登录已过期', 'AbortError');
+    }
+    let data;
+    try {
+      data = raw ? JSON.parse(raw) : null;
+    } catch {
+      throw Error('服务响应异常，请稍后重试');
+    }
+    if (!response.ok) {
+      const error = Error(data?.details?.[0]?.message || data?.message || '操作失败，请稍后重试');
+      error.status = response.status;
+      error.field = data?.details?.[0]?.field;
+      throw error;
+    }
+    return data;
+  }
   const get = (id) => document.getElementById(id);
   const roles = { PASSENGER: '乘客', DRIVER: '司机', ADMIN: '管理员' };
   const create = (tag, text) => {
@@ -20,24 +130,137 @@ const ui = (() => {
   const money = (value) => '¥' + Number(value).toFixed(2);
   const date = (value) =>
     new Date(value).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false });
-  function identity(user) {
-    const name = get('identity');
-    const toggle = get('switchUser');
-    get('access').hidden = Boolean(user);
-    get('workspace').hidden = !user;
-    name.textContent = user ? `${user.username} · ${roles[user.role]}` : '';
-    name.dataset.initial = user?.username[0]?.toUpperCase() || '';
-    if (toggle) {
-      toggle.hidden = !user;
-      toggle.onclick = () => {
-        const open = get('access').hidden;
-        get('workspace').hidden = open;
-        get('access').hidden = !open;
-        toggle.textContent = open ? '取消切换' : '切换账号';
-        get('login').reset();
-        if (open) get('username').focus();
-      };
+  function links(role, integrated) {
+    if (!integrated) {
+      if (role === 'ADMIN') return [
+        ['/orders.html', '司机审核'], ['/history.html', '订单管理'],
+        ['/pricing.html', '城市计价'], ['/finance.html', '资金管理'],
+      ];
+      return [['/history.html', role === 'DRIVER' ? '行程记录' : '我的订单'], ['/finance.html', '我的钱包']];
     }
+    const items = {
+      PASSENGER: [['/passenger/', '地图叫车'], ['/history.html', '我的订单'], ['/finance.html', '我的钱包']],
+      DRIVER: [['/driver/workbench', '司机工作台'], ['/history.html', '行程记录'], ['/finance.html', '我的钱包']],
+      ADMIN: [
+        ['/admin/drivers/review', '司机审核'], ['/admin/dispatch/monitor', '派单监控'],
+        ['/history.html', '订单管理'], ['/pricing.html', '城市计价'], ['/finance.html', '资金管理'],
+      ],
+    };
+    return [...items[role], ['/account.html', '个人中心']];
+  }
+  function navPath() {
+    const path = location.pathname;
+    if (path === '/pricing.html' && new URLSearchParams(location.search).has('orderId')) return '/history.html';
+    if (path.startsWith('/passenger/')) return '/passenger/';
+    if (path.startsWith('/driver/')) return '/driver/workbench';
+    if (path.startsWith('/funds')) {
+      return new URLSearchParams(location.search).has('orderId') ? '/history.html' : '/finance.html';
+    }
+    return path;
+  }
+  // 离开 Vue 工作台后 SSE 随页面卸载。其他页面只提醒仍有效的派单，接单统一回工作台。
+  function watchOffers() {
+    const link = create('a');
+    link.id = 'driverOffer';
+    link.href = '/driver/workbench';
+    link.hidden = true;
+    link.setAttribute('aria-live', 'polite');
+    header.append(link);
+    let checking = false;
+    let expiry;
+    async function check() {
+      if (checking || document.hidden || header.hidden || header.dataset.online !== 'true') return;
+      checking = true;
+      try {
+        const { data } = await api('/dispatch/tasks/current');
+        clearTimeout(expiry);
+        link.hidden = !data || data.expiresInSeconds <= 0 || data.status !== 'PUSHED';
+        if (!link.hidden) {
+          link.textContent = '收到新订单 #' + data.orderId + '，返回工作台接单 →';
+          expiry = setTimeout(() => { link.hidden = true; }, data.expiresInSeconds * 1000);
+        }
+      } catch {
+        link.hidden = true;
+      } finally {
+        checking = false;
+      }
+    }
+    const timer = setInterval(check, 4000);
+    document.addEventListener('visibilitychange', check);
+    window.addEventListener('pagehide', () => {
+      clearInterval(timer);
+      clearTimeout(expiry);
+      document.removeEventListener('visibilitychange', check);
+    }, { once: true });
+    queueMicrotask(check);
+  }
+  async function identity(user) {
+    if (!user || !Object.hasOwn(roles, user.role)) {
+      endSession('expired');
+      return;
+    }
+    const integrated = await mode;
+    if (!token || token !== sessionStorage.getItem('ride.token')) return;
+    header.dataset.online = String(user.online);
+    if (!user.online && get('driverOffer')) get('driverOffer').hidden = true;
+    if (!header.hasChildNodes()) {
+      header.dataset.role = user.role;
+      const bar = create('div');
+      bar.className = 'container topbar';
+      const brand = create('a');
+      brand.className = 'brand';
+      brand.href = '/';
+      brand.append(create('i'), '行间');
+      const nav = create('nav');
+      nav.setAttribute('aria-label', '主导航');
+      for (const [href, label] of links(user.role, integrated)) {
+        const link = create('a', label);
+        link.href = href;
+        if (href === navPath()) link.setAttribute('aria-current', 'page');
+        nav.append(link);
+      }
+      const profile = create('div');
+      profile.className = 'profile';
+      const name = create('span');
+      name.id = 'identity';
+      name.append(create('span'));
+      const logout = create('button', '退出登录');
+      logout.className = 'plain';
+      logout.id = 'logout';
+      logout.onclick = async () => {
+        logout.disabled = true;
+        try {
+          await api('/auth/logout', 'POST');
+          endSession('logout');
+        } catch (e) {
+          if (e.name !== 'AbortError') endSession('offline');
+        }
+      };
+      profile.append(name);
+      if (!integrated) {
+        const settings = create('a', '个人中心');
+        settings.href = '/account.html';
+        settings.className = 'settings';
+        profile.append(settings);
+      }
+      profile.append(logout);
+      bar.append(brand, nav, profile);
+      header.append(bar);
+      if (integrated && user.role === 'DRIVER' && !location.pathname.startsWith('/driver/'))
+        watchOffers();
+      new ResizeObserver(() => {
+        document.documentElement.style.setProperty('--ride-nav-height', header.offsetHeight + 'px');
+        const active = nav.querySelector('[aria-current]');
+        if (active) nav.scrollLeft = active.offsetLeft - nav.offsetLeft - 12;
+      }).observe(header);
+    }
+    const name = get('identity');
+    const label = user.nickname || user.username;
+    name.firstChild.textContent = label + ' · ' + roles[user.role];
+    name.title = user.username + ' · ' + roles[user.role];
+    name.dataset.initial = Array.from(label)[0]?.toUpperCase() || '';
+    header.hidden = false;
+    get('workspace').hidden = false;
   }
   function notice(message, error = false) {
     const host = get('notice');
@@ -73,22 +296,30 @@ const ui = (() => {
     target.append(wrap);
     if (raw) {
       const details = create('details');
-      details.append(create('summary', '查看原始记录'), create('pre', JSON.stringify(raw, null, 2)));
+      details.append(
+        create('summary', '查看原始记录'),
+        create('pre', JSON.stringify(raw, null, 2)),
+      );
       target.append(details);
     }
   }
-  function ticket(quote) {
-    get('fare').textContent = quote ? money(quote.amount) : '¥ —';
-    get('trip').textContent = quote
-      ? `${quote.distance_km} 公里 · 约 ${quote.duration_minutes} 分钟`
-      : '';
-    get('expires').textContent = quote
-      ? '有效至 ' +
-        new Date(quote.expires_at).toLocaleTimeString('zh-CN', {
-          timeZone: 'Asia/Shanghai',
-          hour12: false,
-        })
-      : '尚未报价';
+  function requestKey() {
+    if (crypto.randomUUID) return crypto.randomUUID();
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
   }
-  return { identity, notice, table, ticket, money, date };
+  return {
+    api,
+    mode,
+    token,
+    identity,
+    enter,
+    endSession,
+    roles,
+    notice,
+    table,
+    money,
+    date,
+    requestKey,
+  };
 })();

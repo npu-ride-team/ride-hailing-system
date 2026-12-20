@@ -18,8 +18,7 @@ export interface RealtimeHooks {
 /**
  * 实时链路状态与日志（200 条环形缓冲，可导出）。
  *
- * 把 SSE 的"看不见的部分"暴露出来：连接状态、重连次数、每次事件与补查，
- * 演示与排障时直接看这一页就能定位"是没连上、还是服务端没推"。
+ * 记录连接状态、重连次数、每次事件与补查，便于定位连接与推送异常。
  */
 export const useRealtime = defineStore('realtime', () => {
   const state = ref<SseState>('idle');

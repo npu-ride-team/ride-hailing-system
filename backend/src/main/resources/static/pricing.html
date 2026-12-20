@@ -3,156 +3,16 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>城市计价 · 行间联调工作台</title>
+    <title>城市计价 · 行间</title>
     <link rel="stylesheet" href="/app.css" />
   </head>
   <body>
-    <header>
-      <div class="container topbar">
-        <a class="brand" href="/">
-          <i aria-hidden="true"></i>
-          行间
-        </a>
-        <nav aria-label="主导航">
-          <a href="/">行程订单</a>
-          <a href="/pricing.html" aria-current="page">城市计价</a>
-          <a href="/finance.html">支付与钱包</a>
-        </nav>
-        <div class="profile">
-          <span id="identity"></span>
-          <button id="switchUser" class="plain" hidden>切换账号</button>
-        </div>
-      </div>
-    </header>
+    <header id="appHeader" hidden></header>
     <main class="container">
       <div id="notice" role="status"></div>
-      <article id="access" class="spread">
-        <form class="entry" id="login">
-          <h1>账号登录</h1>
-          <label>
-            用户名
-            <input
-              name="username"
-              id="username"
-              required
-              autocomplete="username"
-              placeholder="请输入账号"
-            />
-          </label>
-          <label>
-            密码
-            <input
-              name="password"
-              id="password"
-              required
-              type="password"
-              autocomplete="current-password"
-              placeholder="请输入密码"
-            />
-          </label>
-
-          <div class="buttons">
-            <button>登录</button>
-          </div>
-          <p class="muted">当前标签页可直接使用订单页的登录身份。</p>
-        </form>
-        <div class="scene">
-          <div class="ticket tips">
-            <strong>城市与计价</strong>
-            <p>管理城市和价格版本，试算车费、查询账单。</p>
-            <p>首次使用时，请管理员先开通城市并发布价格。</p>
-          </div>
-        </div>
-      </article>
       <section id="workspace" hidden>
-        <section id="passenger" hidden>
-          <article class="spread">
-            <form id="quote" class="entry">
-              <h2>预估报价</h2>
-              <div class="fields">
-                <label>
-                  城市编码
-                  <input name="cityCode" value="XIAN" required />
-                </label>
-                <label>
-                  车型
-                  <input name="vehicleType" value="STANDARD" required />
-                </label>
-              </div>
-              <label>
-                路线引用
-                <input name="routeId" value="demo-route-1" required />
-              </label>
-              <div class="fields">
-                <label>
-                  距离（公里）
-                  <input
-                    name="distanceKm"
-                    type="number"
-                    min="0.01"
-                    max="1000"
-                    step="0.01"
-                    value="5"
-                    required
-                  />
-                </label>
-                <label>
-                  预计时长（分钟）
-                  <input
-                    name="durationMinutes"
-                    type="number"
-                    min="0"
-                    max="10080"
-                    step="0.01"
-                    value="15"
-                    required
-                  />
-                </label>
-              </div>
-              <button>生成报价</button>
-              <p class="muted">当前使用手动输入的模拟路线参数。</p>
-            </form>
-            <div class="scene">
-              <div class="ticket">
-                <div class="ticket-body">
-                  <div>
-                    <span>预估车费</span>
-                    <strong id="fare" aria-live="polite">¥ —</strong>
-                  </div>
-                  <div class="distance">
-                    <b id="trip"></b>
-                    <span id="expires">尚未报价</span>
-                  </div>
-                </div>
-                <div class="ticket-foot">报价有效期 15 分钟 · 按行程结束后的实际账单结算</div>
-              </div>
-            </div>
-          </article>
-          <article>
-            <details id="quoteDetails" hidden>
-              <summary>报价原始记录</summary>
-              <pre id="quoted"></pre>
-            </details>
-            <form id="quotedorder" class="inline">
-              <label>
-                报价编号
-                <input name="quoteId" required />
-              </label>
-              <label>
-                起点
-                <input name="origin" required maxlength="120" />
-              </label>
-              <label>
-                终点
-                <input name="destination" required maxlength="120" />
-              </label>
-              <button>使用报价创建订单</button>
-            </form>
-            <pre id="createdorder"></pre>
-          </article>
-        </section>
         <article id="admin" hidden>
-          <h2>城市与价格管理</h2>
+          <h1>城市与价格管理</h1>
           <form id="city" class="inline">
             <label>
               城市编码
@@ -206,75 +66,46 @@
             </div>
           </form>
         </article>
-        <div class="columns">
-          <article>
-            <div class="section-title">
-              <h2>城市与价格查询</h2>
-              <button id="reload" class="secondary">刷新城市</button>
-            </div>
-            <div id="cities"></div>
-            <hr />
-            <form id="history" class="inline">
-              <label>
-                城市编码
-                <input name="cityCode" value="XIAN" required />
-              </label>
-              <button>查询所有价格版本</button>
-            </form>
-            <div id="rules"></div>
-          </article>
-          <article>
-            <h2>最终账单</h2>
-            <form id="getbill" class="inline">
-              <label>
-                订单编号
-                <input name="id" type="number" min="1" required />
-              </label>
-              <button>查询账单</button>
-            </form>
-            <pre id="billed"></pre>
-            <section id="settlement" hidden>
-              <hr />
-              <form id="bill">
-                <label>
-                  订单编号
-                  <input name="orderId" type="number" min="1" required />
+        <article id="cityQuery" hidden>
+          <div class="section-title">
+            <h2>城市与价格查询</h2>
+            <button id="reload" class="secondary">刷新城市</button>
+          </div>
+          <div id="cities"></div>
+          <hr />
+          <form id="history" class="inline">
+            <label>
+              城市编码
+              <input name="cityCode" value="XIAN" required />
+            </label>
+            <button>查询所有价格版本</button>
+          </form>
+          <div id="rules"></div>
+        </article>
+        <article id="settlementPanel" hidden>
+          <div class="section-title">
+            <h1 id="settlementTitle">核对行程结算</h1>
+            <a id="backToOrder" href="/history.html">返回订单详情</a>
+          </div>
+          <p id="tripSummary"></p>
+          <p id="billed" role="status"></p>
+          <section id="settlement" hidden>
+            <form id="bill">
+              <div class="fields">
+                <label>实际里程（公里）
+                  <input name="distanceKm" type="number" min="0.01" max="1000" step="0.01" required />
                 </label>
-                <label>
-                  报价编号
-                  <input name="quoteId" required />
+                <label>实际时长（分钟）
+                  <input name="durationMinutes" type="number" min="0" max="10080" step="0.01" required />
                 </label>
-                <div class="fields">
-                  <label>
-                    实际公里
-                    <input name="distanceKm" type="number" min="0.01" max="1000" step="0.01" required />
-                  </label>
-                  <label>
-                    实际分钟
-                    <input
-                      name="durationMinutes"
-                      type="number"
-                      min="0"
-                      max="10080"
-                      step="0.01"
-                      required
-                    />
-                  </label>
-                </div>
-                <button>生成最终账单</button>
-              </form>
-              <p class="muted">行程结束后，承接司机或管理员可结算。重复提交相同数据将返回原账单。</p>
-            </section>
-            <p class="muted">
-              账单金额同步到订单，请在
-              <a href="/finance.html">支付与钱包</a>
-              完成支付。
-            </p>
-          </article>
-        </div>
+              </div>
+              <p class="muted">请根据已结束行程的实际记录核对。按下单时绑定的报价规则结算，账单生成后不可更改。</p>
+              <button type="submit">确认生成最终账单</button>
+            </form>
+          </section>
+        </article>
       </section>
     </main>
-    <footer>本地联调 · 地图、短信和资金交易均为教学模拟</footer>
     <script src="/ui.js"></script>
     <script src="/pricing.js"></script>
   </body>

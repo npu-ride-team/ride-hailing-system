@@ -8,10 +8,9 @@ import com.rh.common.error.ErrorCode;
 import com.rh.dispatch.domain.port.AcceptResult;
 import com.rh.dispatch.domain.port.OrderBrief;
 import com.rh.dispatch.domain.port.OrderPort;
-import com.rh.dispatch.domain.service.DispatchEngine;
+import com.rh.dispatch.infra.persistence.DispatchTaskRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
@@ -36,14 +35,14 @@ public class LocalOrderPort implements OrderPort {
     private final JdbcTemplate db;
     private final AuthService auth;
     private final OrderService orders;
-    private final ObjectProvider<DispatchEngine> dispatchEngine;
+    private final DispatchTaskRepository tasks;
 
     public LocalOrderPort(JdbcTemplate db, AuthService auth, OrderService orders,
-                          ObjectProvider<DispatchEngine> dispatchEngine) {
+                          DispatchTaskRepository tasks) {
         this.db = db;
         this.auth = auth;
         this.orders = orders;
-        this.dispatchEngine = dispatchEngine;
+        this.tasks = tasks;
     }
 
     @Override
@@ -71,21 +70,6 @@ public class LocalOrderPort implements OrderPort {
         }
         List<Map<String, Object>> rows = db.queryForList("SELECT * FROM ride_orders WHERE id=?", id);
         return rows.stream().findFirst().map(this::toBrief);
-    }
-
-    @Override
-    public void recordNoDriverAvailable(String orderId) {
-        Long id = parseId(orderId);
-        if (id == null) {
-            return;
-        }
-        try {
-            // 仅记事件供排查与后续补偿；IF-07 要求不要把订单置为失败终态。
-            orders.recordSystemEvent(id, "NO_DRIVER_AVAILABLE");
-            log.info("派单无可用司机已回写事件 orderId={}", orderId);
-        } catch (RuntimeException ex) {
-            log.warn("回写 NO_DRIVER_AVAILABLE 事件失败 orderId={} error={}", orderId, ex.getMessage());
-        }
     }
 
     @Override
@@ -117,6 +101,13 @@ public class LocalOrderPort implements OrderPort {
                         "SELECT * FROM ride_orders WHERE id=?", id)
                 .stream().findFirst()
                 .orElseThrow(() -> new BizException(ErrorCode.ORDER_NOT_FOUND));
+        if ("ACCEPT".equals(action)) {
+            if (!tasks.offeredTo(orderId, actorId)) {
+                throw new BizException(ErrorCode.RESOURCE_NOT_OWNED, "没有可接的派单任务，请刷新");
+            }
+        } else if (!actorId.equals(text(current.get("driver_id")))) {
+            throw new BizException(ErrorCode.RESOURCE_NOT_OWNED, "只能操作本人承接的订单");
+        }
         long version = number(current.get("version"), 0L);
         if (expectedVersion >= 0 && expectedVersion != version) {
             throw BizException.withData(ErrorCode.VERSION_CONFLICT, "订单已被更新，请刷新后重试",
@@ -124,9 +115,13 @@ public class LocalOrderPort implements OrderPort {
         }
 
         AuthService.User driver = actorUser(actor);
-        if (action.equals("ACCEPT")) {
-            // C 侧在线状态是派单事实；A 的旧字段只作兼容校验，接单前同步，避免两处状态互相打架。
-            db.update("UPDATE ride_users SET online=TRUE WHERE id=? AND role='DRIVER'", actor);
+
+        if ("CANCEL".equals(action)) {
+            if (expectedVersion < 0) {
+                throw BizException.ofField(ErrorCode.INVALID_PARAM, "expectedVersion", "请先刷新订单后再取消");
+            }
+            // 兼容司机接单后立即取消；出发后必须由带原因的取消接口提交。
+            return cancel(driver, id, expectedVersion, "");
         }
 
         String internalAction = switch (action) {
@@ -135,7 +130,6 @@ public class LocalOrderPort implements OrderPort {
             case "BOARD" -> "start";
             case "ARRIVE_DEST" -> "finish";
             case "REQUEST_PAY" -> "request-payment";
-            case "CANCEL" -> "cancel";
             case "ACCEPT" -> "accept";
             default -> throw BizException.ofField(ErrorCode.INVALID_PARAM, "action",
                     "不支持的动作 " + action);
@@ -143,24 +137,31 @@ public class LocalOrderPort implements OrderPort {
 
         try {
             Map<String, Object> updated = orders.action(driver, id, internalAction);
-            if (action.equals("ACCEPT")) {
-                callback(id, "ACCEPTED");
-            } else if (action.equals("CANCEL")) {
-                callback(id, "CANCELLED");
-            } else if (action.equals("ARRIVE_DEST")) {
-                // 释放点定在"到达终点"：自动发起收款，收款/支付挂后台，司机立即恢复可接单。
-                // 计价单若账单尚未结算则保持状态6，收款入口可在后台继续，不阻塞司机释放。
+            if (action.equals("ARRIVE_DEST") && db.queryForObject(
+                    "SELECT COUNT(*) FROM fare_order_quotes WHERE order_id=?", Integer.class, id) == 0) {
+                // 仅历史无报价单保留自动收款。计价订单须确认实际行程后再结算。
                 try {
                     updated = orders.action(driver, id, "request-payment");
                 } catch (ApiError.Failure ex) {
                     log.info("到达终点后自动发起收款未成功 orderId={} reason={}", id, ex.getMessage());
                 }
-                callback(id, "COMPLETED");
             }
             return toBrief(updated);
         } catch (ApiError.Failure failure) {
             throw translate(failure, current);
         }
+    }
+
+    public OrderBrief cancel(AuthService.User user, long id, long version, String reason) {
+        return toBrief(orders.cancel(user, id, version, reason));
+    }
+
+    public void recordNoDriverAvailable(String orderId) {
+        Long id = parseId(orderId);
+        if (id != null) db.update("""
+                INSERT INTO ride_events(order_id,actor_id,action)
+                SELECT id,0,'NO_DRIVER_AVAILABLE' FROM ride_orders WHERE id=? AND status='WAITING'
+                """,id);
     }
 
     /** 兼容旧联调页：查询进行中的司机订单没有任务时返回 null，而不是 404。 */
@@ -208,13 +209,6 @@ public class LocalOrderPort implements OrderPort {
         }
     }
 
-    private void callback(long orderId, String reason) {
-        DispatchEngine engine = dispatchEngine.getIfAvailable();
-        if (engine != null) {
-            engine.handleOrderCallback(Long.toString(orderId), reason);
-        }
-    }
-
     public OrderBrief toBrief(Map<String, Object> row) {
         StatusInfo status = statusOf(String.valueOf(row.get("status") == null ? "" : row.get("status")));
         long orderId = number(row.get("id"), 0L);
@@ -235,6 +229,10 @@ public class LocalOrderPort implements OrderPort {
                 decimal(row.get("dest_lng")),
                 decimal(row.get("dest_lat")),
                 amount.movePointRight(2).longValue());
+    }
+
+    static int statusNumber(String status) {
+        return statusOf(status).number();
     }
 
     private static StatusInfo statusOf(String status) {

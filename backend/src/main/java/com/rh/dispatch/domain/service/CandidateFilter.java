@@ -16,9 +16,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 
 /**
@@ -52,44 +50,55 @@ public class CandidateFilter {
         this.properties = properties;
     }
 
-    public List<Candidate> find(String cityCode, double pickupLng, double pickupLat) {
-        return find(cityCode, pickupLng, pickupLat, properties.radiusForRound(1), Set.of());
+    // 不同乘客可能同时命中同一位司机。先锁定该司机再复核可用性及尚未处理的派单。
+    boolean lockCandidate(String driverId, String cityCode, double pickupLng, double pickupLat, String vehicleType,
+                          int radiusMeters) {
+        var status = workStatusRepository.lock(driverId);
+        return status != null && eligible(status, cityCode, Instant.now().minusSeconds(properties.getLocationMaxAgeSeconds()))
+                && qualified(qualificationPort.get(driverId).orElse(null), vehicleType)
+                && GeoMath.distanceMetersRounded(pickupLng, pickupLat, status.lastLng(), status.lastLat())
+                    <= radiusMeters;
     }
 
-    /**
-     * 按指定半径筛选候选，并排除本轮不应再派到的司机（已拒/超时）。
-     */
-    public List<Candidate> find(String cityCode, double pickupLng, double pickupLat,
-                                int radiusMeters, Set<String> excludedDriverIds) {
-        Instant freshSince = Instant.now().minus(properties.getLocationMaxAgeSeconds() * 5L, ChronoUnit.SECONDS);
-        Set<String> excluded = excludedDriverIds == null ? Set.of() : excludedDriverIds;
-        int limit = properties.getCandidateLimit() + excluded.size();
+    private boolean qualified(QualificationView qualification, String vehicleType) {
+        return qualification != null && qualification.approved() && qualification.hasVehicle()
+                && (vehicleType == null || vehicleType.equals(qualification.carType()));
+    }
 
-        Map<String, DriverWorkStatus> statusById = new LinkedHashMap<>();
-        List<String> geoIds = geoIndex.nearby(cityCode, pickupLng, pickupLat, radiusMeters, limit);
+    private boolean eligible(DriverWorkStatus status, String cityCode, Instant freshSince) {
+        return status.workStatus() == WorkStatus.ONLINE && status.currentOrderId() == null
+                && status.hasOperatingCity() && status.operatingCityCodes().contains(cityCode)
+                && status.lastLng() != null && status.lastLat() != null
+                && status.lastFixAt() != null && status.lastFixAt().isAfter(freshSince);
+    }
+
+    public List<Candidate> find(String cityCode, double pickupLng, double pickupLat, String vehicleType) {
+        return find(cityCode, pickupLng, pickupLat, vehicleType, properties.radiusForRound(1), Set.of());
+    }
+
+    public List<Candidate> find(String cityCode, double pickupLng, double pickupLat, String vehicleType,
+                                int radiusMeters, Set<String> excluded) {
+        Instant freshSince = Instant.now().minus(properties.getLocationMaxAgeSeconds(), ChronoUnit.SECONDS);
+        List<String> geoIds = geoIndex.nearby(cityCode, pickupLng, pickupLat,
+                radiusMeters, properties.getCandidateLimit() + excluded.size());
 
         if (!geoIds.isEmpty()) {
-            workStatusRepository.findByDriverIds(geoIds)
-                    .forEach(status -> statusById.put(status.driverId(), status));
+            var candidates = rank(workStatusRepository.findByDriverIds(geoIds), cityCode, freshSince,
+                    pickupLng, pickupLat, vehicleType, radiusMeters, excluded);
+            if (!candidates.isEmpty()) return candidates;
         }
 
-        if (statusById.isEmpty()) {
-            log.info("GEO 未命中或不可用，退化为 MySQL 按城市筛选 city={}", cityCode);
-            workStatusRepository.findOnlineByCity(cityCode, freshSince)
-                    .forEach(status -> statusById.put(status.driverId(), status));
-        }
+        // 缓存可能只命中已拒司机或错误车型，继续用数据库中的可用司机补查。
+        return rank(workStatusRepository.findOnlineByCity(cityCode, freshSince), cityCode, freshSince,
+                pickupLng, pickupLat, vehicleType, radiusMeters, excluded);
+    }
 
-        List<DriverWorkStatus> eligible = statusById.values().stream()
-                .filter(status -> !excluded.contains(status.driverId()))
-                .filter(status -> status.workStatus() == WorkStatus.ONLINE)
-                .filter(status -> status.currentOrderId() == null)
-                .filter(status -> status.hasOperatingCity() && status.operatingCityCodes().contains(cityCode))
-                .filter(status -> status.lastLng() != null && status.lastLat() != null)
-                .filter(status -> status.lastFixAt() != null && status.lastFixAt().isAfter(freshSince))
-                .toList();
-
-        List<Candidate> ranked = new ArrayList<>(eligible.size());
-        for (DriverWorkStatus status : eligible) {
+    private List<Candidate> rank(List<DriverWorkStatus> statuses, String cityCode, Instant freshSince,
+                                 double pickupLng, double pickupLat, String vehicleType, int radiusMeters,
+                                 Set<String> excluded) {
+        List<Candidate> ranked = new ArrayList<>();
+        for (DriverWorkStatus status : statuses) {
+            if (excluded.contains(status.driverId()) || !eligible(status, cityCode, freshSince)) continue;
             int distance = GeoMath.distanceMetersRounded(
                     pickupLng, pickupLat, status.lastLng(), status.lastLat());
             if (distance > radiusMeters) {
@@ -102,13 +111,13 @@ public class CandidateFilter {
         List<Candidate> approved = new ArrayList<>();
         for (Candidate candidate : ranked) {
             QualificationView qualification = qualificationPort.get(candidate.driverId()).orElse(null);
-            if (qualification == null || !qualification.approved() || !qualification.hasVehicle()) {
+            if (!qualified(qualification, vehicleType)) {
                 log.info("候选司机资格不满足，跳过 driverId={}", candidate.driverId());
                 continue;
             }
             approved.add(new Candidate(candidate.driverId(), candidate.distanceMeters(),
                     qualification.carType()));
-            if (approved.size() >= 3) {
+            if (approved.size() >= properties.getCandidateLimit()) {
                 break;
             }
         }

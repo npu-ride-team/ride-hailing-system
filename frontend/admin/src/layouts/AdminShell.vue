@@ -1,19 +1,12 @@
 <script setup lang="ts">
 import { useRouter } from 'vue-router';
-import { useSession } from '../stores/session';
+import { integrated, useSession } from '../stores/session';
 import FinanceEntry from '../../../d/links/FinanceEntry.vue';
 import LineIcon from '../../../d/src/brand/LineIcon.vue';
 import '../../../d/src/brand/admin.css';
 
 const router = useRouter();
 const session = useSession();
-
-// 在路由挂载完成后再启用对应入口。
-const pending = [
-  { label: '订单管理', icon: 'orders' },
-  { label: '司机与车辆', icon: 'drivers' },
-  ...(import.meta.env.VITE_D_PORTAL === 'true' ? [] : [{ label: '城市与价格', icon: 'pricing' }]),
-];
 
 function signOut() {
   session.signOut();
@@ -22,7 +15,7 @@ function signOut() {
 </script>
 
 <template>
-  <header>
+  <header v-if="!integrated">
     <div class="page topbar">
       <span class="xj-brand">行间</span>
       <span class="role">管理端</span>
@@ -30,20 +23,20 @@ function signOut() {
       <button @click="signOut"><LineIcon name="exit" />退出登录</button>
     </div>
   </header>
-  <main class="page xj-console">
-    <nav aria-label="管理功能">
+  <main class="page" :class="{ 'xj-console': !integrated }">
+    <nav v-if="!integrated" aria-label="管理功能">
       <span class="nav-label">运营</span>
       <button :aria-current="$route.name === 'dispatch-monitor' ? 'page' : undefined"
         @click="router.push('/dispatch/monitor')">
         <LineIcon name="dispatch" />派单监控
       </button>
+      <button :aria-current="$route.name === 'driver-review' ? 'page' : undefined"
+        @click="router.push('/drivers/review')">
+        <LineIcon name="review" />司机审核
+      </button>
       <FinanceEntry terminal="admin" :token="session.identity?.token">
         <LineIcon name="pricing" />城市与资金
       </FinanceEntry>
-      <span class="nav-label">待接入</span>
-      <button v-for="menu in pending" :key="menu.icon" disabled>
-        <LineIcon :name="menu.icon" />{{ menu.label }}
-      </button>
     </nav>
     <RouterView />
   </main>
@@ -109,8 +102,5 @@ main { padding-block: 22px 40px; }
 @media (max-width: 390px) {
   .topbar button { margin-left: auto; }
   .account { display: none; }
-}
-@media (max-width: 1023px) {
-  nav:not(:has(button:nth-of-type(2):enabled)) { display: none; }
 }
 </style>

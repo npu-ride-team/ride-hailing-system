@@ -1,14 +1,15 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
-import { MapCanvas } from '@rh/map';
-import { RhAmount, RhButton, RhIcon, RhStops, toast } from '@rh/ui-mobile';
+import { amapConfigured, MapCanvas } from '@rh/map';
+import { RhAmount, RhButton, RhIcon, RhStops } from '@rh/ui-mobile';
 import { formatDistance, formatDuration } from '@rh/tokens';
 import { get, humanize } from '@rh/api';
 import type { TrackView } from '@rh/api';
 import { useWorkbench } from '../../stores/workbench';
 import { usePosition } from '../../stores/position';
-import { describeLocateFailure } from '../../utils/locate';
+import { integrated } from '../../stores/session';
+import DevicePosition from '../c-workbench/DevicePosition.vue';
 
 /**
  * 司机端导航页（接驾 / 行程）。
@@ -34,6 +35,7 @@ const route = ref<RouteResult | null>(null);
 const routeLoading = ref(false);
 const routeError = ref('');
 let routeAttempt = 0;
+let trackAttempt = 0;
 let lastRouteOrigin: { lng: number; lat: number } | null = null;
 
 const order = computed(() => workbench.order);
@@ -57,9 +59,11 @@ const title = computed(() => {
 const polyline = computed<[number, number][]>(() => route.value?.polyline ?? []);
 
 const markers = computed(() => {
-  const list: { id: string; lng: number; lat: number; label?: string; kind?: string }[] = [
-    { id: 'self', lng: position.current.lng, lat: position.current.lat, label: '我的位置', kind: 'driver' },
-  ];
+  const list: { id: string; lng: number; lat: number; label?: string; kind?: string }[] = [];
+  if (position.current) list.push({
+    id: 'self', lng: position.current.lng, lat: position.current.lat,
+    label: '我的位置', kind: 'driver',
+  });
   if (order.value?.originLng != null) {
     list.push({
       id: 'pickup',
@@ -84,7 +88,7 @@ const markers = computed(() => {
 /** 手机高德地图 URI 导航（司机可一键跳到本机地图 App 逐向导航）。 */
 const navigationUrl = computed(() => {
   const dest = target.value;
-  if (!dest) return '';
+  if (!dest || !position.current) return '';
   const from = `${position.current.lng.toFixed(6)},${position.current.lat.toFixed(6)},${encodeURIComponent('我的当前位置')}`;
   const to = `${dest.lng.toFixed(6)},${dest.lat.toFixed(6)},${encodeURIComponent(dest.label)}`;
   return `https://uri.amap.com/navigation?from=${from}&to=${to}&mode=car&policy=1&coordinate=gaode&callnative=0`;
@@ -99,8 +103,11 @@ function movedMeters(a: { lng: number; lat: number }, b: { lng: number; lat: num
 
 async function loadRoute(force = false) {
   const dest = target.value;
-  if (!dest) {
+  if (!dest || !position.current || !amapConfigured()) {
+    ++routeAttempt;
+    routeLoading.value = false;
     route.value = null;
+    routeError.value = '';
     lastRouteOrigin = null;
     return;
   }
@@ -136,88 +143,64 @@ async function loadRoute(force = false) {
 
 async function loadTrack() {
   if (!order.value) return;
+  const attempt = ++trackAttempt;
   trackLoading.value = true;
   try {
-    track.value = await get<TrackView>(`/api/point/track/${order.value.orderId}`);
+    const response = await get<TrackView>(`/api/point/track/${order.value.orderId}`);
+    if (attempt === trackAttempt) track.value = response;
   } catch {
-    track.value = null;
+    if (attempt === trackAttempt) track.value = null;
   } finally {
-    trackLoading.value = false;
+    if (attempt === trackAttempt) trackLoading.value = false;
   }
 }
 
-async function relocate() {
-  const result = await position.tryGps();
-  if (result.ok) {
-    toast('已定位到当前位置', 'success');
-    await loadRoute(true);
-  } else {
-    toast(describeLocateFailure(result.reason), 'error', 4500);
-  }
-}
-
-onMounted(async () => {
-  await workbench.refresh();
-  if (!order.value) {
-    toast('当前没有进行中的订单', 'info');
+// 工作台和导航读取同一个服务端状态，直接打开子路由也要等首轮同步完成。
+watch([order, () => workbench.loading], ([current, loading], [previous]) => {
+  if (loading || !workbench.workStatus || workbench.lastError) return;
+  if (!current || current.originLng == null || (previous && previous.orderId !== current.orderId)) {
     void router.replace('/workbench');
     return;
   }
-  // 进入导航页时再取一次手机当前位置（已授权时静默刷新；失败仍可用当前定位继续导航）
-  if (position.mode !== 'gps') {
-    await position.tryGps();
+  const mode = current.status === 5 ? 'onboard' : 'pickup';
+  if (props.mode !== mode) {
+    void router.replace('/trip/' + mode);
+    return;
   }
-  await Promise.all([loadRoute(true), loadTrack()]);
-});
+  void loadTrack();
+}, { immediate: true });
+watch(() => [target.value?.lng, target.value?.lat].join(','), () => void loadRoute(true), { immediate: true });
+watch([() => position.current, () => position.located], () => void loadRoute());
 
-watch(target, () => void loadRoute(true));
-watch(
-  () => position.current,
-  () => {
-    if (target.value) void loadRoute();
-  },
-  { deep: true },
-);
-
-async function onPrimary() {
+function onPrimary() {
   const action = workbench.primaryAction;
-  if (!action || action.disabled) return;
-  await workbench.performAction(action.action);
-  await loadTrack();
-  if (workbench.phase === 'SETTLE' || workbench.phase === 'DONE') {
-    void router.replace('/workbench');
-    return;
-  }
-  if (props.mode === 'pickup' && workbench.phase === 'TRIP') {
-    // 乘客已上车：切到去目的地的导航
-    void router.replace('/trip/onboard');
-    return;
-  }
-  await loadRoute(true);
+  if (action && !action.disabled) void workbench.performAction(action.action);
 }
 </script>
 
 <template>
   <div class="page road-view">
     <MapCanvas
+      v-if="position.current || target"
       class="map"
-      :center="[position.current.lng, position.current.lat]"
+      :center="position.current ? [position.current.lng, position.current.lat] : target ? [target.lng, target.lat] : undefined"
       :markers="markers"
       :polyline="polyline"
       :zoom="15"
     />
+    <div v-else class="map inactive-map">正在读取行程位置…</div>
 
     <section class="controls">
       <header class="row">
         <div>
-          <p class="muted">{{ order?.orderId }} · v{{ order?.version }}</p>
+          <p class="muted">订单 #{{ order?.orderId }}</p>
           <h2 class="title nav-title"><RhIcon name="navigate" :size="17" /> {{ title }}</h2>
         </div>
         <RhAmount :fen="order?.estimatedAmountFen" size="large" />
       </header>
 
       <div class="nav-card" aria-live="polite">
-        <div class="nav-stats">
+        <div v-if="route" class="nav-stats">
           <div>
             <p class="muted">{{ props.mode === 'onboard' ? '距目的地' : '距上车点' }}</p>
             <strong>{{ route ? formatDistance(route.distanceMeters) : routeLoading ? '规划中…' : '—' }}</strong>
@@ -226,14 +209,12 @@ async function onPrimary() {
             <p class="muted">预计用时</p>
             <strong>{{ route && !routeLoading ? formatDuration(route.durationSeconds) : '—' }}</strong>
           </div>
-          <button type="button" class="relocate" :disabled="routeLoading" @click="relocate">
-            <RhIcon name="locate" :size="15" /> 重新定位
-          </button>
         </div>
-        <p v-if="routeError" class="muted route-error">导航路线暂不可用：{{ routeError }}</p>
+        <p v-if="routeError" class="muted route-error">导航路线暂不可用。{{ routeError }}</p>
         <p v-else-if="routeLoading" class="muted">正在从当前位置规划导航路线…</p>
-        <p v-else-if="!route" class="muted">暂时无法规划导航，请稍后重试。</p>
-        <a v-if="navigationUrl" class="external" :href="navigationUrl" target="_blank" rel="noopener">
+        <p v-else-if="!position.located" class="muted">定位后可打开导航。</p>
+        <p v-else-if="!route" class="muted">内置路线暂不可用，可在高德地图中导航。</p>
+        <a v-if="navigationUrl" class="external" :href="navigationUrl" target="_blank" rel="noopener noreferrer">
           <RhIcon name="navigate" :size="15" /> 在高德地图中打开导航
         </a>
       </div>
@@ -245,20 +226,23 @@ async function onPrimary() {
 
       <div class="track">
         <span>轨迹点 {{ track?.totalPoints ?? 0 }}</span>
-        <span>实测 {{ formatDistance(track?.distanceMeters) }}</span>
+        <span>轨迹距离 {{ formatDistance(track?.distanceMeters) }}</span>
         <span>{{ formatDuration(track?.durationSeconds) }}</span>
         <span v-if="track?.sampled" class="muted">已抽稀</span>
       </div>
 
       <div class="actions">
+        <DevicePosition @update="loadTrack" />
         <RhButton
+          id="driver-primary"
           :loading="workbench.actionPending"
-          :disabled="!workbench.primaryAction || workbench.primaryAction.disabled"
+          :disabled="!workbench.primaryAction || workbench.primaryAction.disabled || position.sending"
           @click="onPrimary"
         >
           {{ workbench.primaryAction?.label ?? '当前无可执行操作' }}
         </RhButton>
-        <RhButton type="ghost" @click="router.push('/workbench')">返回工作台</RhButton>
+        <button v-if="order && order.status < 5" class="cancel" :disabled="workbench.actionPending || position.sending" @click="workbench.cancelCurrent()">取消订单</button>
+        <RhButton v-if="!integrated" type="ghost" @click="router.push('/workbench')">返回工作台</RhButton>
       </div>
 
       <p v-if="trackLoading" class="muted">轨迹加载中…</p>
@@ -294,19 +278,6 @@ async function onPrimary() {
   font-size: 19px;
   font-variant-numeric: tabular-nums;
 }
-.nav-stats .relocate {
-  margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 32px;
-  color: var(--rh-primary-press);
-  font-size: 13px;
-}
-.relocate:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
 .route-error {
   color: var(--rh-warning);
 }
@@ -325,6 +296,7 @@ async function onPrimary() {
   font-size: var(--rh-font-caption);
   color: var(--rh-text-2);
 }
+.cancel { color: var(--rh-text-2); padding: 8px 0; font-size: 13px; }
 .actions {
   margin-top: auto;
   display: flex;

@@ -4,9 +4,12 @@ import com.rh.common.error.BizException;
 import com.rh.common.error.ErrorCode;
 import com.rh.common.id.Ulid;
 import com.rh.common.time.Times;
+import com.rh.dispatch.domain.event.DriverAvailable;
 import com.rh.dispatch.domain.model.DriverWorkStatus;
 import com.rh.dispatch.domain.model.WorkStatus;
 import com.rh.dispatch.domain.port.DriverQualificationPort;
+import com.rh.dispatch.domain.port.CityCatalogPort;
+import com.rh.dispatch.domain.port.OpenCityView;
 import com.rh.dispatch.domain.port.OrderBrief;
 import com.rh.dispatch.domain.port.OrderPort;
 import com.rh.dispatch.domain.port.QualificationView;
@@ -15,6 +18,7 @@ import com.rh.dispatch.infra.persistence.WorkStatusRepository;
 import com.rh.dispatch.infra.redis.DriverGeoIndex;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -45,15 +49,20 @@ public class WorkStatusService {
     private final DriverQualificationPort qualificationPort;
     private final OrderPort orderPort;
     private final DriverGeoIndex geoIndex;
+    private final CityCatalogPort cityCatalog;
+    private final ApplicationEventPublisher events;
 
     public WorkStatusService(WorkStatusRepository repository, OnlineDurationRepository durationRepository,
                              DriverQualificationPort qualificationPort, OrderPort orderPort,
-                             DriverGeoIndex geoIndex) {
+                             DriverGeoIndex geoIndex, CityCatalogPort cityCatalog,
+                             ApplicationEventPublisher events) {
         this.repository = repository;
         this.durationRepository = durationRepository;
         this.qualificationPort = qualificationPort;
         this.orderPort = orderPort;
         this.geoIndex = geoIndex;
+        this.cityCatalog = cityCatalog;
+        this.events = events;
     }
 
     public DriverWorkStatus get(String driverId) {
@@ -64,7 +73,14 @@ public class WorkStatusService {
 
     @Transactional
     public DriverWorkStatus goOnline(String driverId, Long expectedVersion) {
+        repository.syncAccountOnline(driverId, true);
         DriverWorkStatus current = get(driverId);
+        QualificationView qualification = requireApproved(driverId);
+        if (!current.hasOperatingCity()) throw new BizException(ErrorCode.CITY_NOT_SET);
+        if (current.operatingCityCodes().stream().noneMatch(city ->
+                cityCatalog.get(city).map(OpenCityView::opened).orElse(false))) {
+            throw new BizException(ErrorCode.CITY_NOT_OPEN, "原运营城市已停用，请重新选择");
+        }
 
         if (current.workStatus() == WorkStatus.ONLINE) {
             return current;
@@ -73,11 +89,6 @@ public class WorkStatusService {
             throw BizException.withData(ErrorCode.ACTIVE_ORDER_EXISTS,
                     "您有未完成的订单，请先完成后再出车",
                     Map.of("orderId", current.currentOrderId() == null ? "" : current.currentOrderId()));
-        }
-
-        QualificationView qualification = requireApproved(driverId);
-        if (!current.hasOperatingCity()) {
-            throw new BizException(ErrorCode.CITY_NOT_SET);
         }
 
         Optional<OrderBrief> activeOrder = orderPort.findCurrentByDriver(driverId);
@@ -94,12 +105,14 @@ public class WorkStatusService {
 
         durationRepository.open(driverId, Ulid.newId("os"), now);
         putGeoIndex(driverId, current, qualification);
+        events.publishEvent(new DriverAvailable(driverId));
         log.info("司机上线 driverId={} cities={}", driverId, current.operatingCityCodes());
         return get(driverId);
     }
 
     @Transactional
     public DriverWorkStatus goOffline(String driverId, Long expectedVersion) {
+        repository.syncAccountOnline(driverId, false);
         DriverWorkStatus current = get(driverId);
 
         if (current.workStatus() == WorkStatus.OFFLINE) {
@@ -124,7 +137,11 @@ public class WorkStatusService {
 
     /** 派单被 A 确认接单后置 BUSY。 */
     public void markBusy(String driverId, String orderId) {
-        repository.markBusy(driverId, orderId);
+        if (repository.markBusy(driverId, orderId) == 0) {
+            var current = get(driverId);
+            if (current.workStatus() != WorkStatus.BUSY || !orderId.equals(current.currentOrderId()))
+                throw new BizException(ErrorCode.DRIVER_BUSY, "司机已收车或已有进行中的订单");
+        }
     }
 
     /** 订单结束/取消后释放回 ONLINE。 */
@@ -155,14 +172,14 @@ public class WorkStatusService {
                 .orElseThrow(() -> new BizException(ErrorCode.DRIVER_NOT_APPROVED,
                         "未查询到资质信息，请先提交证件审核"));
         if (qualification.disabled()) {
-            throw new BizException(ErrorCode.DRIVER_DISABLED, "账号异常，无法接单");
+            throw new BizException(ErrorCode.DRIVER_DISABLED, "该司机已被禁止运营，请联系管理员");
         }
         if (!qualification.approved()) {
             throw new BizException(ErrorCode.DRIVER_NOT_APPROVED,
                     "当前资质状态为 " + qualification.status() + "，审核通过后才能接单");
         }
         if (!qualification.hasVehicle()) {
-            throw new BizException(ErrorCode.DRIVER_NOT_APPROVED, "尚未绑定车辆，无法接单");
+            throw new BizException(ErrorCode.DRIVER_NOT_APPROVED, "尚未绑定有效车辆，请联系管理员");
         }
         return qualification;
     }

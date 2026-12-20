@@ -2,18 +2,17 @@ package com.rh.dispatch.config;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
-import java.util.ArrayList;
 import java.util.List;
 
 /** 调度服务自身参数（前缀 {@code rh.dispatch}）。所有阈值都必须可配置，禁止硬编码。 */
 @ConfigurationProperties(prefix = "rh.dispatch")
 public class DispatchProperties {
 
-    /** 候选筛选半径（米）。作为未配置轮次半径表时的兜底值。 */
+    /** 未指定半径表时沿用原有首轮半径配置。 */
     private int searchRadiusMeters = 3000;
 
-    /** 多轮重派的候选半径（米），按轮次取：3km → 5km → 8km。 */
-    private List<Integer> radiusScheduleMeters = new ArrayList<>(List.of(3000, 5000, 8000));
+    /** 每轮搜索半径，默认 3、5、8 公里。 */
+    private List<Integer> radiusScheduleMeters = List.of();
 
     /** 单次派单任务有效期（秒）。 */
     private int taskTtlSeconds = 30;
@@ -23,6 +22,17 @@ public class DispatchProperties {
 
     /** 位置过期阈值（秒），超过即丢弃。 */
     private int locationMaxAgeSeconds = 60;
+
+    /** 上车、到达目的地的定位容差，单位米。 */
+    private int arrivalRadiusMeters = 200;
+
+    public int getArrivalRadiusMeters() {
+        return arrivalRadiusMeters;
+    }
+
+    public void setArrivalRadiusMeters(int arrivalRadiusMeters) {
+        this.arrivalRadiusMeters = arrivalRadiusMeters;
+    }
 
     /** 轨迹最多返回点数（抽稀后）。 */
     private int trackMaxPoints = 500;
@@ -45,21 +55,24 @@ public class DispatchProperties {
     }
 
     public List<Integer> getRadiusScheduleMeters() {
-        return radiusScheduleMeters;
+        if (!radiusScheduleMeters.isEmpty()) return radiusScheduleMeters;
+        return List.of(searchRadiusMeters, Math.max(searchRadiusMeters, 5000), Math.max(searchRadiusMeters, 8000));
     }
 
-    public void setRadiusScheduleMeters(List<Integer> radiusScheduleMeters) {
-        this.radiusScheduleMeters = radiusScheduleMeters;
-    }
-
-    /** 第 {@code round} 轮（从 1 开始）的候选半径；超出轮次表时取最后一档。 */
-    public int radiusForRound(int round) {
-        if (radiusScheduleMeters == null || radiusScheduleMeters.isEmpty()) {
-            return searchRadiusMeters;
+    public void setRadiusScheduleMeters(List<Integer> radii) {
+        int previous = 0;
+        for (Integer radius : radii) {
+            if (radius == null || radius <= 0 || radius < previous) {
+                throw new IllegalArgumentException("派单半径须为正数且不能逐轮缩小");
+            }
+            previous = radius;
         }
-        int index = Math.max(0, Math.min(Math.max(round, 1) - 1, radiusScheduleMeters.size() - 1));
-        Integer value = radiusScheduleMeters.get(index);
-        return value == null || value <= 0 ? searchRadiusMeters : value;
+        radiusScheduleMeters = List.copyOf(radii);
+    }
+
+    public int radiusForRound(int round) {
+        var radii = getRadiusScheduleMeters();
+        return radii.get(Math.min(Math.max(1, round), radii.size()) - 1);
     }
 
     public int getTaskTtlSeconds() {

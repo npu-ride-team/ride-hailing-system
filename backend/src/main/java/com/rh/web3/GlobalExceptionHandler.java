@@ -4,11 +4,13 @@ import com.rh.common.api.ApiResponse;
 import com.rh.common.error.BizException;
 import com.rh.common.error.ErrorCode;
 import com.rh.common.error.FieldViolation;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
@@ -17,9 +19,11 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -75,6 +79,25 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(NoResourceFoundException.class)
     public ResponseEntity<ApiResponse<Object>> handleNotFound(NoResourceFoundException ex) {
         return ResponseEntity.status(HttpStatus.NOT_FOUND).body(ApiResponse.fail(ErrorCode.RESOURCE_NOT_FOUND));
+    }
+
+    // 页面切换或刷新会断开 SSE。此时响应流已经不可写，不能再往其中写入 JSON 错误体。
+    @ExceptionHandler(AsyncRequestNotUsableException.class)
+    public void handleClosedStream(AsyncRequestNotUsableException ex) {
+        log.debug("异步响应已关闭", ex);
+    }
+
+    // 容器也可能直接报告 IOException。已提交的响应不能再改成 JSON。
+    @ExceptionHandler(IOException.class)
+    public ResponseEntity<ApiResponse<Object>> handleIo(IOException ex, HttpServletResponse response) {
+        if (!response.isCommitted()) return handleUnexpected(ex);
+        String contentType = response.getContentType();
+        if (contentType != null && contentType.startsWith(MediaType.TEXT_EVENT_STREAM_VALUE)) {
+            log.debug("SSE 连接已断开", ex);
+        } else {
+            log.warn("响应发送中断", ex);
+        }
+        return null;
     }
 
     @ExceptionHandler(Exception.class)

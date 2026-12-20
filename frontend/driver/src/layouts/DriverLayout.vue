@@ -1,15 +1,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, watch } from 'vue';
 import { useRouter } from 'vue-router';
-import { RhIcon, toast } from '@rh/ui-mobile';
-import { get } from '@rh/api';
-import type { CityView } from '@rh/api';
-import { useSession } from '../stores/session';
+import { OrderPushSheet, RhIcon, toast } from '@rh/ui-mobile';
+import { integrated, useSession } from '../stores/session';
 import { useWorkbench } from '../stores/workbench';
 import { useRealtime } from '../stores/realtime';
 import { usePosition } from '../stores/position';
-import { LocationReporter } from '../services/locationReporter';
-import { describeLocateFailure } from '../utils/locate';
 import FinanceEntry from '../../../d/links/FinanceEntry.vue';
 
 /**
@@ -24,7 +20,28 @@ const workbench = useWorkbench();
 const realtime = useRealtime();
 const position = usePosition();
 
-const reporter = new LocationReporter(() => position.current);
+let locationPoll: number | undefined;
+let reporting = false;
+async function updateLocation() {
+  const orderId = workbench.order?.orderId;
+  const active = () => !unmounted && !document.hidden && Boolean(session.identity) && workbench.isOnline
+    && position.located && !workbench.actionPending && !workbench.lastError && workbench.order?.orderId === orderId;
+  if (reporting || !active()) return;
+  reporting = true;
+  try {
+    await position.report(orderId, active, true);
+  } finally {
+    reporting = false;
+  }
+}
+let unmounted = false;
+let poll: number | undefined;
+async function refreshVisible(event?: Event) {
+  if (!document.hidden && session.identity && !workbench.actionPending && !workbench.loading) {
+    await workbench.refresh();
+    if (event?.type === 'visibilitychange') await updateLocation();
+  }
+}
 
 const statusText = computed(() => {
   switch (workbench.phase) {
@@ -68,26 +85,10 @@ const sseLabel = computed(() => {
 
 onMounted(async () => {
   await workbench.refresh();
-
-  const located = await position.tryGps();
-  if (!located.ok) {
-    // 刷新页面后 position 会回到初始值；若不按运营城市对齐，司机就会"人在西安、车在北京"，
-    // 造单后因距离/位置过期被判为无候选（表现为 422 NO_DRIVER_AVAILABLE）。
-    const city = await alignToOperatingCity();
-    toast(
-      city
-        ? `未取到定位，已把位置对齐到运营城市「${city.name}」`
-        : `${describeLocateFailure(located.reason)}。已使用默认位置`,
-      city ? 'info' : 'error',
-      5000,
-    );
-  }
-  reporter.setResultHandler((result) => {
-    if (!result.accepted && result.reason === 'SEQ_OUT_OF_ORDER') {
-      toast('位置序号已重置，继续上报', 'info');
-    }
-  });
-  reporter.start();
+  if (unmounted) return;
+  // 支付结果、取消和超时重派即使没收到 SSE，也应在重新切回标签页或下一轮轮询时恢复。
+  document.addEventListener('visibilitychange', refreshVisible);
+  poll = window.setInterval(refreshVisible, 10000);
 
   realtime.start({
     onEvent: (event) => {
@@ -106,82 +107,74 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  unmounted = true;
+  window.clearInterval(poll);
+  document.removeEventListener('visibilitychange', refreshVisible);
   realtime.stop();
-  reporter.stop();
-  position.stopSimulation();
+  window.clearInterval(locationPoll);
+  position.reset();
 });
 
 watch(
-  () => workbench.phase,
-  (phase) => {
-    const order = workbench.order;
-    reporter.setOrder(order?.orderId ?? null);
-    reporter.setIntervalMs(phase === 'IDLE' || phase === 'OFFLINE' ? 15000 : 5000);
-
-    // 演示用模拟移动：接驾朝上车点，行程朝目的地（真实 GPS 模式下不模拟）
-    if (position.mode === 'gps') return;
-    if (phase === 'PICKUP' && order?.originLng && order?.originLat) {
-      position.simulateTowards({ lng: Number(order.originLng), lat: Number(order.originLat) }, 40);
-    } else if (phase === 'TRIP' && order?.destLng && order?.destLat) {
-      position.simulateTowards({ lng: Number(order.destLng), lat: Number(order.destLat) }, 80);
-    } else if (phase === 'ARRIVED' || phase === 'SETTLE' || phase === 'DONE') {
-      position.stopSimulation();
+  [() => workbench.isOnline, () => workbench.order?.orderId, () => position.located],
+  ([online, orderId, located]) => {
+    window.clearInterval(locationPoll);
+    if (!online) position.reset();
+    else if (located) {
+      locationPoll = window.setInterval(() => void updateLocation(), orderId ? 5000 : 15000);
     }
   },
-  { immediate: true },
 );
 
 function signOut() {
-  reporter.stop();
+  window.clearInterval(locationPoll);
+  position.reset();
   realtime.stop();
-  session.signOut();
-  void router.replace('/login');
+  void session.signOut();
 }
 
-/**
- * 定位不可用时，把位置对齐到"已设置的运营城市"中心。
- *
- * 这是桌面浏览器（无 GPS / 权限被拒）下最常见的情形：只要位置与运营城市同一座城，
- * 派单的距离与新鲜度判定就能通过，流程照常可走。
- */
-async function alignToOperatingCity(): Promise<CityView | null> {
-  const codes = workbench.workStatus?.operatingCityCodes ?? [];
-  if (!codes.length || position.mode !== 'sim') return null;
-  try {
-    const cities = await get<CityView[]>('/api/cities');
-    const city = cities.find(
-      (item) => codes.includes(item.cityCode) && item.centerLng && item.centerLat,
-    );
-    if (!city?.centerLng || !city?.centerLat) return null;
-    position.set({ lng: city.centerLng, lat: city.centerLat });
-    return city;
-  } catch {
-    return null;
-  }
+async function acceptOffer() {
+  await workbench.acceptTask();
+  if (workbench.order && !unmounted) await router.push('/workbench');
 }
 </script>
 
 <template>
-  <div class="layout">
+  <div v-if="session.identity" class="layout" :class="{ integrated }">
     <header class="top">
-      <span class="xj-brand">行间</span>
-      <span class="terminal">司机端</span>
-      <button class="city" @click="router.push('/cities')">{{ cityLabel }}</button>
+      <template v-if="!integrated">
+        <span class="xj-brand">行间</span>
+        <span class="terminal">司机端</span>
+        <button class="city" @click="router.push('/cities')">{{ cityLabel }}</button>
+      </template>
+      <router-link v-else-if="$route.path !== '/workbench'" class="back" to="/workbench">返回工作台</router-link>
+      <span v-else-if="position.located" class="source">
+        设备定位
+      </span>
       <span class="phase">{{ statusText }}</span>
       <button class="sse" :class="{ connected: realtime.state === 'open' }" @click="router.push('/realtime')">
         <RhIcon name="pulse" :size="16" /> {{ sseLabel }}
       </button>
-      <button @click="signOut">退出</button>
+      <button v-if="!integrated" @click="signOut">退出</button>
     </header>
     <main class="content">
       <router-view />
     </main>
-    <nav class="tabbar" aria-label="司机服务">
+    <nav v-if="!integrated" class="tabbar" aria-label="司机服务">
       <router-link to="/workbench"><RhIcon name="car" />工作台</router-link>
       <router-link to="/cities"><RhIcon name="pin" />运营城市</router-link>
       <router-link to="/realtime"><RhIcon name="pulse" />实时链路</router-link>
-      <FinanceEntry terminal="driver" :token="session.identity?.token"><RhIcon name="wallet" />钱包</FinanceEntry>
+      <FinanceEntry v-if="!integrated" terminal="driver" :token="session.identity?.token"><RhIcon name="wallet" />钱包</FinanceEntry>
     </nav>
+    <OrderPushSheet
+      :key="workbench.task?.attemptId"
+      :visible="workbench.phase === 'PUSHED'"
+      :task="workbench.task"
+      :accepting="workbench.actionPending"
+      @accept="acceptOffer"
+      @reject="workbench.rejectTask()"
+      @expired="workbench.clearTask()"
+    />
   </div>
 </template>
 
@@ -208,6 +201,11 @@ async function alignToOperatingCity(): Promise<CityView | null> {
 .phase { margin-left: auto; font-weight: 600; }
 .sse { gap: 5px; color: var(--rh-text-2); }
 .sse.connected { color: var(--rh-success); }
+.integrated .phase { margin-left: auto; }
+.integrated .back { color: var(--rh-primary-press); text-decoration: none; }
+.source { color: var(--rh-text-2); }
+.integrated .top { height: 44px; }
+.integrated .sse { min-height: 34px; }
 .content { overflow: auto; }
 .tabbar {
   height: calc(62px + var(--rh-safe-bottom));
@@ -249,6 +247,8 @@ async function alignToOperatingCity(): Promise<CityView | null> {
   .tabbar svg { display: none; }
   .tabbar .router-link-active { color: var(--rh-text-1); border-color: var(--rh-primary); }
   .content { grid-column: span 2; }
+  .layout.integrated { grid-template-rows: 48px minmax(0,1fr); height: min(100%, 820px); }
+  .integrated .top { height: 48px; }
 }
 @media (min-width: 1024px) {
   .city { display: block; margin-left: auto; }

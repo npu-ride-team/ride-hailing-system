@@ -80,24 +80,17 @@ public class TrackService {
 
     private TrackView build(String orderId, List<LocationFix> fixes) {
         GeoSummary summary = summarize(fixes);
-        int maxPoints = properties.getTrackMaxPoints();
-        List<PointView> points = new ArrayList<>();
-        boolean sampled = fixes.size() > maxPoints;
-        if (!sampled) {
-            for (LocationFix fix : fixes) {
-                points.add(new PointView(GeoMath.coord(fix.lng()), GeoMath.coord(fix.lat()),
-                        Times.rfc3339(fix.collectedAt())));
-            }
-        } else {
-            int step = (int) Math.ceil(fixes.size() / (double) maxPoints);
-            for (int i = 0; i < fixes.size(); i += step) {
-                LocationFix fix = fixes.get(i);
-                points.add(new PointView(GeoMath.coord(fix.lng()), GeoMath.coord(fix.lat()),
-                        Times.rfc3339(fix.collectedAt())));
-            }
+        int count = Math.min(fixes.size(), Math.max(1, properties.getTrackMaxPoints()));
+        List<PointView> points = new ArrayList<>(count);
+        // 在首末点之间等距取样，避免乘客地图使用落后于最新上报的末点。
+        for (int i = 0; i < count; i++) {
+            int index = count == 1 ? fixes.size() - 1 : i * (fixes.size() - 1) / (count - 1);
+            LocationFix fix = fixes.get(index);
+            points.add(new PointView(GeoMath.coord(fix.lng()), GeoMath.coord(fix.lat()),
+                    Times.rfc3339(fix.collectedAt())));
         }
         return new TrackView(orderId, points, summary.distanceMeters(), summary.durationSeconds(),
-                sampled, fixes.size());
+                count < fixes.size(), fixes.size());
     }
 
     private GeoSummary summarize(List<LocationFix> fixes) {

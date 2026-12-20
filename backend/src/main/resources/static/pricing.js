@@ -1,25 +1,5 @@
 const el = (id) => document.getElementById(id);
-let token = sessionStorage.getItem('ride.token');
-async function request(path, method = 'GET', body) {
-  const r = await fetch('/api' + path, {
-    method,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: 'Bearer ' + token } : {}),
-    },
-    ...(body ? { body: JSON.stringify(body) } : {}),
-  });
-  const data = r.status === 204 ? null : await r.json();
-  if (!r.ok) {
-    if (r.status === 401 && path !== '/auth/login') {
-      sessionStorage.removeItem('ride.token');
-      token = null;
-      ui.identity(null);
-    }
-    throw Error(data?.message || '请求失败');
-  }
-  return data;
-}
+const { api: request, token } = ui;
 function show(id, data) {
   if (id === 'cities') {
     ui.table(
@@ -51,28 +31,13 @@ function show(id, data) {
     el('rules').scrollIntoView({ block: 'nearest' });
     return;
   }
-  if (id === 'quoted') {
-    ui.ticket(data);
-    el('quoteDetails').hidden = false;
-    el('quotedorder').elements.quoteId.value = data.id;
-  }
-  el(id).textContent = JSON.stringify(data, null, 2);
 }
-let quoteRevision = 0;
-function clearQuote() {
-  ui.ticket(null);
-  el('quoteDetails').hidden = true;
-  el('quoted').textContent = '';
-  el('quotedorder').elements.quoteId.value = '';
-}
-el('quote').oninput = () => {
-  quoteRevision++;
-  clearQuote();
-};
+
 function form(id, fn) {
   el(id).onsubmit = async (e) => {
     e.preventDefault();
-    const button = e.submitter;
+    const button = e.submitter || e.target.querySelector('button');
+    if (button.disabled) return;
     button.disabled = true;
     try {
       await fn(Object.fromEntries(new FormData(e.target)));
@@ -88,24 +53,54 @@ function numeric(r, names) {
   for (const name of names) r[name] = Number(r[name]);
   return r;
 }
+function showBill(bill) {
+  el('settlement').hidden = true;
+  el('billed').textContent = '最终账单 ' + ui.money(bill.amount) +
+    ' · 实际 ' + bill.distance_km + ' 公里 · ' + bill.duration_minutes + ' 分钟';
+}
+
+async function openSettlement(id) {
+  document.title = '订单结算 · 行间';
+  el('settlementTitle').textContent = '订单 #' + id + ' · 行程结算';
+  el('settlementPanel').hidden = false;
+  el('backToOrder').href = '/history.html?orderId=' + id + '#detail';
+  const order = await request('/orders/' + id);
+  el('tripSummary').textContent = order.origin_name + ' → ' + order.destination_name;
+  if (order.bill_id) {
+    showBill(await request('/pricing/orders/' + id + '/bill'));
+    return;
+  }
+  if (order.status !== 'FINISHED' || !order.quote_id) {
+    el('billed').textContent = '只有已到达终点且绑定报价的订单可以结算。';
+    return;
+  }
+  // 订单与原报价均来自服务端。该入口只允许核对已结束行程的实际用量。
+  form('bill', async (data) => {
+    const bill = await request('/pricing/orders/' + id + '/bill', 'POST', {
+      quoteId: order.quote_id,
+      ...numeric(data, ['distanceKm', 'durationMinutes']),
+    });
+    showBill(bill);
+  });
+  el('settlement').hidden = false;
+}
+
 async function identity() {
-  const u = await request('/auth/me');
-  ui.identity(u);
-  el('settlement').hidden = u.role !== 'ADMIN' && u.role !== 'DRIVER';
-  el('admin').hidden = u.role !== 'ADMIN';
-  el('passenger').hidden = u.role !== 'PASSENGER';
+  const user = await request('/auth/me');
+  if (user.role !== 'ADMIN') return location.replace('/');
+  await ui.identity(user);
+  const id = new URLSearchParams(location.search).get('orderId');
+  if (id !== null) {
+    if (!/^[1-9]\d{0,18}$/.test(id)) return location.replace('/history.html');
+    return openSettlement(id);
+  }
+  el('admin').hidden = el('cityQuery').hidden = false;
   await cities();
 }
+
 async function cities() {
   show('cities', await request('/pricing/cities'));
 }
-form('login', async (r) => {
-  const result = await request('/auth/login', 'POST', r);
-  token = result.token;
-  sessionStorage.setItem('ride.token', token);
-  el('login').reset();
-  location.reload();
-});
 form('city', async (r) => {
   r.enabled = r.enabled === 'true';
   await request('/pricing/cities', 'POST', r);
@@ -124,31 +119,7 @@ form('rule', async (r) =>
 form('history', async (r) =>
   show('rules', await request('/pricing/rules?cityCode=' + encodeURIComponent(r.cityCode))),
 );
-form('quote', async (r) => {
-  const revision = quoteRevision;
-  clearQuote();
-  const quote = await request('/pricing/quotes', 'POST', numeric(r, ['distanceKm', 'durationMinutes']));
-  if (revision !== quoteRevision) throw Error('行程信息已改变，请重新报价');
-  show('quoted', quote);
-});
-form('bill', async (r) => {
-  el('billed').textContent = '';
-  const id = r.orderId;
-  delete r.orderId;
-  show(
-    'billed',
-    await request(
-      '/pricing/orders/' + encodeURIComponent(id) + '/bill',
-      'POST',
-      numeric(r, ['distanceKm', 'durationMinutes']),
-    ),
-  );
-});
-form('getbill', async (r) => {
-  el('billed').textContent = '';
-  show('billed', await request('/pricing/orders/' + encodeURIComponent(r.id) + '/bill'));
-});
 el('reload').onclick = () => cities().catch((e) => ui.notice(e.message, true));
-if (token) identity().catch((e) => ui.notice(e.message, true));
-
-form('quotedorder', async (r) => show('createdorder', await request('/quoted-orders', 'POST', r)));
+if (token) identity().catch((error) => {
+  if (error.name !== 'AbortError') ui.notice(error.message, true);
+});

@@ -5,69 +5,55 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>支付与钱包 · 行间联调工作台</title>
     <link rel="stylesheet" href="/app.css" />
+    <link rel="stylesheet" href="/finance.css" />
   </head>
   <body>
-    <header>
-      <div class="container topbar">
-        <a class="brand" href="/">
-          <i aria-hidden="true"></i>
-          行间
-        </a>
-        <nav aria-label="主导航">
-          <a href="/">行程订单</a>
-          <a href="/pricing.html">城市计价</a>
-          <a href="/finance.html" aria-current="page">支付与钱包</a>
-        </nav>
-        <div class="profile">
-          <span id="identity"></span>
-          <button id="switchUser" class="plain" hidden>切换账号</button>
-        </div>
-      </div>
-    </header>
+    <header id="appHeader" hidden></header>
     <main class="container">
       <div id="notice" role="status"></div>
-      <article id="access" class="spread">
-        <form class="entry" id="login">
-          <h1>账号登录</h1>
-          <label>
-            用户名
-            <input
-              name="username"
-              id="username"
-              required
-              autocomplete="username"
-              placeholder="请输入账号"
-            />
-          </label>
-          <label>
-            密码
-            <input
-              name="password"
-              id="password"
-              required
-              type="password"
-              autocomplete="current-password"
-              placeholder="请输入密码"
-            />
-          </label>
-
-          <div class="buttons">
-            <button>登录</button>
-          </div>
-          <p class="muted">当前标签页可直接使用订单页的登录身份。</p>
-        </form>
-        <div class="scene">
-          <div class="ticket tips">
-            <strong>模拟钱包</strong>
-            <p>查询收支明细，处理订单支付、退款与提现。</p>
-            <p>所有操作均为教学模拟，不涉及真实资金。</p>
-          </div>
-        </div>
-      </article>
       <section id="workspace" hidden>
+        <article id="checkout" hidden>
+          <div class="bill">
+            <h2>行程账单</h2>
+            <strong id="billAmount">¥ —</strong>
+            <p id="billDetail" class="muted"></p>
+            <a id="reportLink" hidden>查看行程单与支付凭证</a>
+            <p id="paymentStatus" role="status">输入订单编号，核对账单后付款。</p>
+            <p id="receipt" class="muted"></p>
+          </div>
+          <form id="paymentForm">
+            <div class="inline">
+              <label>
+                订单编号
+                <input name="orderId" inputmode="numeric" pattern="[1-9][0-9]{0,18}" required />
+              </label>
+              <button type="button" class="secondary" id="checkPayment">核对账单与支付结果</button>
+            </div>
+            <div class="fields">
+              <label>
+                支付方式
+                <select name="channel" required>
+                  <option value="ALIPAY">支付宝</option>
+                  <option value="WECHAT">微信支付</option>
+                  <option value="BALANCE">钱包余额</option>
+                </select>
+              </label>
+              <label>
+                模拟支付结果
+                <select name="outcome" required>
+                  <option value="SUCCESS">成功</option>
+                  <option value="FAILURE">失败</option>
+                  <option value="UNKNOWN">未知</option>
+                </select>
+              </label>
+            </div>
+            <button type="submit" disabled>确认支付</button>
+          </form>
+        </article>
         <article class="wallet">
           <div class="section-title">
-            <h2>我的钱包</h2>
+            <h2 id="walletTitle">我的钱包</h2>
+            <a id="walletAction" hidden></a>
             <button id="refresh" class="secondary">刷新余额与流水</button>
           </div>
           <dl id="balance"></dl>
@@ -78,16 +64,20 @@
               <h2>资金流水</h2>
               <div id="ledger"></div>
             </article>
-            <article>
+            <article id="withdrawalPanel">
               <div class="section-title">
                 <h2>提现记录</h2>
                 <button id="withdrawals" class="secondary">刷新提现记录</button>
               </div>
               <div id="withdrawalList"><p class="muted">刷新查看提现进度。</p></div>
             </article>
-            <article id="resultPanel">
+            <article id="resultPanel" hidden>
               <h2>操作结果</h2>
-              <pre id="result">暂无操作</pre>
+              <p id="resultText" role="status">暂无操作</p>
+              <details>
+                <summary>查看原始记录</summary>
+                <pre id="result"></pre>
+              </details>
             </article>
           </section>
           <section id="forms"></section>

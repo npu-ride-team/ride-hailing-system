@@ -125,11 +125,7 @@ public class ConnectionRegistry {
             return true;
         } catch (IOException | IllegalStateException ex) {
             log.debug("SSE 发送失败，移除连接 event={} error={}", eventType, ex.getMessage());
-            try {
-                emitter.completeWithError(ex);
-            } catch (RuntimeException ignored) {
-                // 已关闭
-            }
+            // 写入失败时容器负责异步错误通知，重复 completeWithError 会再次触发错误分发。
             remove(key, emitter);
             return false;
         }

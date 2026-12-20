@@ -14,6 +14,8 @@ const props = withDefaults(
     markers?: { id: string; lng: number; lat: number; label?: string; kind?: string }[];
     polyline?: [number, number][];
     fitView?: boolean;
+    /** 乘客全览一次纳入所有标记和折线，避免连续缩放动画相互覆盖。 */
+    overview?: 'plan' | 'trace';
   }>(),
   { center: () => [116.397428, 39.90923], zoom: 14, markers: () => [], polyline: () => [], fitView: true },
 );
@@ -28,6 +30,35 @@ let map: any = null;
 let AMap: any = null;
 let markerMap = new Map<string, any>();
 let polylineObj: any = null;
+let resizeObserver: ResizeObserver | undefined;
+let pendingFit = 0;
+let lastBounds = '';
+
+function fitOverview() {
+  if (!props.overview || !props.fitView || !map || pendingFit) return;
+  pendingFit = window.requestAnimationFrame(() => {
+    pendingFit = 0;
+    const el = container.value;
+    if (!el || !map || !el.clientWidth || !el.clientHeight) return;
+    const overlays = [...markerMap.values()];
+    if (polylineObj) overlays.push(polylineObj);
+    if (overlays.length < 2) {
+      lastBounds = '';
+      map.setZoomAndCenter(props.zoom, props.center, true);
+      return;
+    }
+    // 只在范围或容器变化时调整，避免订单轮询每次都把乘客拖动后的地图拉回去。
+    const lng = props.markers.map(p => p.lng);
+    const lat = props.markers.map(p => p.lat);
+    for (const point of props.polyline) { lng.push(point[0]); lat.push(point[1]); }
+    const bounds = [el.clientWidth, el.clientHeight, Math.min(...lng), Math.max(...lng),
+      Math.min(...lat), Math.max(...lat)].join(',');
+    if (bounds === lastBounds) return;
+    const margin = Math.min(80, Math.floor(Math.min(el.clientWidth, el.clientHeight) * 0.26));
+    map.setFitView(overlays, true, [margin, margin, margin, margin], 16);
+    lastBounds = bounds;
+  });
+}
 
 onMounted(async () => {
   try {
@@ -42,6 +73,17 @@ onMounted(async () => {
     });
     renderMarkers();
     renderPolyline();
+    if (props.overview) {
+      const afterLoad = () => {
+        map?.off('complete', afterLoad);
+        lastBounds = '';
+        fitOverview();
+      };
+      map.on('complete', afterLoad);
+      resizeObserver = new ResizeObserver(fitOverview);
+      resizeObserver.observe(container.value);
+      fitOverview();
+    }
     emit('ready');
   } catch (error) {
     failed.value = true;
@@ -51,6 +93,8 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  resizeObserver?.disconnect();
+  if (pendingFit) window.cancelAnimationFrame(pendingFit);
   map?.destroy?.();
   map = null;
   markerMap = new Map();
@@ -60,7 +104,8 @@ onBeforeUnmount(() => {
 watch(
   () => props.center,
   (center) => {
-    if (map && center) map.setCenter(center);
+    if (props.overview) fitOverview();
+    else if (map && center) map.setCenter(center);
   },
 );
 
@@ -71,7 +116,7 @@ watch(
 );
 
 watch(
-  () => props.polyline,
+  () => [props.polyline, props.overview],
   () => renderPolyline(),
   { deep: true },
 );
@@ -114,22 +159,26 @@ function renderMarkers() {
     }
   }
 
-  if (props.fitView && props.markers.length > 1) {
+  if (props.overview) fitOverview();
+  else if (props.fitView && props.markers.length > 1) {
     map.setFitView(undefined, false, [60, 60, 60, 60]);
   }
 }
 
 function renderPolyline() {
   if (!map || !AMap) return;
-  if (!props.polyline.length) {
+  if (props.polyline.length < (props.overview ? 2 : 1)) {
     polylineObj?.setMap(null);
     polylineObj = null;
+    if (props.overview) fitOverview();
     return;
   }
+  const strokeColor = props.overview === 'trace' ? '#32628b'
+    : getComputedStyle(container.value!).getPropertyValue('--rh-primary').trim() || '#c94c36';
   if (!polylineObj) {
     polylineObj = new AMap.Polyline({
       path: props.polyline,
-      strokeColor: getComputedStyle(container.value!).getPropertyValue('--rh-primary').trim() || '#c94c36',
+      strokeColor,
       strokeWeight: 6,
       strokeOpacity: 0.9,
       borderWeight: 2,
@@ -138,9 +187,11 @@ function renderPolyline() {
     });
     polylineObj.setMap(map);
   } else {
+    if (props.overview) polylineObj.setOptions({ strokeColor });
     polylineObj.setPath(props.polyline);
   }
-  if (props.fitView) map.setFitView([polylineObj], false, [60, 60, 80, 60]);
+  if (props.overview) fitOverview();
+  else if (props.fitView) map.setFitView([polylineObj], false, [60, 60, 80, 60]);
 }
 </script>
 

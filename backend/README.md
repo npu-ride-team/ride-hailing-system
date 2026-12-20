@@ -12,8 +12,15 @@ mvn -B -DskipTests package        # 生成 target/ride-backend-0.1.0.jar
 java -jar target/ride-backend-0.1.0.jar
 ```
 
-默认端口 8080，仅监听本机。建议从仓库根目录执行 `start-local.ps1`，确保 H2 的
-工作目录一致（`backend/data/ride`）。
+直接运行后端默认监听 `127.0.0.1:8080`。从仓库根目录执行 `start-local.ps1` 可保持 H2 工作目录一致，默认数据库在 `backend/data/ride`。检查 `GET /api/ui/manifest`，当 `integrated` 为 `false` 时，静态页面仅提供历史订单查询、钱包、个人资料、管理员审核和计价等功能。
+
+## 一体化运行
+
+从仓库根目录执行 `.\start-unified.ps1`，打开 [统一入口](http://127.0.0.1:8083/)，确认 `integrated` 为 `true`。脚本将前端与后端打成同一应用，默认使用 `backend/data/unified.mv.db`。启动参数、地图配置和浏览器回归见[一体化联调指南](../docs/testing/一体化联调.md)。
+
+- 乘客搜索地点后按高德路线编号报价，使用同一报价和幂等键提交订单。路线失效时需重新规划。
+- 司机资格与车辆由管理员审核。司机工作台采集设备定位，系统据此筛选候选、发送派单并校验行程节点。
+- 司机结算后由乘客本人核对账单并支付。支付和提现保留教学渠道，仅操作系统内账务。
 
 ## 包结构
 
@@ -43,7 +50,6 @@ java -jar target/ride-backend-0.1.0.jar
 | `DB_URL` / `DB_USER` / `DB_PASSWORD` | 默认 H2 文件库；容器内指向 MySQL `ride` |
 | `RH_REDIS_HOST` / `RH_REDIS_PORT` / `RH_REDIS_PASSWORD` | 可选；缺失时自动降级 |
 | `RIDE_ADMIN_USERNAME` / `RIDE_ADMIN_PASSWORD` | 首次启动创建管理员，密码至少 12 位 |
-| `RH_DEMO_ENABLED` | 本地演示审核与造单入口，联网必须 `false` |
 | `AMAP_WEB_KEY` / `AMAP_SIGN_PRIVATE_KEY` | 高德 Web 服务 Key，仅服务端使用 |
 
 真实口令与 Key 不进入仓库。接口与端口以 `docs/design/service-catalog.md` 为准。

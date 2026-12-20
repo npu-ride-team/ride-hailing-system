@@ -1,0 +1,54 @@
+package cn.npu.ride;
+
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.Map;
+
+import static cn.npu.ride.AuthService.role;
+
+@RestController
+@RequestMapping("/api")
+public class DriverEligibilityController {
+    private final AuthService auth;
+    private final DriverEligibilityService eligibility;
+
+    public DriverEligibilityController(AuthService auth, DriverEligibilityService eligibility) {
+        this.auth = auth;
+        this.eligibility = eligibility;
+    }
+
+    public record Vehicle(@NotBlank String plateNo, @NotBlank String vehicleType) {}
+    public record Restriction(@NotNull Boolean disabled, @Size(max = 120) String reason) {}
+
+    @GetMapping("/driver/eligibility")
+    public Map<String, Object> own(@RequestHeader(value = "Authorization", required = false) String bearer) {
+        var user = auth.user(bearer);
+        role(user, "DRIVER");
+        return eligibility.detail(user.id());
+    }
+
+    @PutMapping("/admin/drivers/{id}/vehicle")
+    public Map<String, Object> bind(@RequestHeader(value = "Authorization", required = false) String bearer,
+                                    @PathVariable long id, @Valid @RequestBody Vehicle vehicle) {
+        role(auth.user(bearer), "ADMIN");
+        return eligibility.bind(id, vehicle.plateNo(), vehicle.vehicleType());
+    }
+
+    @DeleteMapping("/admin/drivers/{id}/vehicle")
+    public Map<String, Object> unbind(@RequestHeader(value = "Authorization", required = false) String bearer,
+                                      @PathVariable long id) {
+        role(auth.user(bearer), "ADMIN");
+        return eligibility.unbind(id);
+    }
+
+    @PutMapping("/admin/drivers/{id}/disabled")
+    public Map<String, Object> disable(@RequestHeader(value = "Authorization", required = false) String bearer,
+                                       @PathVariable long id, @Valid @RequestBody Restriction restriction) {
+        role(auth.user(bearer), "ADMIN");
+        return eligibility.setDisabled(id, restriction.disabled(), restriction.reason());
+    }
+}

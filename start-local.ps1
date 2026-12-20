@@ -1,4 +1,4 @@
-param([int]$Port = 8080, [switch]$Lan, [switch]$Build, [string]$MavenPath)
+﻿param([int]$Port = 8080, [switch]$Lan, [switch]$Build, [string]$MavenPath)
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath (Join-Path $PSScriptRoot 'backend')
 if (-not (Get-Command java -ErrorAction SilentlyContinue)) { throw '请安装 JDK 21 并配置 PATH' }

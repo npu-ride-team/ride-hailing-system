@@ -1,0 +1,166 @@
+package cn.npu.ride;
+
+import com.rh.common.time.Times;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.LocalDate;
+
+import static org.hamcrest.Matchers.hasSize;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+@SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:history_test;MODE=MySQL;DB_CLOSE_DELAY=-1")
+@AutoConfigureMockMvc
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@Transactional
+class OrderHistoryTest {
+    private static final String PASSWORD = "history-test-only";
+    private static final String API = "/api/order-history";
+    @Autowired MockMvc http;
+    @Autowired AuthService auth;
+    @Autowired JdbcTemplate db;
+    private long rider, other, driver;
+    private String riderToken, adminToken, driverToken;
+
+    @BeforeAll
+    void users() {
+        rider = auth.register("history_rider", PASSWORD, "PASSENGER").id();
+        other = auth.register("history_other", PASSWORD, "PASSENGER").id();
+        driver = auth.register("history_driver", PASSWORD, "DRIVER").id();
+        auth.bootstrapAdmin("history_admin", PASSWORD);
+        riderToken = token("history_rider");
+        driverToken = token("history_driver");
+        adminToken = token("history_admin");
+    }
+
+    private String token(String user) {
+        return "Bearer " + auth.login(user, PASSWORD).get("token");
+    }
+
+    private void order(long id, long passenger, Long assigned, String state, Instant created) {
+        db.update("""
+                INSERT INTO ride_orders(id,passenger_id,driver_id,city,origin_name,destination_name,
+                                        distance_km,amount,status,created_at)
+                VALUES (?,?,?,'西安','学校','车站',5,15,?,?)
+                """, id, passenger, assigned, state, Timestamp.from(created));
+    }
+
+    private ResultActions query(String bearer, String suffix) throws Exception {
+        return http.perform(get(API + suffix).header("Authorization", bearer));
+    }
+
+    @Test
+    void historyEnforcesOwnershipOnListAndDetails() throws Exception {
+        Instant created = Instant.now().minusSeconds(1);
+        order(1, rider, driver, "ARRIVED", created);
+        order(2, other, null, "WAITING", created);
+        http.perform(get(API)).andExpect(status().isUnauthorized());
+        query(riderToken, "?status=ACTIVE").andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(1)))
+                .andExpect(jsonPath("$.items[0].driver").value("#" + driver));
+        query(driverToken, "/1").andExpect(status().isOk())
+                .andExpect(jsonPath("$.order.passenger").value("#" + rider));
+        query(riderToken, "/2").andExpect(status().isNotFound());
+        query(driverToken, "/2").andExpect(status().isNotFound());
+        query(driverToken, "?passenger=history_rider").andExpect(status().isForbidden());
+        query(adminToken, "?passenger=history_other").andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(1)))
+                .andExpect(jsonPath("$.items[0].passenger").value("history_other"));
+        query(adminToken, "/1").andExpect(jsonPath("$.order.driver").value("history_driver"));
+    }
+
+    @Test
+    void shanghaiDatesAreInclusiveAndOldOrdersCannotBeReadById() throws Exception {
+        LocalDate day = Times.today().minusDays(2);
+        order(1, rider, null, "CANCELLED", Times.startOfDay(day));
+        order(2, rider, null, "CANCELLED", Times.endOfDayExclusive(day));
+        order(3, rider, null, "CANCELLED", Times.startOfDay(day.minusMonths(12)));
+        query(riderToken, "?from=" + day + "&to=" + day).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(1))).andExpect(jsonPath("$.items[0].id").value("1"));
+        query(adminToken, "?status=CANCELLED").andExpect(jsonPath("$.items", hasSize(2)));
+        query(riderToken, "/3").andExpect(status().isNotFound());
+        query(adminToken, "?from=2025-01-01&to=2024-12-31").andExpect(status().isBadRequest());
+        query(riderToken, "?status=INVALID").andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void scrollKeepsItsPlaceWhenNewOrdersArriveAndRejectsOversizePages() throws Exception {
+        Instant created = Instant.now().minusSeconds(1);
+        for (int id = 1; id <= 101; id++) order(id, rider, driver, "PAID", created);
+        query(driverToken, "?limit=101").andExpect(status().isBadRequest());
+        query(driverToken, "?limit=100&status=COMPLETED").andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(100)))
+                .andExpect(jsonPath("$.nextBeforeId").value("2"));
+        order(102, rider, driver, "PAID", created);
+        query(driverToken, "?limit=100&beforeId=2&status=PAID")
+                .andExpect(jsonPath("$.items", hasSize(1)))
+                .andExpect(jsonPath("$.items[0].id").value("1"));
+    }
+
+    @Test
+    void oneHistoryRowPerOrderEvenAfterPaymentRetryAndTwoRefunds() throws Exception {
+        order(1, rider, driver, "PAID", Instant.now().minusSeconds(1));
+        db.update("INSERT INTO ride_events(order_id,actor_id,action) VALUES(1,?,'accept')", driver);
+        db.update("""
+                INSERT INTO fare_quotes(id,owner_id,rule_id,route_id,distance_km,duration_minutes,amount,expires_at)
+                SELECT 'q',?,id,'route',5,10,14,CURRENT_TIMESTAMP FROM fare_rules WHERE city_code='XIAN'
+                  AND vehicle_type='ECONOMY' AND version=1
+                """, rider);
+        db.update("INSERT INTO fare_order_quotes(order_id,quote_id) VALUES (1,'q')");
+        db.update("""
+                INSERT INTO fare_bills(id,order_id,quote_id,rule_id,distance_km,duration_minutes,amount)
+                SELECT 'bill',1,id,rule_id,5.5,12,15 FROM fare_quotes WHERE id='q'
+                """);
+        for (String state : new String[]{"FAILED", "SUCCESS"}) {
+            db.update("""
+                    INSERT INTO money_payments(id,order_id,bill_id,passenger_id,driver_id,amount,channel,status,request_key)
+                    VALUES (?,1,'bill',?,?,15,'ALIPAY',?,?)
+                    """, state, rider, driver, state, state);
+        }
+        for (String id : new String[]{"ref1", "ref2"}) {
+            db.update("""
+                    INSERT INTO money_refunds(id,order_id,payment_id,amount,status,request_key,reason,actor_id)
+                    SELECT ?,1,'SUCCESS',2,'SUCCESS',?,'测试',id FROM ride_users WHERE username='history_admin'
+                    """, id, id);
+        }
+        query(riderToken, "?orderId=1").andExpect(jsonPath("$.items", hasSize(1)));
+        query(driverToken, "/1").andExpect(jsonPath("$.order.quoteAmount").value(14.0))
+                .andExpect(jsonPath("$.order.billAmount").value(15.0))
+                .andExpect(jsonPath("$.order.paymentStatus").value("SUCCESS"))
+                .andExpect(jsonPath("$.order.paidAmount").value(15.0))
+                .andExpect(jsonPath("$.order.refundedAmount").value(4.0))
+                .andExpect(jsonPath("$.events[0].action").value("accept"));
+    }
+
+    @Test
+    void driverTodayUsesAcceptanceAndLedgerRatherThanCompletedFareTotals() throws Exception {
+        Instant day = Times.startOfDay(Times.today());
+        order(1, rider, driver, "ACCEPTED", day);
+        db.update("INSERT INTO ride_events(order_id,actor_id,action,created_at) VALUES (1,?,'accept',?)",
+                driver, Timestamp.from(day));
+        db.update("""
+                INSERT INTO money_ledger(owner_id,kind,delta,reference_id,created_at)
+                VALUES (?,'INCOME',20,'p',?), (?,'REFUND_DEBIT',-3,'r',?),
+                       (?,'WITHDRAW_HOLD',-4,'w',?), (?,'INCOME',50,'yesterday',?)
+                """, driver, Timestamp.from(day), driver, Timestamp.from(day),
+                driver, Timestamp.from(day), driver, Timestamp.from(day.minusSeconds(1)));
+        query(riderToken, "/today").andExpect(status().isForbidden());
+        query(driverToken, "/today").andExpect(status().isOk())
+                .andExpect(jsonPath("$.acceptedCount").value(1))
+                .andExpect(jsonPath("$.income").value(20.0))
+                .andExpect(jsonPath("$.refunds").value(3.0))
+                .andExpect(jsonPath("$.netIncome").value(17.0))
+                .andExpect(jsonPath("$.onlineSeconds").value(0));
+    }
+}

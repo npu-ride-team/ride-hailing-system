@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router';
-import { useSession } from '../stores/session';
+import { humanize } from '@rh/api';
+import { integrated, useSession } from '../stores/session';
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -36,14 +37,22 @@ const routes: RouteRecordRaw[] = [
 ];
 
 const router = createRouter({
-  history: createWebHistory(),
+  history: createWebHistory(import.meta.env.BASE_URL),
   routes,
 });
 
-router.beforeEach((to) => {
+router.beforeEach(async (to) => {
   document.title = to.meta.title ? `${to.meta.title} · 司机端` : '司机端';
   const session = useSession();
-  if (!to.meta.public && !session.isLoggedIn) {
+  if (!session.identity) {
+    try {
+      if (!(await session.restore()) && integrated) return false;
+    } catch (error) {
+      session.clear(humanize(error));
+    }
+  }
+  if (to.meta.public) return session.identity ? '/workbench' : true;
+  if (!session.identity) {
     return { path: '/login', query: { redirect: to.fullPath } };
   }
   return true;

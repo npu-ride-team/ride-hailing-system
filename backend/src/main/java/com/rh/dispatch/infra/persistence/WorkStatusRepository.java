@@ -3,6 +3,7 @@ package com.rh.dispatch.infra.persistence;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.rh.common.time.Times;
 import com.rh.dispatch.domain.model.DriverWorkStatus;
+import com.rh.dispatch.domain.model.LocationFix;
 import com.rh.dispatch.domain.model.WorkStatus;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -20,6 +21,13 @@ import java.util.Optional;
 @Repository
 public class WorkStatusRepository {
 
+    // 旧库的工作状态快照没有精度列。复用位置序号索引复核最后一次采集，避免粗略点参与派单和到达判断。
+    private static final String SELECT_STATUS = """
+            SELECT w.*, (SELECT p.accuracy_m FROM t_driver_location p
+                WHERE p.driver_id=w.driver_id ORDER BY p.seq DESC LIMIT 1) AS last_accuracy
+            FROM t_driver_work_status w
+            """;
+
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
 
@@ -28,18 +36,31 @@ public class WorkStatusRepository {
         this.objectMapper = objectMapper;
     }
 
+    /** 单体内沿用旧接口的在线字段，先按用户加锁，与接单保持同一锁序。 */
+    public void syncAccountOnline(String driverId, boolean online) {
+        jdbcTemplate.update("UPDATE ride_users SET online=? WHERE id=? AND role='DRIVER'", online, driverId);
+    }
+
+    public DriverWorkStatus lock(String driverId) {
+        return jdbcTemplate.query(SELECT_STATUS + " WHERE driver_id=? FOR UPDATE",
+                mapper(), driverId).stream().findFirst().orElse(null);
+    }
+
     private RowMapper<DriverWorkStatus> mapper() {
-        return (rs, rowNum) -> new DriverWorkStatus(
+        return (rs, rowNum) -> {
+            boolean usable = LocationFix.usable(rs.getObject("last_accuracy", Integer.class));
+            return new DriverWorkStatus(
                 rs.getString("driver_id"),
                 WorkStatus.valueOf(rs.getString("work_status")),
                 Times.fromDb(rs.getObject("online_since", LocalDateTime.class)),
                 rs.getString("current_order_id"),
                 readCities(rs.getString("operating_city_codes")),
-                (Double) rs.getObject("last_lng", Double.class),
-                (Double) rs.getObject("last_lat", Double.class),
-                Times.fromDb(rs.getObject("last_fix_at", LocalDateTime.class)),
+                usable ? rs.getObject("last_lng", Double.class) : null,
+                usable ? rs.getObject("last_lat", Double.class) : null,
+                usable ? Times.fromDb(rs.getObject("last_fix_at", LocalDateTime.class)) : null,
                 rs.getLong("version"),
                 Times.fromDb(rs.getObject("updated_at", LocalDateTime.class)));
+        };
     }
 
     private List<String> readCities(String json) {
@@ -68,7 +89,7 @@ public class WorkStatusRepository {
     /** 读取司机状态；不存在时返回空（不隐式创建，避免读请求产生写放大）。 */
     public Optional<DriverWorkStatus> find(String driverId) {
         List<DriverWorkStatus> rows = jdbcTemplate.query(
-                "SELECT * FROM t_driver_work_status WHERE driver_id = ?", mapper(), driverId);
+                SELECT_STATUS + " WHERE driver_id = ?", mapper(), driverId);
         return rows.stream().findFirst();
     }
 
@@ -118,12 +139,12 @@ public class WorkStatusRepository {
                 driverId, expectedVersion, from.name());
     }
 
-    /** 接单成功后置 BUSY（不校验 from，因为可能是 ONLINE→BUSY，也可能是重复确认）。 */
+    /** 只占用在线空闲司机，不能把已收车司机重新上线。 */
     public int markBusy(String driverId, String orderId) {
         return jdbcTemplate.update("""
                         UPDATE t_driver_work_status
                         SET work_status = 'BUSY', current_order_id = ?, version = version + 1, updated_at = ?
-                        WHERE driver_id = ? AND (work_status <> 'BUSY' OR current_order_id IS NULL)
+                        WHERE driver_id = ? AND work_status = 'ONLINE' AND current_order_id IS NULL
                         """,
                 orderId, Times.toDb(Instant.now()), driverId);
     }
@@ -170,7 +191,7 @@ public class WorkStatusRepository {
         List<Object> args = new ArrayList<>(driverIds);
         String placeholders = String.join(",", driverIds.stream().map(id -> "?").toList());
         return jdbcTemplate.query(
-                "SELECT * FROM t_driver_work_status WHERE driver_id IN (" + placeholders + ")",
+                SELECT_STATUS + " WHERE driver_id IN (" + placeholders + ")",
                 mapper(), args.toArray());
     }
 
@@ -186,8 +207,7 @@ public class WorkStatusRepository {
      * @param freshSince 只接受该时刻之后有定位的司机，避免把"位置早已过期"的人当候选
      */
     public List<DriverWorkStatus> findOnlineByCity(String cityCode, Instant freshSince) {
-        return jdbcTemplate.query("""
-                SELECT * FROM t_driver_work_status
+        return jdbcTemplate.query(SELECT_STATUS + """
                 WHERE work_status = 'ONLINE'
                   AND current_order_id IS NULL
                   AND last_lng IS NOT NULL

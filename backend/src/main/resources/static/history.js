@@ -1,0 +1,341 @@
+const $ = (id) => document.getElementById(id);
+const { api, money, date } = ui;
+const form = $('historyFilters');
+const list = $('historyList');
+const more = $('historyMore');
+const detail = $('historyDetail');
+let role;
+let integrated;
+const roles = { PASSENGER: '乘客', DRIVER: '司机', ADMIN: '管理员' };
+const orderStates = {
+  WAITING: '等待接单',
+  ACCEPTED: '已接单',
+  PICKING_UP: '前往接驾',
+  ARRIVED: '已到上车点',
+  IN_PROGRESS: '行程中',
+  FINISHED: '已到终点',
+  PAYMENT_REQUESTED: '待支付',
+  PAID: '已支付',
+  CANCELLED: '已取消',
+};
+const actions = {
+  CREATE: '乘客叫车',
+  accept: '司机接单',
+  depart: '前往接驾',
+  arrive: '到达上车点',
+  start: '开始行程',
+  finish: '到达终点',
+  'request-payment': '发起收款',
+  'remind-payment': '提醒乘客支付',
+  pay: '确认支付',
+  PAYMENT_CONFIRMED: '支付成功',
+  REFUND_CONFIRMED: '退款成功',
+  NO_DRIVER_AVAILABLE: '派单时附近暂无可接单司机',
+  cancel: '取消行程',
+};
+const paymentStates = {
+  PENDING: '支付处理中',
+  UNKNOWN: '支付结果待核对',
+  FAILED: '支付失败',
+  SUCCESS: '支付成功',
+};
+
+function node(tag, text, className) {
+  const n = document.createElement(tag);
+  n.textContent = text;
+  if (className) n.className = className;
+  return n;
+}
+
+function refund(order) {
+  if (order.refundedAmount > 0) {
+    return (
+      (order.refundedAmount === order.paidAmount ? '全额退款 ' : '已退 ') +
+      money(order.refundedAmount)
+    );
+  }
+  return '';
+}
+
+function nextStep(order) {
+  if (['CANCELLED', 'PAID'].includes(order.status)) return null;
+  if (role === 'ADMIN') {
+    if (order.status === 'FINISHED' && order.quoteAmount != null && !order.billId)
+      return ['/pricing.html?orderId=' + order.id, '核对结算'];
+    if (order.billId) return ['/finance.html?orderId=' + order.id, '核对资金'];
+    return null;
+  }
+  if (!integrated) return null;
+  if (role === 'DRIVER') return ['/driver/workbench', order.status === 'FINISHED' ? '去结算' : '回工作台'];
+  if (order.status === 'PAYMENT_REQUESTED')
+    return ['/finance.html?orderId=' + order.id, order.paymentStatus === 'UNKNOWN' ? '核对支付' : '去支付'];
+  if (order.status === 'WAITING') return ['/passenger/', '查看匹配'];
+  return ['/passenger/track/' + order.id, '查看进度'];
+}
+
+function renderRow(order) {
+  const row = document.createElement('section');
+  const trip = document.createElement('div');
+  trip.append(
+    node('p', '#' + order.id + ' · ' + date(order.createdAt) + ' · ' + order.city, 'muted'),
+    node('strong', order.origin + ' → ' + order.destination),
+    node('p', '乘客 ' + order.passenger + '　司机 ' + (order.driver ?? '未接单'), 'muted'),
+  );
+  const cost = document.createElement('div');
+  cost.className = 'history-cost';
+  const amount = order.billAmount ?? order.quoteAmount ?? order.amount;
+  const label = order.billId ? '账单 ' : order.quoteAmount != null ? '预估 ' : '订单金额 ';
+  cost.append(
+    node('span', orderStates[order.status] || order.status),
+    node('strong', label + money(amount)),
+  );
+  const payment = refund(order) || paymentStates[order.paymentStatus];
+  if (payment) cost.append(node('p', payment, 'muted'));
+  const button = node('button', '详情', 'secondary');
+  button.dataset.orderId = order.id;
+  button.setAttribute('aria-label', '查看订单 #' + order.id + ' 详情');
+  button.onclick = () => openDetail(order.id);
+  const controls = node('div', '', 'row-actions');
+  const next = nextStep(order);
+  if (next) {
+    const link = node('a', next[1]);
+    link.href = next[0];
+    controls.append(link);
+  }
+  controls.append(button);
+  row.append(trip, cost, controls);
+  return row;
+}
+
+function fact(label, value) {
+  $('historyFacts').append(node('dt', label), node('dd', value));
+}
+
+let detailVersion = 0;
+function prepareCancellation(order, version) {
+  const input = $('historyReason');
+  const confirm = $('confirmHistoryCancel');
+  input.required = role === 'ADMIN' || (role === 'DRIVER' && order.status !== 'ACCEPTED');
+  $('historyReasonLabel').textContent = input.required ? '取消原因（必填）' : '取消原因（选填）';
+  input.value = '';
+  confirm.disabled = false;
+  $('historyCancel').hidden = false;
+  $('historyCancelForm').onsubmit = async (event) => {
+    event.preventDefault();
+    if (confirm.disabled || version !== detailVersion || !detail.open) return;
+    const reason = input.value.trim();
+    if (input.required && !reason) {
+      $('historyCancelError').textContent = '请填写取消原因';
+      input.focus();
+      return;
+    }
+    confirm.disabled = true;
+    $('historyCancelError').textContent = '';
+    const params = new URLSearchParams({ expectedVersion: order.version, reason });
+    try {
+      await api('/orders/' + order.id + '/cancel?' + params, 'POST');
+      search();
+      if (version === detailVersion && detail.open) await openDetail(order.id);
+    } catch (error) {
+      if (version !== detailVersion || !detail.open || error.name === 'AbortError') return;
+      $('historyCancelError').textContent = error.message;
+      // 状态冲突后必须重新读取详情，不能用过期版本再次发起取消。
+      confirm.disabled = error.status === 409;
+    }
+  };
+}
+
+async function openDetail(id) {
+  const version = ++detailVersion;
+  $('detailHeading').textContent = '订单 #' + id;
+  $('detailStatus').textContent = '正在查询…';
+  $('historyFacts').replaceChildren();
+  $('historyTimeline').replaceChildren();
+  $('historyFinance').hidden = true;
+  $('historyTrack').hidden = true;
+  $('historyReport').hidden = true;
+  $('historyContinue').hidden = true;
+  $('historyCancel').hidden = true;
+  $('historyCancel').open = false;
+  $('historyCancelError').textContent = '';
+  $('reloadDetail').onclick = () => openDetail(id);
+  if (!detail.open) detail.showModal();
+  try {
+    const { order, events, cancellation, canCancel } = await api('/order-history/' + id);
+    if (version !== detailVersion || !detail.open) return;
+    const current = list.querySelector('[data-order-id="' + id + '"]');
+    current?.closest('section').replaceWith(renderRow(order));
+    $('detailStatus').textContent = orderStates[order.status] || order.status;
+    fact('下单时间', date(order.createdAt));
+    fact('行程', order.city + ' · ' + order.origin + ' → ' + order.destination);
+    fact('乘客', order.passenger);
+    fact('司机', order.driver ?? '未接单');
+    if (cancellation) {
+      fact('取消方', roles[cancellation.actorRole] || cancellation.actorRole);
+      fact('取消前状态', orderStates[cancellation.priorStatus] || cancellation.priorStatus);
+      fact('取消原因', cancellation.reason || '未填写');
+    } else if (order.status === 'CANCELLED') {
+      fact('取消记录', '未记录取消方和原因');
+    }
+    if (canCancel) prepareCancellation(order, version);
+    if (order.quoteAmount != null)
+      fact('报价', order.distanceKm + ' 公里 · ' + money(order.quoteAmount));
+    if (order.billId) {
+      fact('实际行程', order.actualKm + ' 公里 · ' + order.actualMinutes + ' 分钟');
+      fact('最终账单', money(order.billAmount));
+      fact('账单编号', order.billId);
+    } else if (order.quoteAmount == null) {
+      fact('订单金额', money(order.amount));
+    }
+    if (order.paymentStatus)
+      fact('支付结果', paymentStates[order.paymentStatus] || order.paymentStatus);
+    if (order.paidAmount != null) {
+      fact('支付金额', money(order.paidAmount));
+      fact('退款', refund(order) || '无退款');
+    }
+    for (const event of events) {
+      const item = document.createElement('li');
+      const time = node('time', date(event.createdAt));
+      time.dateTime = event.createdAt;
+      item.append(time, actions[event.action] || event.action);
+      $('historyTimeline').append(item);
+    }
+    const step = nextStep(order);
+    if (step) {
+      $('historyContinue').href = step[0];
+      $('historyContinue').textContent = step[1];
+      $('historyContinue').hidden = false;
+    }
+    if (order.billId && !step && (!integrated || role === 'ADMIN')) {
+      $('historyFinance').href = '/finance.html?orderId=' + id;
+      $('historyFinance').textContent = role === 'ADMIN' ? '核对资金与退款' : '查看支付与退款';
+      $('historyFinance').hidden = false;
+    }
+    if ((await ui.mode) !== true || version !== detailVersion || !detail.open) return;
+    if (order.billId && order.status === 'PAID') {
+      $('historyReport').href = '/funds/?orderId=' + id;
+      $('historyReport').hidden = false;
+    }
+    if (role === 'PASSENGER' && order.driver && !step?.[0].startsWith('/passenger/track/')) {
+      $('historyTrack').href = '/passenger/track/' + id;
+      $('historyTrack').hidden = false;
+    }
+  } catch (error) {
+    if (version === detailVersion && error.name !== 'AbortError')
+      $('detailStatus').textContent = error.message;
+  }
+}
+
+let queryVersion = 0;
+let next;
+let loading = false;
+let filters = new URLSearchParams();
+const observer =
+  'IntersectionObserver' in window
+    ? new IntersectionObserver(([entry]) => {
+        if (entry.isIntersecting && next && !loading) load();
+      })
+    : null;
+
+async function load() {
+  if (loading) return;
+  const version = queryVersion;
+  const params = new URLSearchParams(filters);
+  if (next) params.set('beforeId', next);
+  loading = true;
+  observer?.unobserve(more);
+  more.hidden = true;
+  $('historyInfo').textContent = '正在查询…';
+  try {
+    const result = await api('/order-history?' + params);
+    if (version !== queryVersion) return;
+    list.append(...result.items.map(renderRow));
+    next = result.nextBeforeId;
+    $('historyInfo').textContent = list.childElementCount
+      ? '已显示 ' + list.childElementCount + ' 条' + (next ? '' : ' · 已全部加载')
+      : '没有符合条件的订单';
+    if (next) {
+      more.textContent = '加载更多';
+      more.hidden = false;
+      observer?.observe(more);
+    }
+  } catch (error) {
+    if (version !== queryVersion || error.name === 'AbortError') return;
+    $('historyInfo').textContent = error.message;
+    more.textContent = '重新加载';
+    more.hidden = false;
+  } finally {
+    if (version === queryVersion) loading = false;
+  }
+}
+
+async function today(version) {
+  try {
+    const stats = await api('/order-history/today');
+    if (version !== queryVersion) return;
+    $('historyStats').replaceChildren();
+    const hours = Math.floor(stats.onlineSeconds / 3600);
+    const minutes = Math.floor(stats.onlineSeconds / 60) % 60;
+    for (const [label, value] of [
+      ['接单', stats.acceptedCount + ' 单'],
+      ['在线时长', hours + ' 时 ' + minutes + ' 分'],
+      ['行程入账', money(stats.income)],
+      ['扣除退款后', money(stats.netIncome)],
+    ]) {
+      const item = document.createElement('div');
+      item.append(node('dt', label), node('dd', value));
+      $('historyStats').append(item);
+    }
+    $('statsInfo').textContent = '今日退款扣回 ' + money(stats.refunds) + '，不含提现或充值。';
+  } catch (error) {
+    if (version !== queryVersion || error.name === 'AbortError') return;
+    $('historyStats').replaceChildren();
+    $('statsInfo').textContent = '今日统计加载失败，请重新查询。' + error.message;
+  }
+}
+
+function search() {
+  if ($('historyFrom').value && $('historyFrom').value > ($('historyTo').value || '9999-12-31')) {
+    ui.notice('开始日期不能晚于结束日期', true);
+    return;
+  }
+  ui.notice('');
+  filters = new URLSearchParams();
+  for (const [key, value] of new FormData(form)) if (value.trim()) filters.set(key, value.trim());
+  ++queryVersion;
+  next = null;
+  loading = false;
+  list.replaceChildren();
+  load();
+  if (!$('driverToday').hidden) today(queryVersion);
+}
+
+async function setup() {
+  const user = await api('/auth/me');
+  role = user.role;
+  integrated = await ui.mode;
+  await ui.identity(user);
+  const title = { ADMIN: '订单管理', DRIVER: '行程记录', PASSENGER: '我的订单' }[role];
+  $('historyTitle').textContent = title;
+  document.title = title + ' · 行间';
+  $('historyRefresh').onclick = search;
+  $('driverToday').hidden = user.role !== 'DRIVER';
+  if (user.role === 'ADMIN') {
+    $('passengerFilter').hidden = false;
+    $('historyPassenger').disabled = false;
+  }
+  const params = new URLSearchParams(location.search);
+  const status = params.get('status');
+  if (Array.from($('historyStatus').options).some((o) => o.value === status)) $('historyStatus').value = status;
+  const id = params.get('orderId');
+  if (/^[1-9][0-9]{0,18}$/.test(id)) $('historyOrderId').value = id;
+  more.onclick = load;
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    search();
+  };
+  form.onreset = () => queueMicrotask(search);
+  search();
+  if ($('historyOrderId').value && location.hash === '#detail') openDetail(id);
+}
+if (ui.token) setup().catch((error) => ui.notice(error.message, true));
