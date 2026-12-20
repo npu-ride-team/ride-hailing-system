@@ -117,6 +117,7 @@ class OrderStatusPushTest extends CachedRouteTestSupport {
         passenger = register("pax_" + suffix, "PASSENGER");
         driver = register("driver_" + suffix, "DRIVER");
         long driverId = auth.user(driver).id();
+        IdentityFixture.submit(db, driverId, "陕A" + String.format("%05d", driverId), "ECONOMY");
         eligibility.approveAndBind(driverId, "陕A" + String.format("%05d", driverId), "ECONOMY");
         call(driver, put("/api/city/setting"), Map.of("cityCodes", new String[]{"XIAN"}, "expectedVersion", 0), 200);
         call(driver, post("/api/point/upload"), Map.of("lng", lng, "lat", 34.34, "seq", 1), 200);

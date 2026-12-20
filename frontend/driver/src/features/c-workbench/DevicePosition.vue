@@ -34,6 +34,9 @@ async function update() {
         {{ position.located ? '更新定位' : '使用设备定位' }}
       </button>
     </div>
+    <p role="status" v-if="workbench.order && workbench.workStatus?.lastCloseReason">
+      当前行程已保留，暂停新派单。请确认设备定位，行程结束后重新出车。
+    </p>
     <p v-if="position.sending" role="status">正在获取并上报设备位置…</p>
     <p v-else-if="position.issue" role="alert">{{ position.issue }}</p>
     <p v-else-if="reported && position.located" role="status">已上报设备位置</p>

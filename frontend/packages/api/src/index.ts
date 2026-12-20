@@ -20,6 +20,7 @@ export interface DispatchTask {
 
 /** 司机工作状态 */
 export interface WorkStatusView {
+  lastCloseReason?: string | null;
   workStatus: 'OFFLINE' | 'ONLINE' | 'BUSY';
   operatingCityCodes: string[];
   onlineSecondsToday: number;

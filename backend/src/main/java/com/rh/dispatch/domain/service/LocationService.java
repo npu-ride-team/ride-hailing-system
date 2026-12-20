@@ -1,5 +1,6 @@
 package com.rh.dispatch.domain.service;
 
+import cn.npu.ride.DriverPresence;
 import com.rh.common.error.BizException;
 import com.rh.common.error.ErrorCode;
 import com.rh.common.geo.GeoMath;
@@ -62,11 +63,13 @@ public class LocationService {
     private final OutboxService outboxService;
     private final DispatchProperties properties;
     private final ApplicationEventPublisher events;
+    private final DriverPresence presence;
 
     public LocationService(LocationRepository locationRepository, WorkStatusRepository workStatusRepository,
                            DispatchTaskRepository taskRepository, SeqGuard seqGuard, DriverGeoIndex geoIndex,
                            PushThrottle pushThrottle, OutboxService outboxService, DispatchProperties properties,
-                           ApplicationEventPublisher events) {
+                           ApplicationEventPublisher events, DriverPresence presence) {
+        this.presence = presence;
         this.locationRepository = locationRepository;
         this.workStatusRepository = workStatusRepository;
         this.taskRepository = taskRepository;
@@ -116,20 +119,23 @@ public class LocationService {
 
         String cityCode = status.hasOperatingCity() ? status.operatingCityCodes().get(0) : null;
 
+        // 旧客户端上传时可能缺少订单号。只以服务端记录的在途订单作为轨迹归属。
+        String orderId = status.workStatus() == WorkStatus.BUSY ? status.currentOrderId() : null;
         boolean inserted = locationRepository.insert(new LocationFix(
-                driverId, command.orderId(), cityCode, command.lng(), command.lat(),
+                driverId, orderId, cityCode, command.lng(), command.lat(),
                 command.accuracyM(), collectedAt, command.seq()));
 
         if (!inserted) return new UploadResult(false, "SEQ_OUT_OF_ORDER", command.seq());
         workStatusRepository.updateLastFix(driverId, command.lng(), command.lat(), collectedAt);
+        if (status.workStatus() != WorkStatus.OFFLINE) presence.heartbeat(driverId);
 
         if (status.workStatus() != WorkStatus.OFFLINE) {
             List<String> cities = status.hasOperatingCity() ? status.operatingCityCodes() : List.of();
             cities.forEach(city -> geoIndex.add(city, driverId, command.lng(), command.lat()));
         }
 
-        if (command.orderId() != null && !command.orderId().isBlank()) {
-            pushToPassenger(driverId, command.orderId(), command.lng(), command.lat(), collectedAt);
+        if (orderId != null) {
+            pushToPassenger(driverId, orderId, command.lng(), command.lat(), collectedAt);
         } else if (status.workStatus() == WorkStatus.ONLINE && status.currentOrderId() == null) {
             events.publishEvent(new DriverAvailable(driverId));
         }

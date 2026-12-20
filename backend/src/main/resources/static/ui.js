@@ -22,7 +22,9 @@ const ui = (() => {
     pricing: '/pricing.html',
     finance: '/finance.html',
     account: '/account.html',
-    history: '/history.html',
+    history: '/history.html', journey: '/journey.html', inbox: '/inbox.html',
+    guides: '/guides.html', operations: '/operations.html', vehicles: '/vehicles.html',
+    passengers: '/passengers.html', credentials: '/drivers-docs.html',
   };
 
   // 只保留已知站内入口和数字订单号，换号、退出或会话过期时清除旧上下文。
@@ -30,12 +32,12 @@ const ui = (() => {
     const track = location.pathname.match(/^\/passenger\/track\/(\d+)$/);
     if (track) return '/login.html?next=track&orderId=' + track[1];
     const target = Object.keys(destinations).find((key) => destinations[key] === location.pathname);
-    const order = new URLSearchParams(location.search).get('orderId');
+    const order = new URLSearchParams(location.search).get(target==='journey'?'id':'orderId');
     if (!target) return '/login.html';
     return (
       '/login.html?next=' +
       target +
-      (['finance', 'history', 'funds', 'orders', 'pricing'].includes(target) && /^[1-9]\d{0,18}$/.test(order)
+      (['finance', 'history', 'funds', 'orders', 'pricing','journey'].includes(target) && /^[1-9]\d{0,18}$/.test(order)
         ? '&orderId=' + order + (target === 'history' && location.hash === '#detail' ? '&detail=1' : '') : '')
     );
   }
@@ -44,6 +46,7 @@ const ui = (() => {
     const next = params.get('next');
     const path = Object.hasOwn(destinations, next) ? destinations[next] : '/';
     const order = params.get('orderId');
+    if (next === 'journey') return location.replace(/^[1-9]\d*$/.test(order) ? path+'?id='+order : '/history.html');
     if (next === 'track') return location.replace(/^\d+$/.test(order) ? path + order : '/');
     location.replace(
       path +
@@ -142,14 +145,17 @@ const ui = (() => {
       PASSENGER: [['/passenger/', '地图叫车'], ['/history.html', '我的订单'], ['/finance.html', '我的钱包']],
       DRIVER: [['/driver/workbench', '司机工作台'], ['/history.html', '行程记录'], ['/finance.html', '我的钱包']],
       ADMIN: [
+        ['/operations.html', '概览'], ['/passengers.html', '乘客'], ['/vehicles.html', '车辆'],
         ['/admin/drivers/review', '司机审核'], ['/admin/dispatch/monitor', '派单监控'],
-        ['/history.html', '订单管理'], ['/pricing.html', '城市计价'], ['/finance.html', '资金管理'],
+        ['/history.html', '订单管理'], ['/pricing.html', '城市计价'], ['/finance.html', '资金管理'], ['/guides.html','指南'],
       ],
     };
     return [...items[role], ['/account.html', '个人中心']];
   }
   function navPath() {
     const path = location.pathname;
+    if (path === '/journey.html') return '/history.html';
+    if (path === '/drivers-docs.html') return '/account.html';
     if (path === '/pricing.html' && new URLSearchParams(location.search).has('orderId')) return '/history.html';
     if (path.startsWith('/passenger/')) return '/passenger/';
     if (path.startsWith('/driver/')) return '/driver/workbench';
@@ -237,6 +243,55 @@ const ui = (() => {
         }
       };
       profile.append(name);
+      const mail = create('a','消息');
+      mail.href='/inbox.html';
+      mail.className='settings';
+      mail.id='messageBadge';
+      mail.setAttribute('aria-live','polite');
+      profile.append(mail);
+      if (user.role !== 'ADMIN') {
+        const guide=create('a','指南');
+        guide.href='/guides.html';
+        guide.className='settings';
+        profile.append(guide);
+      }
+      let last, polling=false;
+      const checkMail=async () => {
+        if (document.hidden || polling || header.hidden) return;
+        polling=true;
+        try {
+          const data=await api('/inbox?unread=true&size=1');
+          mail.textContent=data.unread?'消息 '+data.unread:'消息';
+          const item=data.items[0];
+          if (item && item.id!==last && !location.pathname.endsWith('inbox.html')) {
+            const banner=get('mailAlert') || create('a');
+            banner.id='mailAlert';
+            banner.href=item.order_id?'/journey.html?id='+item.order_id:'/inbox.html';
+            banner.textContent=item.content+'　查看 →';
+            if (last!==undefined || item.topic==='支付提醒') {
+              header.append(banner);
+              setTimeout(()=>banner.remove(),9000);
+            }
+          }
+          last=item?.id || 0;
+        } catch { /* 断线自动重试，登录态由 api 统一处理 */ }
+        finally { polling=false; }
+      };
+      const heartbeat=async () => {
+        if (!header.hidden && !document.hidden) {
+          try { await api('/driver/heartbeat','POST'); } catch { /* 下一次心跳恢复 */ }
+        }
+      };
+      const poll=window.setInterval(checkMail,10000);
+      const beat=user.role==='DRIVER'?window.setInterval(heartbeat,20000):0;
+      window.addEventListener('online',checkMail);
+      window.addEventListener('inbox-change',checkMail);
+      window.addEventListener('pagehide',()=>{
+        clearInterval(poll); clearInterval(beat);
+        window.removeEventListener('online',checkMail);
+        window.removeEventListener('inbox-change',checkMail);
+      },{once:true});
+      queueMicrotask(checkMail);
       if (!integrated) {
         const settings = create('a', '个人中心');
         settings.href = '/account.html';

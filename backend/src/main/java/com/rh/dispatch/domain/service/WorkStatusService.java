@@ -1,5 +1,6 @@
 package com.rh.dispatch.domain.service;
 
+import cn.npu.ride.DriverPresence;
 import com.rh.common.error.BizException;
 import com.rh.common.error.ErrorCode;
 import com.rh.common.id.Ulid;
@@ -51,11 +52,13 @@ public class WorkStatusService {
     private final DriverGeoIndex geoIndex;
     private final CityCatalogPort cityCatalog;
     private final ApplicationEventPublisher events;
+    private final DriverPresence presence;
 
     public WorkStatusService(WorkStatusRepository repository, OnlineDurationRepository durationRepository,
                              DriverQualificationPort qualificationPort, OrderPort orderPort,
                              DriverGeoIndex geoIndex, CityCatalogPort cityCatalog,
-                             ApplicationEventPublisher events) {
+                             ApplicationEventPublisher events, DriverPresence presence) {
+        this.presence = presence;
         this.repository = repository;
         this.durationRepository = durationRepository;
         this.qualificationPort = qualificationPort;
@@ -71,15 +74,18 @@ public class WorkStatusService {
                         java.util.List.of(), null, null, null, 0L, Instant.now()));
     }
 
-    @Transactional
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public DriverWorkStatus goOnline(String driverId, Long expectedVersion) {
         repository.syncAccountOnline(driverId, true);
         DriverWorkStatus current = get(driverId);
         QualificationView qualification = requireApproved(driverId);
         if (!current.hasOperatingCity()) throw new BizException(ErrorCode.CITY_NOT_SET);
-        if (current.operatingCityCodes().stream().noneMatch(city ->
-                cityCatalog.get(city).map(OpenCityView::opened).orElse(false))) {
-            throw new BizException(ErrorCode.CITY_NOT_OPEN, "原运营城市已停用，请重新选择");
+        repository.lockCities(current.operatingCityCodes());
+        if (current.operatingCityCodes().stream().anyMatch(code ->
+                !qualification.permitsCity(code) || !cityCatalog.get(code)
+                        .filter(OpenCityView::opened)
+                        .filter(city -> city.carTypes().contains(qualification.carType())).isPresent())) {
+            throw new BizException(ErrorCode.CITY_NOT_OPEN, "运营城市已停用或与当前车辆、车型不匹配，请重新选择");
         }
 
         if (current.workStatus() == WorkStatus.ONLINE) {
@@ -103,6 +109,7 @@ public class WorkStatusService {
             throw versionConflict(driverId);
         }
 
+        presence.open(driverId);
         durationRepository.open(driverId, Ulid.newId("os"), now);
         putGeoIndex(driverId, current, qualification);
         events.publishEvent(new DriverAvailable(driverId));
@@ -129,6 +136,7 @@ public class WorkStatusService {
             throw versionConflict(driverId);
         }
 
+        presence.close(driverId);
         durationRepository.closeOpen(driverId, Instant.now(), "OFFLINE");
         current.operatingCityCodes().forEach(city -> geoIndex.remove(city, driverId));
         log.info("司机收车 driverId={}", driverId);
@@ -193,8 +201,16 @@ public class WorkStatusService {
                 "工作状态已被其他操作更新，请刷新后重试", data);
     }
 
+    public String latestClosure(String driverId) {
+        return durationRepository.latestClosure(driverId);
+    }
+
     public long onlineSecondsToday(String driverId) {
-        Instant dayStart = Times.startOfDay(Times.today());
-        return durationRepository.onlineSecondsToday(driverId, dayStart, Instant.now());
+        return onlineSecondsToday(driverId,Instant.now());
+    }
+
+    public long onlineSecondsToday(String driverId, Instant now) {
+        Instant dayStart = Times.startOfDay(now.atZone(Times.ZONE).toLocalDate());
+        return durationRepository.onlineSecondsToday(driverId, dayStart, now);
     }
 }

@@ -50,7 +50,8 @@ watch(() => workbench.backgroundOrders, load);
     <template v-else-if="details">
       <span v-if="!details.bill_id">缺少实际账单，请联系管理员核对。</span>
       <span v-else-if="['UNKNOWN','PENDING'].includes(details.payment_status || '')">支付结果待核对，请勿重复催付。</span>
-      <template v-else-if="details.payment_status !== 'SUCCESS'">
+      <span v-else-if="details.payment_status === 'SUCCESS'">乘客已支付，请在钱包核对到账。</span>
+      <template v-else>
         <span v-if="details.payment_status === 'FAILED'">支付未成功，乘客可重试。</span>
         <button type="button" :disabled="pending" @click="followUp">提醒支付</button>
       </template>

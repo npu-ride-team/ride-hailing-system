@@ -13,6 +13,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -30,9 +31,14 @@ public class AuthService {
     private final JdbcTemplate db;
     private final String reservedAdmin;
     private final List<String> nicknameBlocklist;
+    private final ObjectProvider<DriverPresence> presence;
+    private final ObjectProvider<Inbox> inbox;
 
     public AuthService(JdbcTemplate db, @Value("${RIDE_ADMIN_USERNAME:admin}") String reservedAdmin,
-                       @Value("${RIDE_NICKNAME_BLOCKLIST:}") String blockedTerms) {
+                       @Value("${RIDE_NICKNAME_BLOCKLIST:}") String blockedTerms,
+                       ObjectProvider<DriverPresence> presence, ObjectProvider<Inbox> inbox) {
+        this.presence = presence;
+        this.inbox = inbox;
         this.db = db;
         this.reservedAdmin = reservedAdmin;
         this.nicknameBlocklist = Arrays.stream(blockedTerms.split("[,，]"))
@@ -107,6 +113,7 @@ public class AuthService {
             throw new BizException(ErrorCode.RESOURCE_IN_USE, "用户名已存在");
         }
         long id = db.queryForObject("SELECT id FROM ride_users WHERE username=?", Long.class, username);
+        db.update("INSERT INTO ride_identity(user_id) VALUES (?)", id);
         if (name != null) saveNickname(id, name);
         return find(id);
     }
@@ -121,6 +128,7 @@ public class AuthService {
     @Transactional
     public User updateNickname(User user, String nickname) {
         saveNickname(user.id(), validateNickname(nickname, user.role()));
+        inbox.getObject().send(user.id(), "个人资料", "昵称已更新", null);
         return find(user.id());
     }
 
@@ -136,6 +144,39 @@ public class AuthService {
         var rows = db.queryForList("SELECT id,password_hash FROM ride_users WHERE username=? FOR UPDATE", username);
         require(!rows.isEmpty() && encoder.matches(password, (String)rows.get(0).get("password_hash")), 401, "用户名或密码错误");
         long id = ((Number)rows.get(0).get("id")).longValue();
+        return issue(id);
+    }
+
+    @Transactional
+    public Map<String,Object> loginByPhone(String phone, String role) {
+        require("PASSENGER".equals(role) || "DRIVER".equals(role), 400, "仅乘客和司机可用手机号登录");
+        var ids = db.queryForList("SELECT user_id FROM ride_identity WHERE phone=?", Long.class, phone);
+        long id;
+        if (ids.isEmpty()) {
+            // 自动注册时不把手机号用作公开用户名，也不提供可猜测的初始密码。
+            id = register("u_" + UUID.randomUUID().toString().replace("-", ""), UUID.randomUUID().toString(), role).id();
+            try {
+                db.update("UPDATE ride_identity SET phone=?,has_password=FALSE WHERE user_id=?", phone, id);
+            } catch (DuplicateKeyException e) {
+                throw new ApiError.Failure(409, "该号码刚完成注册，请重新登录");
+            }
+        } else {
+            id = ids.getFirst();
+            db.queryForObject("SELECT id FROM ride_users WHERE id=? FOR UPDATE", Long.class, id);
+            require(phone.equals(db.queryForObject("SELECT phone FROM ride_identity WHERE user_id=? FOR UPDATE", String.class, id)),
+                    409, "该手机号绑定已变更");
+            require(role.equals(find(id).role()), 403, "手机号与所选身份不符");
+        }
+        return issue(id);
+    }
+
+    private boolean enabled(long id) {
+        return !Boolean.FALSE.equals(db.queryForObject(
+                "SELECT COALESCE((SELECT enabled FROM ride_identity WHERE user_id=?),TRUE)", Boolean.class, id));
+    }
+
+    private Map<String,Object> issue(long id) {
+        require(enabled(id), 403, "账号已停用，请联系管理员");
         sessions.entrySet().removeIf(e -> e.getValue().expires().isBefore(Instant.now()));
         String token = UUID.randomUUID().toString() + UUID.randomUUID();
         sessions.put(token, new Session(id, Instant.now().plusSeconds(43200)));
@@ -144,15 +185,23 @@ public class AuthService {
     @Transactional
     public void changePassword(User user, String currentPassword, String newPassword, String confirmPassword) {
         validatePassword(newPassword, "ADMIN".equals(user.role()) ? 12 : 8);
+        if ("ADMIN".equals(user.role())) require(newPassword.length() <= 20
+                && newPassword.matches(".*[a-zA-Z].*") && newPassword.matches(".*[0-9].*")
+                && newPassword.matches(".*[^a-zA-Z0-9\\s].*"), 400, "管理员密码须为 12–20 位并含字母、数字及特殊字符");
         require(newPassword.equals(confirmPassword), 400, "两次输入的新密码不一致");
-        require(currentPassword != null && !currentPassword.isBlank(), 400, "请输入原密码");
         String hash = db.queryForObject("SELECT password_hash FROM ride_users WHERE id=? FOR UPDATE",
                 String.class, user.id());
-        require(currentPassword.getBytes(StandardCharsets.UTF_8).length <= 72 && encoder.matches(currentPassword, hash),
-                403, "原密码错误");
+        if (db.queryForList("SELECT user_id FROM ride_identity WHERE user_id=? AND has_password=FALSE", user.id()).isEmpty()) {
+            require(currentPassword != null && !currentPassword.isBlank(), 400, "请输入原密码");
+            require(currentPassword.getBytes(StandardCharsets.UTF_8).length <= 72 && encoder.matches(currentPassword, hash),
+                    403, "原密码错误");
+        } else {
+            db.update("UPDATE ride_identity SET has_password=TRUE WHERE user_id=?", user.id());
+        }
         require(!newPassword.equals(currentPassword), 400, "新密码不能与原密码相同");
         db.update("UPDATE ride_users SET password_hash=? WHERE id=?", encoder.encode(newPassword), user.id());
-        sessions.values().removeIf(session -> session.userId() == user.id());
+        inbox.getObject().send(user.id(), "账号安全", "密码已更新，已退出全部会话", null);
+        invalidate(user);
     }
 
     public User user(String authorization) {
@@ -166,10 +215,26 @@ public class AuthService {
     public User userByToken(String token) {
         if (token == null || token.isBlank()) return null;
         Session session = sessions.get(token);
-        if (session == null || session.expires().isBefore(Instant.now())) return null;
+        if (session == null || session.expires().isBefore(Instant.now()) || !enabled(session.userId())) return null;
         return find(session.userId());
     }
-    public void logout(String authorization) { if (authorization != null) sessions.remove(authorization.replaceFirst("^Bearer ", "")); }
+
+    void invalidate(User user) {
+        if ("DRIVER".equals(user.role())) presence.getObject().disconnect(user.id());
+        sessions.values().removeIf(session -> session.userId() == user.id());
+    }
+
+    @Transactional
+    public void logout(String authorization) {
+        if (authorization == null || !authorization.startsWith("Bearer ")) return;
+        String token = authorization.substring(7);
+        Session session = sessions.get(token);
+        if (session == null) return;
+        long id = session.userId();
+        db.queryForObject("SELECT id FROM ride_users WHERE id=? FOR UPDATE", Long.class, id);
+        if ("DRIVER".equals(find(id).role())) presence.getObject().disconnect(id);
+        sessions.remove(token, session);
+    }
     public void verifyPassword(long id,String password) {
         require(password!=null&&password.getBytes(StandardCharsets.UTF_8).length<=72,400,"确认密码格式错误");
         require(encoder.matches(password,db.queryForObject("SELECT password_hash FROM ride_users WHERE id=?",String.class,id)),403,"二次验证失败");

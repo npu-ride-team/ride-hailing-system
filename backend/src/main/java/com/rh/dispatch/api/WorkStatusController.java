@@ -34,7 +34,7 @@ public class WorkStatusController {
         requireDriver(auth);
         DriverWorkStatus status = workStatusService.get(auth.userId());
         return ApiResponse.ok(DispatchDtos.WorkStatusView.from(status,
-                workStatusService.onlineSecondsToday(auth.userId())));
+                workStatusService.onlineSecondsToday(auth.userId()), workStatusService.latestClosure(auth.userId())));
     }
 
     @PutMapping("/api/driver-user-work-status")
@@ -49,7 +49,7 @@ public class WorkStatusController {
                     "仅支持 ONLINE / OFFLINE");
         };
         return ApiResponse.ok(DispatchDtos.WorkStatusView.from(status,
-                workStatusService.onlineSecondsToday(auth.userId())));
+                workStatusService.onlineSecondsToday(auth.userId()), workStatusService.latestClosure(auth.userId())));
     }
 
     private void requireDriver(AuthContext auth) {

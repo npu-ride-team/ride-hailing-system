@@ -21,7 +21,7 @@ public class DriverEligibilityController {
         this.eligibility = eligibility;
     }
 
-    public record Vehicle(@NotBlank String plateNo, @NotBlank String vehicleType) {}
+    public record Vehicle(@NotBlank String plateNo, @NotBlank String vehicleType, @Size(max=240) String feedback) {}
     public record Restriction(@NotNull Boolean disabled, @Size(max = 120) String reason) {}
 
     @GetMapping("/driver/eligibility")
@@ -34,15 +34,17 @@ public class DriverEligibilityController {
     @PutMapping("/admin/drivers/{id}/vehicle")
     public Map<String, Object> bind(@RequestHeader(value = "Authorization", required = false) String bearer,
                                     @PathVariable long id, @Valid @RequestBody Vehicle vehicle) {
-        role(auth.user(bearer), "ADMIN");
-        return eligibility.bind(id, vehicle.plateNo(), vehicle.vehicleType());
+        var admin=auth.user(bearer);
+        role(admin, "ADMIN");
+        return eligibility.bind(id, vehicle.plateNo(), vehicle.vehicleType(),admin.id());
     }
 
     @DeleteMapping("/admin/drivers/{id}/vehicle")
     public Map<String, Object> unbind(@RequestHeader(value = "Authorization", required = false) String bearer,
                                       @PathVariable long id) {
-        role(auth.user(bearer), "ADMIN");
-        return eligibility.unbind(id);
+        var admin=auth.user(bearer);
+        role(admin, "ADMIN");
+        return eligibility.unbind(id,admin.id());
     }
 
     @PutMapping("/admin/drivers/{id}/disabled")

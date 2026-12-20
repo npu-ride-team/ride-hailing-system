@@ -18,6 +18,7 @@ test('乘客登录、路线报价、确认叫车、恢复、取消及待付账�
   const { useMapTrip } = await server.ssrLoadModule('/src/useMapTrip.ts');
   const { http } = await server.ssrLoadModule('@rh/api');
   const storage = new Map();
+  globalThis.localStorage = { getItem: () => null, setItem() {} };
   globalThis.sessionStorage = {
     setItem: (key, value) => storage.set(key, value),
     removeItem: key => storage.delete(key),
@@ -61,7 +62,9 @@ test('乘客登录、路线报价、确认叫车、恢复、取消及待付账�
       case '/api/auth/login': return reply({ user, token: 'test-session' });
       case '/api/auth/me': return reply(user);
       case '/api/auth/logout': return reply(null);
-      case '/api/orders': return reply(structuredClone(orders));
+      case '/api/places': return reply([]);
+      case '/api/orders?open=true': return reply(structuredClone(orders.filter(o=>!['PAID','CANCELLED'].includes(o.status))));
+      case '/api/orders/15': return reply(structuredClone(orders.find(o=>o.id===15)));
       case '/api/pricing/cities': return reply([{ name: '西安', code: 'XIAN' }]);
       case '/api/pricing/rules?cityCode=XIAN': return reply([{ vehicle_type: 'ECONOMY' }]);
       case '/api/orders/12': return reply(structuredClone(orders[0]));

@@ -41,6 +41,13 @@ public class WorkStatusRepository {
         jdbcTemplate.update("UPDATE ride_users SET online=? WHERE id=? AND role='DRIVER'", online, driverId);
     }
 
+    /** 司机出车与运营范围变更共用城市锁，按固定顺序逐个锁定，避免跨城互锁。 */
+    public void lockCities(List<String> codes) {
+        for (String code : codes.stream().filter(java.util.Objects::nonNull).distinct().sorted().toList()) {
+            jdbcTemplate.queryForList("SELECT code FROM fare_cities WHERE code=? FOR UPDATE",code);
+        }
+    }
+
     public DriverWorkStatus lock(String driverId) {
         return jdbcTemplate.query(SELECT_STATUS + " WHERE driver_id=? FOR UPDATE",
                 mapper(), driverId).stream().findFirst().orElse(null);
@@ -159,10 +166,16 @@ public class WorkStatusRepository {
     public int releaseToOnline(String driverId, String orderId) {
         return jdbcTemplate.update("""
                         UPDATE t_driver_work_status
-                        SET work_status = 'ONLINE', current_order_id = NULL, version = version + 1, updated_at = ?
+                        SET work_status = CASE WHEN EXISTS (
+                            SELECT 1 FROM ride_users u WHERE u.id=? AND u.online=TRUE
+                        ) THEN 'ONLINE' ELSE 'OFFLINE' END,
+                            online_since = CASE WHEN EXISTS (
+                                SELECT 1 FROM ride_users u WHERE u.id=? AND u.online=TRUE
+                            ) THEN online_since ELSE NULL END,
+                            current_order_id = NULL, version = version + 1, updated_at = ?
                         WHERE driver_id = ? AND current_order_id = ? AND work_status = 'BUSY'
                         """,
-                Times.toDb(Instant.now()), driverId, orderId);
+                driverId, driverId, Times.toDb(Instant.now()), driverId, orderId);
     }
 
     public int updateCities(String driverId, List<String> cities, long expectedVersion) {

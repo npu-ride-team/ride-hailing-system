@@ -99,7 +99,7 @@ public class FundsReportController {
 
     public record Fare(String id, String orderId, String cityCode, String vehicleType, int ruleVersion,
                        String routeId, String measurementRef, long distanceMeters, BigDecimal durationSeconds,
-                       long baseFen, long distanceFen, long timeFen, long amountFen) {}
+                       long baseFen, long distanceFen, long timeFen, long adjustmentFen, long amountFen) {}
 
     @GetMapping("/orders/{orderId}/explanation")
     public Map<String,Object> explanation(@RequestHeader(value = "Authorization", required = false) String token,
@@ -109,9 +109,13 @@ public class FundsReportController {
         var rows = db.queryForList("""
                 SELECT q.id quote_id, q.distance_km quote_km, q.duration_minutes quote_minutes, q.amount quote_amount,
                        q.route_id, b.id bill_id, b.distance_km bill_km, b.duration_minutes bill_minutes, b.amount bill_amount,
-                       r.city_code, r.vehicle_type, r.version, r.base_amount, r.included_km, r.per_km, r.per_minute
+                       r.city_code, r.vehicle_type, r.version, r.base_amount, r.included_km, r.per_km, r.per_minute,
+                       m.sample_count, m.distance_m, m.duration_seconds, m.end_seq,
+                       (SELECT c.revised_amount FROM ride_cases c WHERE c.order_id=b.order_id AND c.category='BILL'
+                            AND c.state='CORRECTED' AND c.closed_at IS NOT NULL ORDER BY c.closed_at DESC,c.id DESC LIMIT 1) revised
                 FROM fare_bills b JOIN fare_quotes q ON q.id=b.quote_id AND q.rule_id=b.rule_id
                   JOIN fare_rules r ON r.id=b.rule_id
+                  LEFT JOIN ride_trip_meter m ON m.order_id=b.order_id AND m.ended_ms IS NOT NULL
                 WHERE b.order_id=:order AND b.id=:bill
                 """, Map.of("order",orderId, "bill",order.billId()));
         require(!rows.isEmpty(), 409, "计价快照不完整，请核对行程账单");
@@ -119,23 +123,32 @@ public class FundsReportController {
         Fare bill = fare(rows.getFirst(), order.id(), "bill_");
         return Map.of("order", order, "quote", quote, "bill", bill, "change", Map.of(
                 "baseFen", bill.baseFen() - quote.baseFen(), "distanceFen", bill.distanceFen() - quote.distanceFen(),
-                "timeFen", bill.timeFen() - quote.timeFen(), "amountFen", bill.amountFen() - quote.amountFen()));
+                "timeFen", bill.timeFen() - quote.timeFen(), "adjustmentFen", bill.adjustmentFen(),
+                "amountFen", bill.amountFen() - quote.amountFen()));
     }
 
     private static Fare fare(Map<String,Object> snapshot, String orderId, String prefix) {
         var km = (BigDecimal) snapshot.get(prefix + "km");
         var minutes = (BigDecimal) snapshot.get(prefix + "minutes");
         var amount = (BigDecimal) snapshot.get(prefix + "amount");
-        require(PricingService.calculate(snapshot, km, minutes).compareTo(amount) == 0, 409, "金额与计价依据不符");
+        boolean bill = "bill_".equals(prefix);
+        var calculated = PricingService.calculate(snapshot, km, minutes);
+        if (bill && snapshot.get("revised") instanceof BigDecimal adjusted)
+            require(adjusted.compareTo(amount) == 0, 409, "金额与更正记录不符");
+        else require(calculated.compareTo(amount) == 0, 409, "金额与计价依据不符");
         long base = fen((BigDecimal) snapshot.get("base_amount"));
         // 统一计价只在总价处舍入一次。展示时先取里程费到分，余数归时长费，确保逐项合计等于账单。
         long distance = fen(PricingService.calculate(snapshot, km, BigDecimal.ZERO)) - base;
         long total = fen(amount);
+        boolean measured = bill && snapshot.get("end_seq") != null;
+        String source = !bill ? "路线预估" : measured ? "轨迹采样 " + snapshot.get("sample_count") + " 点" : "历史账单";
+        long meters = measured ? ((Number)snapshot.get("distance_m")).longValue() : km.movePointRight(3).longValueExact();
+        BigDecimal seconds = measured ? BigDecimal.valueOf(((Number)snapshot.get("duration_seconds")).longValue())
+                : minutes.multiply(BigDecimal.valueOf(60));
         return new Fare((String) snapshot.get(prefix + "id"), orderId, (String) snapshot.get("city_code"),
                 (String) snapshot.get("vehicle_type"), ((Number) snapshot.get("version")).intValue(),
-                (String) snapshot.get("route_id"), "订单 #" + orderId + ("quote_".equals(prefix) ? " · 路线预估" : " · 结算录入"),
-                km.movePointRight(3).longValueExact(), minutes.multiply(BigDecimal.valueOf(60)),
-                base, distance, total - base - distance, total);
+                (String) snapshot.get("route_id"), "订单 #" + orderId + " · " + source,
+                meters, seconds, base, distance, fen(calculated) - base - distance, total - fen(calculated), total);
     }
 
     private static long fen(BigDecimal yuan) {

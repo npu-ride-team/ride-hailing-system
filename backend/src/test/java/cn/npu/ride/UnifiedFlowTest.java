@@ -27,6 +27,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 })
 @AutoConfigureMockMvc
 class UnifiedFlowTest extends CachedRouteTestSupport {
+    @Autowired org.springframework.jdbc.core.JdbcTemplate db;
     @Autowired DriverEligibilityService eligibility;
 
     @Autowired
@@ -59,6 +60,7 @@ class UnifiedFlowTest extends CachedRouteTestSupport {
                         {"username":"@demo-p:%s","password":"test-password-123","role":"PASSENGER"}
                         """.formatted(driverId))).andExpect(status().isBadRequest());
 
+        IdentityFixture.submit(db, Long.parseLong(driverId), "陕A10201", "ECONOMY");
         eligibility.approveAndBind(Long.parseLong(driverId), "陕A10201", "ECONOMY");
         http.perform(put("/api/city/setting").header("Authorization", bearer)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -117,11 +119,8 @@ class UnifiedFlowTest extends CachedRouteTestSupport {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         assertEquals(6, finalOrder.path("data").path("status").asInt());
         payOrder(passenger, orderId, 409);
-        http.perform(post("/api/pricing/orders/" + orderId + "/settle-and-request")
-                .header("Authorization", bearer).contentType(MediaType.APPLICATION_JSON)
-                .content("""
-                        {"distanceKm":7,"durationMinutes":12}
-                        """)).andExpect(status().isOk());
+        http.perform(post("/api/orders/" + orderId + "/request-payment")
+                .header("Authorization", bearer)).andExpect(status().isOk());
         // 司机不能代付，旧命名格式的普通账号也只能由本人付款。
         payOrder(bearer, orderId, 403);
         assertEquals("PAYMENT_REQUESTED", orders.detail(ordinary, Long.parseLong(orderId)).get("status"));

@@ -17,8 +17,10 @@ import static cn.npu.ride.ApiError.require;
 public class PaymentUpdates {
     private final JdbcTemplate db;
     private final OutboxService outbox;
+    private final Inbox inbox;
 
-    public PaymentUpdates(JdbcTemplate db, OutboxService outbox) {
+    public PaymentUpdates(JdbcTemplate db, OutboxService outbox, Inbox inbox) {
+        this.inbox = inbox;
         this.db = db;
         this.outbox = outbox;
     }
@@ -49,6 +51,8 @@ public class PaymentUpdates {
         require(last == null || !last.toInstant().plusSeconds(60).isAfter(Instant.now()),
                 429, "已提醒乘客，请在一分钟后再试");
         db.update("INSERT INTO ride_events(order_id,actor_id,action) VALUES (?,?,'remind-payment')", id, driver.id());
+        inbox.send(db.queryForObject("SELECT passenger_id FROM ride_orders WHERE id=?",Long.class,id),
+                "支付提醒","司机提醒您核对行程 #"+id+" 的账单并支付",id);
         publish(id, "PAY_REMINDER", "PAYMENT_REQUESTED", false);
     }
 

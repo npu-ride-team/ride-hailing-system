@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { OrderPushSheet, RhIcon, toast } from '@rh/ui-mobile';
+import { http } from '@rh/api';
 import { integrated, useSession } from '../stores/session';
 import { useWorkbench } from '../stores/workbench';
 import { useRealtime } from '../stores/realtime';
@@ -39,6 +40,9 @@ let poll: number | undefined;
 async function refreshVisible(event?: Event) {
   if (!document.hidden && session.identity && !workbench.actionPending && !workbench.loading) {
     await workbench.refresh();
+    if (!integrated && workbench.isOnline) {
+      await http.post('/api/driver/heartbeat').catch(() => undefined);
+    }
     if (event?.type === 'visibilitychange') await updateLocation();
   }
 }
@@ -88,6 +92,7 @@ onMounted(async () => {
   if (unmounted) return;
   // 支付结果、取消和超时重派即使没收到 SSE，也应在重新切回标签页或下一轮轮询时恢复。
   document.addEventListener('visibilitychange', refreshVisible);
+  window.addEventListener('online', refreshVisible);
   poll = window.setInterval(refreshVisible, 10000);
 
   realtime.start({
@@ -96,7 +101,10 @@ onMounted(async () => {
         toast('收到新订单，请在倒计时内响应', 'info');
       }
       if (event.type === 'PAY_RESULT') {
-        toast('乘客支付结果已更新', 'success');
+        const result = String(event.data.status);
+        if (result === 'PAID' || result === 'SUCCESS') toast('乘客已支付，收入已更新', 'success');
+        else if (result === 'FAILED') toast('乘客暂未支付成功，等待重试', 'info');
+        else toast('支付结果待核对，请稍后查看钱包', 'info');
       }
       void workbench.refresh();
     },
@@ -110,6 +118,7 @@ onBeforeUnmount(() => {
   unmounted = true;
   window.clearInterval(poll);
   document.removeEventListener('visibilitychange', refreshVisible);
+  window.removeEventListener('online', refreshVisible);
   realtime.stop();
   window.clearInterval(locationPoll);
   position.reset();

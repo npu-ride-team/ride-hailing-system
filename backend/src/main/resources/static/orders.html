@@ -14,9 +14,11 @@
         <article id="adminPanel" hidden>
           <div class="section-title">
             <h1>司机审核</h1>
+            <a href="/vehicles.html">车辆档案</a>
+            <a href="/passengers.html">乘客管理</a>
             <button type="button" id="refresh" class="secondary">刷新列表</button>
           </div>
-          <p class="muted">司机通过审核并绑定测试车辆后，方可出车。换绑、解绑或禁止运营前需先收车。</p>
+          <p class="muted">司机提交证件、通过审核并绑定车辆后方可出车。换绑、解绑前需先收车。禁止运营立即停止新派单。</p>
           <div id="drivers"></div>
         </article>
       </section>
@@ -25,28 +27,21 @@
       <form id="reviewForm">
         <h2 id="reviewTitle"></h2>
         <p id="reviewTarget"></p>
-        <section id="vehicleFields">
-          <label>测试车牌
-            <input name="plateNo" maxlength="8" autocomplete="off" placeholder="例如 陕A12345" />
-          </label>
-          <label>车型
-            <select name="vehicleType">
-              <option value="ECONOMY">经济型</option>
-              <option value="STANDARD">标准型</option>
-              <option value="PREMIUM">舒适型</option>
-            </select>
-          </label>
-        </section>
+        <section id="submitted"></section>
+        <label id="vehicleFields">已建档的空闲车辆<select name="plateNo"></select></label>
+        <label id="feedbackField">审核意见<input name="feedback" maxlength="240"></label>
         <label id="disableReason">禁止原因（可选）<input name="reason" maxlength="120" /></label>
         <p class="muted" id="reviewHint"></p>
         <p id="reviewError" role="alert"></p>
         <div class="buttons">
           <button type="button" class="secondary" id="closeReview">取消</button>
+          <button type="submit" class="secondary" id="rejectReview" hidden>驳回</button>
           <button type="submit" id="confirmReview">确认</button>
         </div>
       </form>
     </dialog>
     <script src="/ui.js"></script>
+    <script src="/directory.js"></script>
     <script src="/driver-review.js"></script>
   </body>
 </html>

@@ -55,6 +55,35 @@ public class WaitingOrderMatcher {
 
     private record Waiting(long id, double lng, double lat) {}
 
+    // 先单独提交重试时间，避免“暂无司机”导致事务回滚、热点订单占满全部批次。
+    @org.springframework.scheduling.annotation.Scheduled(fixedDelayString = "${rh.dispatch.recovery-scan-ms:5000}")
+    public void recover() {
+        long now = Instant.now().toEpochMilli();
+        var due = db.queryForList("""
+                SELECT r.order_id FROM t_dispatch_recovery r JOIN ride_orders o ON o.id=r.order_id
+                WHERE r.retry_at<=:now AND r.until_ms>:now AND o.status='WAITING' AND o.driver_id IS NULL
+                  AND NOT EXISTS (SELECT 1 FROM t_dispatch_task t
+                                  WHERE t.order_id=CONCAT('',r.order_id) AND t.active_flag=1)
+                ORDER BY r.retry_at LIMIT 40
+                """, Map.of("now",now),Long.class);
+        for (long id : due) {
+            try {
+                if (db.update("""
+                        UPDATE t_dispatch_recovery SET retry_at=:next WHERE order_id=:id AND retry_at<=:now
+                        """,Map.of("next",now+15000L,"id",id,"now",now))!=1) continue;
+                tx.executeWithoutResult(status -> {
+                    var current = orders.locked(id);
+                    if ("WAITING".equals(current.get("status")) && current.get("driver_id")==null)
+                        bridge.offer(current);
+                });
+            } catch (BizException | ApiError.Failure unavailable) {
+                log.debug("当前尚未匹配到司机 orderId={}",id);
+            } catch (RuntimeException ex) {
+                log.warn("自动补派失败，下轮继续 orderId={}",id,ex);
+            }
+        }
+    }
+
     @TransactionalEventListener
     public void available(DriverAvailable event) {
         try {
@@ -73,22 +102,23 @@ public class WaitingOrderMatcher {
         var qualification = eligibility.get(driver).orElse(null);
         if (qualification == null || !qualification.approved() || !qualification.hasVehicle()) return;
 
-        // 仅补派真实乘客的坐标订单，排除有效任务以及该司机曾处理过的订单。
+        // 仅补派真实乘客的坐标订单，排除有效任务、主动拒单和仍在冷却的司机。
         var candidates = db.query("""
                 SELECT o.id,o.origin_lng,o.origin_lat FROM ride_orders o
                 JOIN fare_order_quotes f ON f.order_id=o.id JOIN fare_quotes q ON q.id=f.quote_id
                 JOIN fare_rules r ON r.id=q.rule_id JOIN fare_cities c ON c.code=r.city_code AND c.enabled=TRUE
                 JOIN ride_users p ON p.id=o.passenger_id
+                JOIN t_dispatch_recovery rec ON rec.order_id=o.id AND rec.until_ms>:now
                 WHERE o.status='WAITING' AND o.driver_id IS NULL AND r.city_code IN (:cities)
                   AND r.vehicle_type=:vehicle AND o.origin_lng IS NOT NULL AND o.origin_lat IS NOT NULL
                   AND o.dest_lng IS NOT NULL AND o.dest_lat IS NOT NULL
                   AND p.username NOT LIKE '@demo-p:%'
                   AND NOT EXISTS (
                       SELECT 1 FROM t_dispatch_task t WHERE t.order_id=CONCAT('',o.id)
-                        AND (t.active_flag=1 OR t.driver_id=:driver))
+                        AND t.active_flag=1)
                 ORDER BY o.id
                 """, Map.of("cities", state.operatingCityCodes(), "vehicle", qualification.carType(),
-                        "driver", driver),
+                        "now", Instant.now().toEpochMilli()),
                 (rs, i) -> new Waiting(rs.getLong("id"),
                         rs.getDouble("origin_lng"), rs.getDouble("origin_lat")));
         int maxRadius = properties.radiusForRound(properties.getMaxRounds());

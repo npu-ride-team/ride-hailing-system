@@ -51,6 +51,7 @@ class BackgroundPaymentTest extends CachedRouteTestSupport {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         String bearer = "Bearer " + login.path("token").asText();
 
+        IdentityFixture.submit(db, login.path("user").path("id").asLong(), "陕A10202", "ECONOMY");
         eligibility.approveAndBind(login.path("user").path("id").asLong(), "陕A10202", "ECONOMY");
         http.perform(put("/api/city/setting").header("Authorization", bearer)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -73,13 +74,10 @@ class BackgroundPaymentTest extends CachedRouteTestSupport {
 
         String passenger = passenger("background_first");
         String order1 = createAndAccept(bearer, passenger);
-        // 报价订单到达终点释放运力，提交实际里程后才允许收款。
+        // 报价订单到达终点自动出账、释放运力，司机核对后发起收款。
         driveToDestination(bearer, order1);
-        http.perform(post("/api/pricing/orders/" + order1 + "/settle-and-request")
-                .header("Authorization", bearer).contentType(MediaType.APPLICATION_JSON)
-                .content("""
-                        {"distanceKm":7,"durationMinutes":15}
-                        """)).andExpect(status().isOk());
+        http.perform(post("/api/orders/" + order1 + "/request-payment")
+                .header("Authorization", bearer)).andExpect(status().isOk());
 
         JsonNode order1Detail = body(http.perform(get("/api/order/" + order1)
                 .header("Authorization", bearer)).andExpect(status().isOk())

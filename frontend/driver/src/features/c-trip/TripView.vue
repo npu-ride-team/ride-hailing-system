@@ -9,6 +9,7 @@ import type { TrackView } from '@rh/api';
 import { useWorkbench } from '../../stores/workbench';
 import { usePosition } from '../../stores/position';
 import { integrated } from '../../stores/session';
+import TripMeter from '../c-workbench/TripMeter.vue';
 import DevicePosition from '../c-workbench/DevicePosition.vue';
 
 /**
@@ -196,9 +197,11 @@ function onPrimary() {
           <p class="muted">订单 #{{ order?.orderId }}</p>
           <h2 class="title nav-title"><RhIcon name="navigate" :size="17" /> {{ title }}</h2>
         </div>
-        <RhAmount :fen="order?.estimatedAmountFen" size="large" />
+        <span class="muted">预估 <RhAmount :fen="order?.estimatedAmountFen" size="large" /></span>
       </header>
 
+      <a v-if="integrated && order" :href="'/journey.html?id=' + order.orderId">乘客资料与联系</a>
+      <TripMeter v-if="order && order.status === 5" :key="order.orderId" :order-id="order.orderId" />
       <div class="nav-card" aria-live="polite">
         <div v-if="route" class="nav-stats">
           <div>

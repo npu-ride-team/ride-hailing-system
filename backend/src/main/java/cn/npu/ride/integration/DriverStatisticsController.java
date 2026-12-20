@@ -10,7 +10,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.math.BigDecimal;
+import java.sql.Timestamp;
+import java.time.Instant;
+import cn.npu.ride.FundsIncome;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -44,31 +46,32 @@ public class DriverStatisticsController {
             throw new BizException(ErrorCode.INVALID_PARAM, "身份信息不合法");
         }
 
-        BigDecimal incomeYuan = db.queryForObject("""
-                SELECT COALESCE(SUM(delta), 0) FROM money_ledger
-                WHERE owner_id = ? AND kind = 'INCOME'
-                  AND CAST(created_at AS DATE) = CURRENT_DATE
-                """, BigDecimal.class, driverId);
+        Instant now = Instant.now();
+        var date = now.atZone(Times.ZONE).toLocalDate();
+        var start = Timestamp.from(Times.startOfDay(date));
+        var end = Timestamp.from(now);
+        var income = FundsIncome.today(db,driverId,now);
         Long orderCount = db.queryForObject("""
                 SELECT COUNT(DISTINCT order_id) FROM ride_events
                 WHERE actor_id = ? AND action = 'accept'
-                  AND CAST(created_at AS DATE) = CURRENT_DATE
-                """, Long.class, driverId);
+                  AND created_at>=? AND created_at<=?
+                """, Long.class, driverId,start,end);
         Long cancelledCount = db.queryForObject("""
                 SELECT COUNT(DISTINCT e.order_id) FROM ride_events e
                 JOIN ride_orders o ON o.id = e.order_id
                 WHERE e.actor_id = ? AND e.action = 'accept'
-                  AND CAST(e.created_at AS DATE) = CURRENT_DATE
+                  AND e.created_at>=? AND e.created_at<=?
                   AND o.status = 'CANCELLED'
-                """, Long.class, driverId);
+                """, Long.class, driverId,start,end);
 
-        long incomeFen = incomeYuan == null ? 0L : incomeYuan.movePointRight(2).longValue();
         Map<String, Object> data = new LinkedHashMap<>();
-        data.put("date", Times.today().toString());
-        data.put("todayIncomeFen", incomeFen);
+        data.put("date", date.toString());
+        data.put("todayIncomeFen", income.income().movePointRight(2).longValueExact());
+        data.put("todayRefundFen", income.refunds().movePointRight(2).longValueExact());
+        data.put("todayNetFen", income.net().movePointRight(2).longValueExact());
         data.put("todayOrderCount", orderCount == null ? 0L : orderCount);
         data.put("cancelledCount", cancelledCount == null ? 0L : cancelledCount);
-        data.put("onlineSeconds", workStatusService.onlineSecondsToday(auth.userId()));
+        data.put("onlineSeconds", workStatusService.onlineSecondsToday(auth.userId(),now));
         return ApiResponse.ok(data);
     }
 }

@@ -55,13 +55,14 @@ public class CandidateFilter {
                           int radiusMeters) {
         var status = workStatusRepository.lock(driverId);
         return status != null && eligible(status, cityCode, Instant.now().minusSeconds(properties.getLocationMaxAgeSeconds()))
-                && qualified(qualificationPort.get(driverId).orElse(null), vehicleType)
+                && qualified(qualificationPort.get(driverId).orElse(null), vehicleType, cityCode)
                 && GeoMath.distanceMetersRounded(pickupLng, pickupLat, status.lastLng(), status.lastLat())
                     <= radiusMeters;
     }
 
-    private boolean qualified(QualificationView qualification, String vehicleType) {
+    private boolean qualified(QualificationView qualification, String vehicleType, String cityCode) {
         return qualification != null && qualification.approved() && qualification.hasVehicle()
+                && qualification.permitsCity(cityCode)
                 && (vehicleType == null || vehicleType.equals(qualification.carType()));
     }
 
@@ -111,7 +112,7 @@ public class CandidateFilter {
         List<Candidate> approved = new ArrayList<>();
         for (Candidate candidate : ranked) {
             QualificationView qualification = qualificationPort.get(candidate.driverId()).orElse(null);
-            if (!qualified(qualification, vehicleType)) {
+            if (!qualified(qualification, vehicleType, cityCode)) {
                 log.info("候选司机资格不满足，跳过 driverId={}", candidate.driverId());
                 continue;
             }

@@ -17,9 +17,10 @@ class PricingTest extends CachedRouteFixture {
     @BeforeEach void setup(){
         for(String t:new String[]{"ride_refund_receipt","ride_cancellation","ride_booking","fare_bills","fare_order_quotes","fare_quotes","fare_rules","fare_cities","ride_events","ride_orders","ride_users"})db.update("DELETE FROM "+t);
         passenger=auth.register("pricing_passenger","test-password","PASSENGER");driver=auth.register("pricing_driver","test-password","DRIVER");
+        fares.city("XIAN","西安",true);fares.rule("XIAN","STANDARD",n("10"),n("3"),n("2"),n("0.1"));
+        IdentityFixture.submit(db, driver.id(), "陕A10206", "STANDARD");
         eligibility.approveAndBind(driver.id(), "陕A10206", "STANDARD");
         driver=auth.find(driver.id());
-        fares.city("XIAN","西安",true);fares.rule("XIAN","STANDARD",n("10"),n("3"),n("2"),n("0.1"));
     }
     @SuppressWarnings("unchecked") Map<String,Object> quote(){return (Map<String,Object>)fares.quote(passenger.id(),"XIAN","STANDARD",cacheRoute(5000,600),n("5"),n("10"));}
     @Test void quoteAndVersionArePersistent(){

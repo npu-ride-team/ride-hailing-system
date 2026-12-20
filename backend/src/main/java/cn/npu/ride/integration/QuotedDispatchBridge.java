@@ -47,9 +47,24 @@ public class QuotedDispatchBridge {
         this.outbox = outbox;
     }
 
+    /** 既为司机上线即时补派设置截止时间，也记录进程中断后需要补偿的原单。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void schedule(long id) {
+        long now = Instant.now().toEpochMilli();
+        long until = now + properties.getMatchingWindowSeconds()*1000L;
+        if (db.update("UPDATE t_dispatch_recovery SET retry_at=?,until_ms=? WHERE order_id=?",
+                now+15000,until,id)==0) {
+            db.update("INSERT INTO t_dispatch_recovery(order_id,retry_at,until_ms) VALUES(?,?,?)",id,now+15000,until);
+        }
+    }
+
     public Map<String, Object> dispatch(Map<String, Object> created) {
         var result = new LinkedHashMap<>(created);
         String state;
+        if ("WAITING".equals(created.get("status"))) {
+            db.update("UPDATE t_dispatch_recovery SET until_ms=? WHERE order_id=?",
+                    Instant.now().plusSeconds(properties.getMatchingWindowSeconds()).toEpochMilli(), created.get("id"));
+        }
         try {
             state = dispatchState(created);
         } catch (BizException ex) {
@@ -60,7 +75,7 @@ public class QuotedDispatchBridge {
         }
         result.put("dispatchStatus", state);
         if ("NO_DRIVER".equals(state)) {
-            result.put("dispatchMessage", "暂无其他可用司机，同一单不会重复派给已拒绝或超时的司机。可稍后重试或取消订单。");
+            result.put("dispatchMessage", "暂无可用司机，系统会尝试补派，您也可以稍后重试或取消订单。");
         }
         return result;
     }
@@ -113,6 +128,7 @@ public class QuotedDispatchBridge {
             default -> null;
         };
         if (reason != null) {
+            db.update("DELETE FROM t_dispatch_recovery WHERE order_id=?",order.get("id"));
             if (order.get("origin_lng") != null) {
                 engine.getObject().handleOrderCallback(id, reason);
             } else if (driver != null) {
@@ -131,18 +147,19 @@ public class QuotedDispatchBridge {
     }
 
     public void validateLocation(Map<String, Object> order, String action) {
-        if (!"start".equals(action) && !"finish".equals(action)) return;
+        if (!"arrive".equals(action) && !"start".equals(action) && !"finish".equals(action)) return;
         if (order.get("origin_lng") == null || order.get("driver_id") == null) return;
         if (db.queryForObject("SELECT COUNT(*) FROM fare_order_quotes WHERE order_id=?",
                 Integer.class, order.get("id")) == 0) return; // 历史无报价单仍走兼容流程
-        var status = work.find(order.get("driver_id").toString()).orElse(null);
+        // 与并发上报共用工作行锁，防止校验后被另一位置覆盖。锁序与取消、结单一致。
+        var status = work.lock(order.get("driver_id").toString());
         if (status == null || status.workStatus() != WorkStatus.BUSY
                 || !order.get("id").toString().equals(status.currentOrderId())
                 || status.lastLng() == null || status.lastLat() == null || status.lastFixAt() == null
                 || status.lastFixAt().isBefore(Instant.now().minusSeconds(properties.getLocationMaxAgeSeconds()))) {
             throw new BizException(ErrorCode.DRIVER_TOO_FAR, "缺少有效的司机位置，请定位后重试");
         }
-        boolean start = "start".equals(action);
+        boolean start = !"finish".equals(action);
         String prefix = start ? "origin_" : "dest_";
         int meters = GeoMath.distanceMetersRounded(status.lastLng(), status.lastLat(),
                 coordinate(order, prefix + "lng"), coordinate(order, prefix + "lat"));

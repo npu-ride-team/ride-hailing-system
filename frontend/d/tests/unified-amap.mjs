@@ -19,7 +19,7 @@ export async function planRoute(visitor, shot) {
   const response = (path) => visitor.waitForResponse((r) => new URL(r.url()).pathname === path)
   async function choose(selector, keyword) {
     await visitor.click(selector)
-    const input = visitor.locator('input[type=search]')
+    const input = visitor.getByRole('searchbox', {name:'搜索地点'})
     await input.fill(keyword)
     const [found] = await Promise.all([response('/api/address/search'), input.press('Enter')])
     const { data, message, code } = await found.json()
@@ -37,11 +37,18 @@ export async function planRoute(visitor, shot) {
   const [responseQuote] = await Promise.all([response('/api/order/quote'), visitor.click('#quote-trip')])
   const quote = (await responseQuote.json()).data
   assert.ok(quote?.amountFen > 0)
+  await visitor.locator('.breakdown').filter({hasText:'起步'}).waitFor()
+  assert.equal(Math.round(quote.details.total * 100),quote.amountFen)
   const expectedQuote = '¥' + (quote.amountFen / 100).toFixed(2)
   await visitor.locator('#book-trip:enabled').filter({ hasText: expectedQuote }).waitFor()
-  await visitor.waitForFunction(() => document.querySelector('.amap-container canvas, .amap-layers img') !== null)
-  assert.ok(await visitor.evaluate(() => Boolean(window.AMap?.Map)))
-  await shot(visitor, 'unified-amap')
-  console.log('PASS AMap JS, address search, driving route and quote')
+  if (process.argv.includes('--map-contract')) {
+    console.log('PASS 隔离地图契约下的搜点、路线和报价，未验证外部高德服务')
+    await shot(visitor, 'contract-quote')
+  } else {
+    await visitor.waitForFunction(() => document.querySelector('.amap-container canvas, .amap-layers img') !== null)
+    assert.ok(await visitor.evaluate(() => Boolean(window.AMap?.Map)))
+    await shot(visitor, 'unified-amap')
+    console.log('PASS AMap JS, address search, driving route and quote')
+  }
   return { origin, destination, expectedQuote }
 }

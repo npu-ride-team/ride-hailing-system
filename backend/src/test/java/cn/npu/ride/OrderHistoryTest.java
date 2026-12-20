@@ -88,7 +88,9 @@ class OrderHistoryTest {
         order(3, rider, null, "CANCELLED", Times.startOfDay(day.minusMonths(12)));
         query(riderToken, "?from=" + day + "&to=" + day).andExpect(status().isOk())
                 .andExpect(jsonPath("$.items", hasSize(1))).andExpect(jsonPath("$.items[0].id").value("1"));
-        query(adminToken, "?status=CANCELLED").andExpect(jsonPath("$.items", hasSize(2)));
+        query(adminToken, "?status=CANCELLED").andExpect(jsonPath("$.items", hasSize(3)));
+        query(adminToken, "/3").andExpect(status().isOk());
+        query(riderToken,"?participant="+driver).andExpect(status().isForbidden());
         query(riderToken, "/3").andExpect(status().isNotFound());
         query(adminToken, "?from=2025-01-01&to=2024-12-31").andExpect(status().isBadRequest());
         query(riderToken, "?status=INVALID").andExpect(status().isBadRequest());

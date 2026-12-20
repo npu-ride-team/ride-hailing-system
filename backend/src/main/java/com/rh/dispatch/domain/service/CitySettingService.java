@@ -53,7 +53,7 @@ public class CitySettingService {
         this.geoIndex = geoIndex;
     }
 
-    @Transactional
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public Result setOperatingCities(String driverId, List<String> cityCodes, Long expectedVersion) {
         if (cityCodes == null || cityCodes.isEmpty()) {
             throw BizException.ofField(ErrorCode.INVALID_PARAM, "cityCodes", "请至少选择一个运营城市");
@@ -65,10 +65,17 @@ public class CitySettingService {
         QualificationView qualification = qualificationPort.get(driverId)
                 .orElseThrow(() -> new BizException(ErrorCode.DRIVER_NOT_APPROVED, "请先完成资质审核"));
 
+        if (!qualification.approved() || !qualification.hasVehicle()) {
+            throw new BizException(ErrorCode.DRIVER_NOT_APPROVED, "请先通过审核并绑定可运营的车辆");
+        }
+        if (current.workStatus() == WorkStatus.BUSY) {
+            throw new BizException(ErrorCode.ACTIVE_ORDER_EXISTS,"行程结束后才可更改运营城市");
+        }
         Set<String> accepted = new LinkedHashSet<>();
         List<IgnoredCity> ignored = new ArrayList<>();
         Set<String> requested = new LinkedHashSet<>(cityCodes);
 
+        repository.lockCities(cityCodes);
         for (String cityCode : requested) {
             if (cityCode == null || cityCode.isBlank()) {
                 continue;
@@ -80,12 +87,11 @@ public class CitySettingService {
             }
             OpenCityView openCity = city.get();
             if (qualification.carType() != null && openCity.carTypes() != null
-                    && !openCity.carTypes().isEmpty() && !openCity.carTypes().contains(qualification.carType())) {
+                    && !openCity.carTypes().contains(qualification.carType())) {
                 ignored.add(new IgnoredCity(cityCode, "CAR_TYPE_UNSUPPORTED"));
                 continue;
             }
-            if (!qualification.operableCityCodes().isEmpty()
-                    && !qualification.operableCityCodes().contains(cityCode)) {
+            if (!qualification.permitsCity(cityCode)) {
                 ignored.add(new IgnoredCity(cityCode, "VEHICLE_CITY_UNSUPPORTED"));
                 continue;
             }
@@ -94,7 +100,7 @@ public class CitySettingService {
 
         if (accepted.isEmpty()) {
             throw BizException.withData(ErrorCode.CITY_NOT_OPEN,
-                    "所选城市暂未开通服务，请更换",
+                    "未保存运营城市，请选择已开通且与绑定车辆、车型匹配的城市",
                     Map.of("ignored", ignored));
         }
 

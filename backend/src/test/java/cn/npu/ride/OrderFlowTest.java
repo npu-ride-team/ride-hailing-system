@@ -23,7 +23,9 @@ class OrderFlowTest extends CachedRouteFixture {
         passenger=auth.register("passenger","test-password","PASSENGER");
         driver=auth.register("driverone","test-password","DRIVER");
         other=auth.register("drivertwo","test-password","DRIVER");
+        IdentityFixture.submit(db, driver.id(), "陕A10203", "ECONOMY");
         eligibility.approveAndBind(driver.id(), "陕A10203", "ECONOMY");
+        IdentityFixture.submit(db, other.id(), "陕A10204", "ECONOMY");
         eligibility.approveAndBind(other.id(), "陕A10204", "ECONOMY");
         db.update("UPDATE ride_users SET online=TRUE WHERE role='DRIVER'");
         driver=auth.find(driver.id());other=auth.find(other.id());

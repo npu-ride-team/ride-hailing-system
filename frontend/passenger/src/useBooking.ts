@@ -21,10 +21,12 @@ export interface RouteInfo {
 }
 
 interface Passenger { id?: number; username: string; role: string; nickname?: string }
-interface City { code: string; name: string }
-interface Quote { id: string; amount: number; expires_at: string; routeId: string }
-interface CachedQuote { quoteId: string; amountFen: number; expiresAt: string; routeId: string }
-interface CreatedOrder { orderId: string; dispatchStatus?: string; routeId?: string }
+interface City { code: string; name: string; lng: number; lat: number; carTypes: string[] }
+interface Charges { base:number; includedKm:number; mileage:number; time:number; ruleVersion:number }
+export interface SavedPlace { id:number; label:string; city_code:string; address:string; lng:number; lat:number }
+interface Quote { details:Charges; id: string; amount: number; expires_at: string; routeId: string }
+interface CachedQuote { details:Charges; quoteId: string; amountFen: number; expiresAt: string; routeId: string }
+interface CreatedOrder { dispatchUntilMs?:number; orderId: string; dispatchStatus?: string; routeId?: string }
 export interface Order {
   id: number;
   version: number;
@@ -40,6 +42,9 @@ export interface Order {
   amount: number;
   bill_id?: string | number | null;
   driver_id: number | null;
+  driver_display?: string;
+  plate_no?: string;
+  vehicle_info?: string;
   vehicle_type?: string;
   payment_status?: string;
   reminded_at?: string;
@@ -193,7 +198,11 @@ export function useBooking(route: Ref<RouteInfo | null>, origin: Ref<PlaceItem>,
       const result = await request<ApiEnvelope<CreatedOrder>>('order/' + order.id + '/detail');
       if (result.code !== '0' || Number(result.data?.orderId) !== order.id) throw Error('派单信息无效');
       if (seq === pollRevision) {
-        setDispatch(result.data.dispatchStatus);
+        const until=result.data.dispatchUntilMs;
+        if(until && until<=Date.now() && result.data.dispatchStatus!=='PUSHED')
+          setDispatch('EXPIRED','本轮匹配已暂停，可重新匹配 5 分钟或免费取消。');
+        else setDispatch(result.data.dispatchStatus, until && result.data.dispatchStatus==='FAILED'?
+          '附近暂无可用司机，系统将自动补派至 '+new Date(until).toLocaleTimeString('zh-CN',{hour12:false}):undefined);
         void restorePlan(order.id, result.data.routeId);
       }
     } catch {
@@ -206,12 +215,22 @@ export function useBooking(route: Ref<RouteInfo | null>, origin: Ref<PlaceItem>,
     const seq = ++pollRevision;
     polling = true;
     try {
-      const rows = await request<Order[]>('orders');
+      const rows: Order[]=[];
+      let before='';
+      while (true) {
+        const part=await request<Order[]>('orders?open=true'+before);
+        rows.push(...part);
+        if(part.length<100 || seq!==pollRevision) break;
+        before='&beforeId='+part[part.length-1].id;
+      }
       if (seq !== pollRevision) return;
       const next = rows.find(o => o.status in tripStates) || null;
       if (next) cancelledByOther.value = null;
-      else if (current.value && rows.some(o => o.id === current.value?.id && o.status === 'CANCELLED'))
-        cancelledByOther.value = current.value.id;
+      else if (current.value && !rows.some(o => o.id === current.value?.id)) {
+        const old=await request<Order>('orders/'+current.value.id);
+        if(seq!==pollRevision)return;
+        if(old.status==='CANCELLED')cancelledByOther.value=old.id;
+      }
       if (next?.id !== current.value?.id || next?.status !== 'WAITING') setDispatch();
       if (!next?.driver_id || next.id !== current.value?.id) track.value = null;
       if (next?.driver_id) void loadTrack(next, seq);
@@ -252,13 +271,13 @@ export function useBooking(route: Ref<RouteInfo | null>, origin: Ref<PlaceItem>,
 
   async function loadFares() {
     cities.value = await request<City[]>('pricing/cities');
-    const preferred = city.value || sessionStorage.getItem('ride.city.' + passenger.value?.id) || 'XIAN';
+    const preferred = city.value || localStorage.getItem('ride.city.' + passenger.value?.id) || 'XIAN';
     city.value = cities.value.find(c => c.code === preferred)?.code || cities.value[0]?.code || '';
     await loadVehicles();
   }
 
   function changeCity() {
-    if (passenger.value?.id) sessionStorage.setItem('ride.city.' + passenger.value.id, city.value);
+    if (passenger.value?.id) localStorage.setItem('ride.city.' + passenger.value.id, city.value);
     return run(loadVehicles);
   }
 
@@ -307,7 +326,7 @@ export function useBooking(route: Ref<RouteInfo | null>, origin: Ref<PlaceItem>,
       });
       if (seq !== revision || !canEstimate()) return;
       if (q.routeId !== routeId) throw Error('报价路线已变更，请重新规划');
-      quote.value = { id: q.quoteId, amount: q.amountFen / 100, expires_at: q.expiresAt, routeId };
+      quote.value = { id: q.quoteId, amount: q.amountFen / 100, expires_at: q.expiresAt, details:q.details, routeId };
     });
   }
 
@@ -362,6 +381,36 @@ export function useBooking(route: Ref<RouteInfo | null>, origin: Ref<PlaceItem>,
     });
   }
 
+  const saved=ref<SavedPlace[]>([]);
+  async function loadPlaces() {
+    saved.value=await request<SavedPlace[]>('places');
+  }
+  function savePlace(label:string,end:boolean) {
+    return run(async()=>{
+      const point=end?destination.value:origin.value;
+      if(!point || !label.trim())throw Error('请先选择地点并填写地址名称');
+      await request('places',{label:label.trim(),city:city.value,address:stopLabel(point),lng:Number(point.lng),lat:Number(point.lat)});
+      await loadPlaces();
+    });
+  }
+  function removePlace(id:number) {
+    return run(async()=>{
+      await http.delete('/api/places/'+id,{headers:{Authorization:'Bearer '+token}});
+      await loadPlaces();
+    });
+  }
+  watch(passenger,user=>{if(user) void loadPlaces().catch(()=>{saved.value=[]});else saved.value=[]});
+  async function syncCities() {
+    if(!passenger.value || busy.value || current.value || document.hidden)return;
+    try {
+      const latest=await request<City[]>('pricing/cities');
+      if(JSON.stringify(latest)!==JSON.stringify(cities.value)) {
+        quote.value=null;
+        await run(loadFares);
+      }
+    } catch { /* 重新联网后再同步 */ }
+  }
+  let lastCatalog=0;
   function poll() {
     if (!document.hidden && !busy.value && !polling) {
       if ((sessionStorage.getItem('ride.token') || '') !== token) location.reload();
@@ -374,21 +423,29 @@ export function useBooking(route: Ref<RouteInfo | null>, origin: Ref<PlaceItem>,
   onMounted(() => {
     void restore();
     timer = window.setInterval(() => {
-      if (current.value || unpaid.value.length || syncError.value) poll();
+      if(Date.now()-lastCatalog>30000){
+        lastCatalog=Date.now();
+        poll();
+        void syncCities();
+      } else if (current.value || unpaid.value.length || syncError.value) poll();
     }, 4000);
     window.addEventListener('focus', poll);
+    window.addEventListener('online',poll);
+    window.addEventListener('focus',syncCities);
     window.addEventListener('pageshow', onShow);
   });
   onUnmounted(() => {
     ++pollRevision;
     window.clearInterval(timer);
     window.removeEventListener('focus', poll);
+    window.removeEventListener('online',poll);
+    window.removeEventListener('focus',syncCities);
     window.removeEventListener('pageshow', onShow);
   });
 
   return {
     passenger, hasSession, busy, error, syncError, cities, city, vehicles, vehicle, quote, current, unpaid, waitingPlan,
     dispatchHint, cancelledByOther, track, canBook, login, logout, restore, refresh: () => refresh(), estimate, orderAction,
-    reloadFares: () => run(loadFares), changeCity,
+    reloadFares: () => run(loadFares), changeCity, saved,savePlace,removePlace,
   };
 }

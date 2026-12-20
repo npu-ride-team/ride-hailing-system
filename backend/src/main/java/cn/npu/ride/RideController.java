@@ -65,7 +65,12 @@ public class RideController {
     @PostMapping("/auth/login") public Object login(@Valid @RequestBody Login r){return auth.login(r.username(),r.password());}
     @PostMapping("/auth/logout") public void logout(@RequestHeader(value="Authorization",required=false)String a){auth.logout(a);}
     @GetMapping("/auth/me") public Object me(@RequestHeader(value="Authorization",required=false)String a){return auth.user(a);}
-    @GetMapping("/orders") public Object list(@RequestHeader(value="Authorization",required=false)String a){return orders.list(auth.user(a));}
+    @GetMapping("/orders")
+    public Object list(@RequestHeader(value="Authorization",required=false)String a,
+                       @RequestParam(required=false) Long beforeId,
+                       @RequestParam(defaultValue="100") int limit,@RequestParam(defaultValue="false") boolean open) {
+        return orders.list(auth.user(a),beforeId,limit,open);
+    }
     @GetMapping("/orders/available") public Object available(@RequestHeader(value="Authorization",required=false)String a){return orders.available(auth.user(a));}
     @GetMapping("/orders/{id}") public Object detail(@RequestHeader(value="Authorization",required=false)String a,@PathVariable long id){return orders.detail(auth.user(a),id);}
     @GetMapping("/orders/{id}/events") public Object events(@RequestHeader(value="Authorization",required=false)String a,@PathVariable long id){return orders.events(auth.user(a),id);}
@@ -75,7 +80,12 @@ public class RideController {
                          @RequestParam(required=false) String reason) {
         var user = auth.user(bearer);
         // 旧端无版本的取消只能撤回仍然在等待的订单，避免与接单同时成功。
-        if (expectedVersion == null) return orders.action(user, id, "cancel");
+        if (expectedVersion == null) {
+            var old=orders.detail(user,id);
+            require("PASSENGER".equals(user.role()) && ("WAITING".equals(old.get("status")) || "CANCELLED".equals(old.get("status"))),
+                    409,"请刷新后确认订单版本");
+            return orders.cancel(user,id,((Number)old.get("version")).longValue(),reason);
+        }
         return orders.cancel(user, id, expectedVersion, reason);
     }
 
@@ -95,8 +105,9 @@ public class RideController {
     @PostMapping("/admin/drivers/{id}/approve")
     public Object approve(@RequestHeader(value="Authorization",required=false) String bearer,
                           @PathVariable long id, @Valid @RequestBody(required=false) DriverEligibilityController.Vehicle vehicle) {
-        role(auth.user(bearer),"ADMIN");
-        return eligibility.approveAndBind(id, vehicle == null ? null : vehicle.plateNo(),
-                vehicle == null ? null : vehicle.vehicleType());
+        var reviewer=auth.user(bearer);
+        role(reviewer,"ADMIN");
+        return eligibility.approveAndBind(id,vehicle==null?null:vehicle.plateNo(),
+                vehicle==null?null:vehicle.vehicleType(),reviewer.id(),vehicle==null?null:vehicle.feedback());
     }
 }

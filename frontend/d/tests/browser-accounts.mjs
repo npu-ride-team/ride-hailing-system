@@ -8,11 +8,15 @@ import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { chromium } from 'playwright-core'
 import { unifiedRide } from './unified-ride.mjs'
+import { contractFixture } from './map-contract.mjs'
 
 const [jar, output] = process.argv.slice(2)
 if (!jar) throw Error('请指定刚构建的后端 JAR 文件')
 const password = randomUUID()
 const adminPassword = randomUUID()
+const offline = process.argv.includes('--map-contract')
+if (offline && process.argv.includes('--amap')) throw Error('请选择高德实测或隔离契约测试之一')
+const fixture = offline ? await contractFixture() : null
 const backend = spawn(
   'java',
   [
@@ -25,7 +29,7 @@ const backend = spawn(
     '--spring.data.redis.port=1',
   ],
   {
-    env: { ...process.env, RIDE_ADMIN_USERNAME: 'admin', RIDE_ADMIN_PASSWORD: adminPassword },
+    env: { ...process.env, ...fixture?.env, RIDE_ADMIN_USERNAME: 'admin', RIDE_ADMIN_PASSWORD: adminPassword },
     windowsHide: true,
     stdio: ['ignore', 'pipe', 'inherit'],
   },
@@ -212,7 +216,7 @@ try {
     const clients = { rider: await tab(), driver: await tab(390, 844), admin: await tab() }
     try {
       await unifiedRide({ ...clients, password, adminPassword, url, shot,
-        checkMap: process.argv.includes('--amap'),
+        checkMap: offline || process.argv.includes('--amap'),
       })
     } catch (error) {
       for (const p of Object.values(clients)) {
@@ -226,5 +230,6 @@ try {
   assert.deepEqual(errors, [])
 } finally {
   backend.kill()
+  fixture?.close()
   await browser?.close()
 }

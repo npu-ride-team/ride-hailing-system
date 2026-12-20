@@ -87,6 +87,7 @@ export function fareRows({ quote, bill }) {
     charge('节假日加价', (f) => f.holidayFen || 0),
     charge('超里程费', (f) => f.distanceFen),
     charge('时长费', (f) => f.timeFen),
+    ...(bill.adjustmentFen ? [charge('账单更正', (f) => f.adjustmentFen || 0)] : []),
     charge('合计', (f) => f.amountFen),
   ]
 }

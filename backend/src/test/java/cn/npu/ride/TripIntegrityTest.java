@@ -32,6 +32,8 @@ import static org.junit.jupiter.api.Assertions.*;
 })
 class TripIntegrityTest extends CachedRouteFixture {
     @Autowired LocationService locations;
+    @Autowired TripMeter meter;
+    @Autowired com.rh.map.infra.persistence.RouteCacheRepository routes;
     @Autowired BookingService booking;
     @Autowired DriverEligibilityService eligibility;
     private static final String PASSWORD = "Trip-check-741!";
@@ -51,16 +53,37 @@ class TripIntegrityTest extends CachedRouteFixture {
         String suffix = UUID.randomUUID().toString().replace("-", "");
         passenger = auth.register("pax_" + suffix, PASSWORD, "PASSENGER");
         long id = auth.register("drv_" + suffix, PASSWORD, "DRIVER").id();
-        eligibility.approveAndBind(id, "陕C" + String.format("%05d", id), "ECONOMY");
-        driver = auth.find(id);
+
         driverId = Long.toString(id);
         city = "LAB" + driverId;
         cityName = "西安测试城" + driverId;
         pricing.city(city, cityName, true);
         pricing.rule(city, "ECONOMY", n("10"), n("3"), n("2"), n("0.5"));
+        String plate = "陕C" + String.format("%05d", id);
+        IdentityFixture.submit(db,id,plate,"ECONOMY",city);
+        eligibility.approveAndBind(id,plate,"ECONOMY");
+        driver = auth.find(id);
     }
 
     private static BigDecimal n(String value) { return new BigDecimal(value); }
+
+    @Test
+    void refreshingExpiredProviderRouteReplacesIdAndSnapshotTogether() {
+        var old=cacheRoute(5000,600);
+        db.update("UPDATE t_route_cache SET expires_at=? WHERE route_id=?",
+                Times.toDb(Instant.now().minusSeconds(2)),old);
+        assertTrue(routes.findById(old).isEmpty());
+        var next=UUID.randomUUID().toString();
+        var row=new com.rh.map.domain.model.RouteRecord(next,old,108.940174,34.341568,108.948874,34.351068,
+                "DEFAULT",6200,720,"[]","AMAP",Instant.now().plusSeconds(900));
+        assertEquals(next,routes.upsertAndGetId(row));
+        assertTrue(routes.findById(old).isEmpty());
+        assertEquals(6200,routes.findByKey(old).orElseThrow().distanceMeters());
+        assertEquals(next,routes.findByKey(old).orElseThrow().routeId());
+        var fare=pricing.quote(passenger.id(),city,"ECONOMY",next,n("6.20"),n("12"),ROUTE);
+        long id=create(fare.get("id").toString());
+        assertEquals(n("6.20"),orders.detail(passenger,id).get("distance_km"));
+    }
 
     private static void rejected(int status, Executable operation) {
         assertEquals(status, assertThrows(ApiError.Failure.class, operation).status());
@@ -99,10 +122,10 @@ class TripIntegrityTest extends CachedRouteFixture {
         online();
         // 没有活动订单，只有司机在线也应阻止停用。
         rejected(409, () -> pricing.city(city, cityName, false));
-        assertTrue(pricing.cities(false).stream().anyMatch(row -> city.equals(row.get("code"))));
+        assertTrue(pricing.cities(false).stream().anyMatch(row -> city.equals(row.code())));
         orders.online(driver, false);
         pricing.city(city, cityName, false);
-        assertFalse(pricing.cities(false).stream().anyMatch(row -> city.equals(row.get("code"))));
+        assertFalse(pricing.cities(false).stream().anyMatch(row -> city.equals(row.code())));
         assertEquals(ErrorCode.CITY_NOT_OPEN,
                 assertThrows(BizException.class, () -> orders.online(driver, true)).errorCode());
         assertFalse(auth.find(driver.id()).online());
@@ -206,6 +229,135 @@ class TripIntegrityTest extends CachedRouteFixture {
     }
 
     @Test
+    void recoveryUsesOnlyOriginalEventsAndServerPointsAndDoesNotRebill() throws Exception {
+        long id = startRide();
+        var start = Instant.now().minusSeconds(1800).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+        var end = start.plusSeconds(120);
+        // 在隔离库还原旧版已送达、尚未手工结算的订单。首尾以外的坐标不能计入。
+        point(id,2,false,start.minusSeconds(5));
+        point(id,3,true,start.plusSeconds(1));
+        point(id,4,false,end.minusSeconds(1));
+        point(id,5,true,end.plusSeconds(5));
+        db.update("DELETE FROM ride_trip_meter WHERE order_id=?",id);
+        db.update("UPDATE ride_events SET created_at=? WHERE order_id=? AND action='start'",
+                java.sql.Timestamp.from(start),id);
+        db.update("UPDATE ride_orders SET status='FINISHED' WHERE id=?",id);
+        db.update("INSERT INTO ride_events(order_id,actor_id,action,created_at) VALUES(?,?,'finish',?)",
+                id,driver.id(),java.sql.Timestamp.from(end));
+        rejected(403,()->meter.recoverFinished(id,passenger));
+        var other = auth.register("unknown_"+driverId,PASSWORD,"DRIVER");
+        rejected(403,()->meter.recoverFinished(id,other));
+        db.update("UPDATE t_driver_location SET accuracy_m=500 WHERE driver_id=? AND seq=4",driverId);
+        rejected(409,()->meter.recoverFinished(id,driver));
+        assertEquals(0,db.queryForObject("SELECT COUNT(*) FROM ride_trip_meter WHERE order_id=?",Integer.class,id));
+        db.update("UPDATE t_driver_location SET accuracy_m=15 WHERE driver_id=? AND seq=4",driverId);
+        var admin = admin();
+        var barrier = new CyclicBarrier(2);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var first = pool.submit(() -> { barrier.await(10,TimeUnit.SECONDS); return meter.recoverFinished(id,driver); });
+            var second = pool.submit(() -> { barrier.await(10,TimeUnit.SECONDS); return meter.recoverFinished(id,admin); });
+            assertEquals(first.get(15,TimeUnit.SECONDS),second.get(15,TimeUnit.SECONDS));
+        }
+        var recovered = meter.read(id);
+        assertEquals(3L,recovered.firstSeq());
+        assertEquals(4L,recovered.lastSeq());
+        assertEquals(2,recovered.samples());
+        assertEquals(120L,recovered.durationSeconds());
+        assertEquals(n("11.00"),recovered.amount());
+        assertEquals(1,db.queryForObject("SELECT COUNT(*) FROM fare_bills WHERE order_id=?",Integer.class,id));
+        assertEquals(1L,orders.events(driver,id).stream().filter(e->"meter-recovered".equals(e.get("action"))).count());
+        assertEquals("PAYMENT_REQUESTED",orders.action(driver,id,"request-payment").get("status"));
+    }
+
+    @Test
+    void interruptedRideStopsAtLastReceivedPointInsteadOfAdminReviewTime() {
+        long id = startRide();
+        var start = backdate(id);
+        point(id,2,false,start.plusSeconds(120));
+        point(id,3,true,start.plusSeconds(900));
+        db.update("UPDATE t_driver_location SET accuracy_m=900 WHERE driver_id=? AND seq=3",driverId);
+        orders.interrupt(admin(),id,5,"失联后人工核实");
+        var result = meter.read(id);
+        assertEquals(120L,result.durationSeconds());
+        assertEquals(2L,result.lastSeq());
+        assertEquals(n("11.00"),result.amount());
+        assertEquals("PAYMENT_REQUESTED",orders.detail(passenger,id).get("status"));
+    }
+
+    @Test
+    void interruptedRideWithOnlyBoardingPointUsesBaseFare() {
+        long id = startRide();
+        backdate(id);
+        orders.interrupt(admin(),id,5,"刚上车即中止");
+        var result = meter.read(id);
+        assertEquals(1,result.samples());
+        assertEquals(result.startedAt(),result.endedAt());
+        assertEquals(0L,result.durationSeconds());
+        assertEquals(0L,result.distanceMeters());
+        assertEquals(n("10.00"),result.amount());
+    }
+
+    private long startRide() {
+        online();
+        long id = create(quote(ROUTE));
+        for (var action:List.of("accept","depart","arrive","start")) orders.action(driver,id,action);
+        return id;
+    }
+
+    private Instant backdate(long id) {
+        Instant start = Instant.now().minusSeconds(1800).truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+        db.update("UPDATE ride_trip_meter SET started_ms=? WHERE order_id=?",start.toEpochMilli(),id);
+        return start;
+    }
+
+    private void point(long id,int seq,boolean origin,Instant received) {
+        db.update("""
+                INSERT INTO t_driver_location(driver_id,seq,order_id,lng,lat,accuracy_m,collected_at,received_at)
+                VALUES(?,?,?,?,?,15,?,?)
+                """,driverId,seq,Long.toString(id),origin?ROUTE.originLng():ROUTE.destLng(),
+                origin?ROUTE.originLat():ROUTE.destLat(),Times.toDb(received),Times.toDb(received));
+    }
+
+    private AuthService.User admin() {
+        var name="meter_admin_"+driverId;
+        auth.bootstrapAdmin(name,PASSWORD);
+        return auth.find(db.queryForObject("SELECT id FROM ride_users WHERE username=?",Long.class,name));
+    }
+
+    @Test
+    void pickupRequiresNearbyLocationAndConcurrentFinishesProduceOneFrozenBill() throws Exception {
+        online();
+        long id = create(quote(ROUTE));
+        orders.action(driver,id,"accept");
+        orders.action(driver,id,"depart");
+        assertTrue(locations.upload(driverId, new LocationService.UploadCommand(Long.toString(id),
+                ROUTE.destLng().doubleValue(),ROUTE.destLat().doubleValue(),15,null,2)).accepted());
+        assertEquals(ErrorCode.DRIVER_TOO_FAR, assertThrows(BizException.class,
+                () -> orders.action(driver,id,"arrive")).errorCode());
+        assertTrue(locations.upload(driverId, new LocationService.UploadCommand(Long.toString(id),
+                ROUTE.originLng().doubleValue(),ROUTE.originLat().doubleValue(),15,null,3)).accepted());
+        orders.action(driver,id,"arrive");
+        orders.action(driver,id,"start");
+        assertTrue(locations.upload(driverId, new LocationService.UploadCommand(null,
+                ROUTE.destLng().doubleValue(),ROUTE.destLat().doubleValue(),15,null,4)).accepted());
+        var start = new CyclicBarrier(2);
+        var pool = Executors.newFixedThreadPool(2);
+        try {
+            var first = pool.submit(() -> race(start,driver,id,"finish"));
+            var second = pool.submit(() -> race(start,driver,id,"finish"));
+            assertNotEquals(first.get(15,TimeUnit.SECONDS),second.get(15,TimeUnit.SECONDS));
+        } finally {
+            pool.shutdownNow();
+        }
+        var reading = meter.read(id);
+        assertEquals(3,reading.firstSeq());
+        assertEquals(4,reading.lastSeq());
+        assertEquals(2,reading.samples());
+        assertEquals(1,db.queryForObject("SELECT COUNT(*) FROM fare_bills WHERE order_id=?",Integer.class,id));
+        assertEquals(1L,orders.events(driver,id).stream().filter(event -> "finish".equals(event.get("action"))).count());
+    }
+
+    @Test
     void boundTripUsesOriginalQuoteAndOnlyAssignedDriverCanRequestExactSettlement() {
         online();
         var other = auth.register("other_" + driverId, PASSWORD, "DRIVER");
@@ -221,17 +373,22 @@ class TripIntegrityTest extends CachedRouteFixture {
                 ROUTE.destLng().doubleValue(), ROUTE.destLat().doubleValue(), 15, null, 2)).accepted());
         orders.action(driver, id, "finish");
 
-        rejected(409, () -> orders.action(driver, id, "request-payment"));
+        var reading = meter.read(id);
+        assertNotNull(reading.endedAt());
+        assertEquals(1,reading.ruleVersion());
+        assertEquals(2,reading.samples());
+        assertTrue(reading.distanceMeters()>1000 && reading.distanceMeters()<1500);
+        assertEquals(n("10.00").add(reading.durationMinutes().multiply(n("0.5"))).setScale(2,java.math.RoundingMode.HALF_UP), reading.amount());
         rejected(403, () -> pricing.settleAndRequest(passenger, id, n("8"), n("20")));
         rejected(403, () -> pricing.settleAndRequest(other, id, n("8"), n("20")));
         rejected(409, () -> pricing.settle(driver, id, replacement, n("8"), n("20")));
-        rejected(404, () -> pricing.bill(passenger, id));
+        var bill = pricing.bill(passenger, id);
         var before = orders.detail(passenger, id);
         assertEquals("FINISHED", before.get("status"));
-        assertEquals(n("19.00"), before.get("amount"));
+        assertEquals(reading.amount(), before.get("amount"));
 
-        var bill = pricing.settleAndRequest(driver, id, n("8"), n("20"));
-        assertEquals(bill, pricing.settleAndRequest(driver, id, n("8.00"), n("20.0")));
+        orders.action(driver,id,"request-payment");
+        assertEquals(bill, pricing.settleAndRequest(driver, id, reading.distanceKm(), reading.durationMinutes()));
         rejected(409, () -> pricing.settleAndRequest(driver, id, n("8"), n("21")));
         rejected(409, () -> pricing.settleAndRequest(driver, id, n("9"), n("20")));
         rejected(403, () -> pricing.settleAndRequest(other, id, n("8"), n("20")));
@@ -241,9 +398,10 @@ class TripIntegrityTest extends CachedRouteFixture {
         assertEquals("PAYMENT_REQUESTED", after.get("status"));
         assertEquals(quote, after.get("quote_id"));
         assertEquals(n("19.00"), after.get("quoted_amount"));
-        assertEquals(n("30.00"), after.get("amount"));
-        assertEquals(n("8.00"), after.get("actual_km"));
-        assertEquals(n("20.00"), after.get("actual_minutes"));
+        assertEquals(reading.amount(), after.get("amount"));
+        assertEquals(reading.distanceKm(), after.get("actual_km"));
+        assertEquals(reading.durationMinutes(), after.get("actual_minutes"));
+        assertEquals(reading,meter.read(id));
         assertEquals(1L, orders.events(passenger, id).stream()
                 .filter(row -> "request-payment".equals(row.get("action"))).count());
         rejected(409, () -> orders.action(passenger, id, "pay"));

@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { submitDocuments } from './driver-documents.mjs'
+import { verifyDesk, verifyAftercare } from './workspace-pages.mjs'
 
 import { planRoute, setTestDevice } from './unified-amap.mjs'
 import { moneyFlow } from './ride-flow.mjs'
@@ -7,6 +9,13 @@ import { moneyFlow } from './ride-flow.mjs'
 export async function unifiedRide({ rider, driver, admin, password, adminPassword, url, shot, checkMap }) {
   const at = (p, path) => p.waitForURL(new URL(path, url).href)
   const button = (root, name) => root.getByRole('button', { name, exact: true })
+  async function goOffline() {
+    driver.once('dialog', async (dialog) => {
+      assert.match(dialog.message(), /确认收车/)
+      await dialog.accept()
+    })
+    await button(driver, '收车').click()
+  }
   const waitText = (p, selector, hasText) => p.locator(selector).filter({ hasText }).waitFor()
   async function enter(p, name, path, nickname) {
     await p.goto(url)
@@ -31,11 +40,12 @@ export async function unifiedRide({ rider, driver, admin, password, adminPasswor
   for (const [p, expected] of [
     [rider, ['地图叫车', '我的订单', '我的钱包', '个人中心']],
     [driver, ['司机工作台', '行程记录', '我的钱包', '个人中心']],
-    [admin, ['司机审核', '派单监控', '订单管理', '城市计价', '资金管理', '个人中心']],
+    [admin, ['概览', '乘客', '车辆', '司机审核', '派单监控', '订单管理', '城市计价', '资金管理', '指南', '个人中心']],
   ]) {
     assert.deepEqual(await p.locator('#appHeader nav a').allTextContents(), expected)
     assert.equal(await p.locator('#appHeader nav [aria-current]').count(), 1)
   }
+  await verifyDesk({admin,rider,url,shot})
   await rider.click('#appHeader a[href="/finance.html"]')
   await rider.waitForSelector('#balance dt')
   assert.equal(await rider.locator('#checkout:visible, #queryForm').count(), 0)
@@ -43,10 +53,10 @@ export async function unifiedRide({ rider, driver, admin, password, adminPasswor
   await rider.click('#preferenceForm button[type=submit]')
   await waitText(rider, '#balance', '微信')
   await shot(rider, 'unified-wallet')
+  await submitDocuments(driver, '陕A62988')
+  await admin.reload()
   const review = admin.locator('tr[data-driver-id]').filter({ hasText: 'driver_xian' })
-  await button(review, '审核通过').click()
-  await admin.fill('dialog [name=plateNo]', '陕A62988')
-  await admin.selectOption('dialog [name=vehicleType]', 'ECONOMY')
+  await button(review, '审核证件').click()
   await button(admin, '确认通过').click()
   await review.filter({ hasText: '陕A62988' }).waitFor()
   await shot(admin, 'unified-admin-review')
@@ -74,7 +84,7 @@ export async function unifiedRide({ rider, driver, admin, password, adminPasswor
   assert.equal(await rider.locator('#mode-sample, #local-pickup-hint').count(), 0)
   console.log('PASS unified navigation, driver approval, vehicle, city, online and inaccurate GPS rejection')
   if (!checkMap) {
-    await button(driver, '收车').click()
+    await goOffline()
     await button(driver, '出车接单').waitFor()
     console.log('SKIP external map and ride flow (use --amap)')
     return
@@ -112,6 +122,7 @@ export async function unifiedRide({ rider, driver, admin, password, adminPasswor
   await button(driver, '到达上车点').click()
   await button(driver, '接到乘客').click()
   await at(driver, '/driver/trip/onboard')
+  await waitText(driver, '.meter', '累计 ¥')
   await setTestDevice(driver.context(), destination)
   await waitText(rider, '#track-status', '行程中')
   await shot(rider, 'unified-passenger-track')
@@ -120,19 +131,19 @@ export async function unifiedRide({ rider, driver, admin, password, adminPasswor
   await at(driver, '/driver/workbench')
   const order = driver.locator('.background-list [data-order-id="' + id + '"]')
   await button(order, '核对行程并收款').click()
-  const distance = order.locator('[name=distanceKm]')
-  assert.equal(await distance.inputValue(), '')
-  await distance.fill('7')
-  await order.locator('[name=durationMinutes]').fill('20')
+  await order.locator('[data-actual-fare]').waitFor()
+  assert.equal(await order.locator('[name=distanceKm], [name=durationMinutes]').count(), 0)
+  const actualFare = await order.locator('[data-actual-fare]').innerText()
+  assert.match(actualFare, /^¥\d+\.\d{2}$/)
   await button(order, '确认并发起收款').click()
   await order.filter({ hasText: '待乘客支付' }).waitFor()
   await waitText(rider, '#track-status', '待支付')
   await rider.click('.pay-order')
   await at(rider, '/finance.html?orderId=' + id)
-  await waitText(rider, '#billAmount', '¥18.00')
+  await waitText(rider, '#billAmount', actualFare)
   assert.equal(await rider.inputValue('#paymentForm [name=orderId]'), id)
   await moneyFlow({ rider, driver, admin, password, adminPassword, shot,
-    card: '[data-order-id="' + id + '"]', expectedQuote })
+    card: '[data-order-id="' + id + '"]', expectedQuote, actualFare })
   console.log('PASS unified dispatch, driver navigation, reload, tracking, settlement and payment')
   await rider.click('#historyList [data-order-id="' + id + '"]')
   await rider.click('#historyReport[href="/funds/?orderId=' + id + '"]')
@@ -148,9 +159,10 @@ export async function unifiedRide({ rider, driver, admin, password, adminPasswor
   assert.equal(await rider.inputValue('#historyOrderId'), id)
   await waitText(rider, '#historyTimeline', '支付成功')
   const facts = await rider.innerText('#historyFacts')
-  for (const amount of [expectedQuote, '¥18.00']) assert.ok(facts.includes(amount), amount)
+  for (const amount of [expectedQuote, actualFare]) assert.ok(facts.includes(amount), amount)
   await shot(rider, 'unified-passenger-history')
   await rider.keyboard.press('Escape')
+  await verifyAftercare({admin,rider,driver,url,shot,id})
   for (const p of [driver, admin]) {
     await p.click('#appHeader a[href="/finance.html"]')
     await p.click('#walletAction')
@@ -158,7 +170,7 @@ export async function unifiedRide({ rider, driver, admin, password, adminPasswor
     await shot(p, p === driver ? 'driver-report' : 'admin-report')
   }
   await driver.click('#appHeader a[href="/driver/workbench"]')
-  await button(driver, '收车').click()
+  await goOffline()
   await button(driver, '出车接单').waitFor()
   // 司机未出车时下单，随后完成定位，验证等待中的真实订单能补派并取消。
   await rider.click('#appHeader a[href="/passenger/"]')
@@ -173,7 +185,7 @@ export async function unifiedRide({ rider, driver, admin, password, adminPasswor
   await waitText(rider, '#active-order', '已接单')
   await rider.click('#cancel-trip')
   await rider.waitForSelector('#cancel-trip', { state: 'hidden' })
-  await button(driver, '收车').click()
+  await goOffline()
   await button(driver, '出车接单').waitFor()
   console.log('PASS late driver dispatch, acceptance and cancellation')
   for (const p of [rider, driver, admin]) {

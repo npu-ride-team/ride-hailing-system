@@ -1,0 +1,188 @@
+package cn.npu.ride;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.*;
+import javax.imageio.ImageIO;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringBootTest(properties={
+        "spring.datasource.url=jdbc:h2:mem:identity_flow;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
+        "spring.data.redis.port=1"})
+@AutoConfigureMockMvc
+class IdentityWorkflowTest {
+    @Autowired AuthService auth;
+    @Autowired MockMvc http;
+    @Autowired ObjectMapper mapper;
+    @Autowired JdbcTemplate db;
+    @Autowired DriverEligibilityService eligibility;
+    private static final String PASSWORD = "Test-only-2026!";
+    private static final Map<String,String> delivered = new HashMap<>();
+
+    @TestConfiguration
+    static class TestSms {
+        @Bean @Primary
+        PhoneCodes testCodes() { return new PhoneCodes(Clock.systemUTC(), delivered::put); }
+    }
+
+    private String token(String name,String role) {
+        if ("ADMIN".equals(role)) auth.bootstrapAdmin(name,PASSWORD);
+        else auth.register(name,PASSWORD,role);
+        return "Bearer "+auth.login(name,PASSWORD).get("token");
+    }
+
+    private JsonNode request(String token, MockHttpServletRequestBuilder req, Object data,int expected) throws Exception {
+        if (token!=null) req.header("Authorization",token);
+        if (data!=null) req.contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsBytes(data));
+        var response = http.perform(req).andExpect(status().is(expected)).andReturn().getResponse();
+        return mapper.readTree(response.getContentAsByteArray());
+    }
+
+    @Test
+    void expiryScopeAttemptLimitAndReplay() {
+        class Timer extends Clock {
+            Instant now=Instant.EPOCH;
+            public Instant instant(){ return now; }
+            public ZoneId getZone(){ return ZoneOffset.UTC; }
+            public Clock withZone(ZoneId zone){ return Clock.fixed(now,zone); }
+        }
+        Timer timer=new Timer();
+        String phone="10000000009";
+        PhoneCodes codes=new PhoneCodes(timer,delivered::put);
+        codes.send(phone,"LOGIN");
+        assertThrows(ApiError.Failure.class,()->codes.send(phone,"LOGIN"));
+        assertThrows(ApiError.Failure.class,()->codes.consume(phone,"BIND:123",delivered.get(phone)));
+        timer.now=timer.now.plusSeconds(300);
+        assertThrows(ApiError.Failure.class,()->codes.consume(phone,"LOGIN",delivered.get(phone)));
+        codes.send(phone,"LOGIN");
+        for(int i=0;i<5;i++) assertThrows(ApiError.Failure.class,()->codes.consume(phone,"LOGIN","000000"));
+        assertThrows(ApiError.Failure.class,()->codes.consume(phone,"LOGIN",delivered.get(phone)));
+        timer.now=timer.now.plusSeconds(61);
+        codes.send(phone,"LOGIN");
+        codes.consume(phone,"LOGIN",delivered.get(phone));
+        assertThrows(ApiError.Failure.class,()->codes.consume(phone,"LOGIN",delivered.get(phone)));
+    }
+
+    @Test
+    void phoneLoginRebindingAndDisableAffectOtherDevices() throws Exception {
+        String phone="10000000001", next="10000000002";
+        request(null,post("/api/auth/sms/send"), Map.of("phone","xx"),400);
+        request(null,post("/api/auth/sms/send"), Map.of("phone",phone),200);
+        String login="/api/auth/sms/login";
+        var created=request(null,post(login),Map.of("phone",phone,"role","DRIVER","code",delivered.get(phone)),200);
+        long id=created.path("user").path("id").asLong();
+        String bearer="Bearer "+created.get("token").asText();
+        request(bearer,post("/api/identity/phone/send"),Map.of("phone",next),200);
+        request(null,post(login),Map.of("phone",next,"role","DRIVER","code",delivered.get(next)),400);
+        request(bearer,put("/api/identity/phone"),Map.of("phone",next,"code",delivered.get(next)),200);
+        request(bearer,get("/api/auth/me"),null,401);
+        assertEquals(id,((AuthService.User)auth.loginByPhone(next,"DRIVER").get("user")).id());
+        assertThrows(ApiError.Failure.class,()->auth.loginByPhone(next,"PASSENGER"));
+        assertTrue(db.queryForList("SELECT user_id FROM ride_identity WHERE phone=?",phone).isEmpty());
+        String passenger=token("read_only","PASSENGER");
+        request(passenger,post("/api/identity/phone/send"),Map.of("phone",next),409);
+        String admin=token("contact_admin","ADMIN");
+        var access="/api/admin/passengers/"+auth.user(passenger).id()+"/access";
+        request(passenger,put(access),Map.of("enabled",false),403);
+        request(admin,put(access),Map.of("enabled",false),200);
+        request(passenger,get("/api/auth/me"),null,401);
+        assertThrows(ApiError.Failure.class,()->auth.login("read_only",PASSWORD));
+        request(admin,put(access),Map.of("enabled",true),200);
+        request(passenger,get("/api/auth/me"),null,401);
+        assertNotNull(auth.login("read_only",PASSWORD).get("token"));
+    }
+
+    private String image(int width) throws Exception {
+        var stream=new ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(width,96,BufferedImage.TYPE_INT_RGB),"png",stream);
+        return "data:image/png;base64,"+Base64.getEncoder().encodeToString(stream.toByteArray());
+    }
+
+    @Test
+    void sixPagesEncryptedReviewResubmissionAndVehicleConstraints() throws Exception {
+        String driver=token("document_driver","DRIVER"), passenger=token("photo_passenger","PASSENGER");
+        String admin=token("document_admin","ADMIN");
+        long id=auth.user(driver).id();
+        String root="/api/admin/drivers/"+id;
+        String path="/api/driver/documents";
+        String photo=image(128);
+        Map<String,String> photos=new LinkedHashMap<>();
+        for(String purpose:IdentityImages.PAGES) photos.put(purpose,photo);
+        Map<String,String> car=Map.of("plateNo","陕A01998","brand","品牌","model","型号","vehicleType","ECONOMY","color","蓝色","cityCode","XIAN");
+        Map<String,Object> form=new HashMap<>(Map.of("realName","测试人员","identityNumber","000000000000000000",
+                "licenceNumber","TEST-LEARNER","registrationNumber","TEST-REG","identityExpiry","2099-12-31",
+                "licenceExpiry","2099-12-31","registrationExpiry","2099-12-31","vehicle",car,"photos",photos));
+        request(passenger,post(path),form,403);
+        form.put("identityExpiry","2000-01-01");
+        request(driver,post(path),form,400);
+        form.put("identityExpiry","2099-12-31");
+        photos.remove("identityFront");
+        request(driver,post(path),form,400);
+        photos.put("identityFront",photo);
+        request(driver,post(path),form,200);
+        request(driver,post(path),form,409);
+        request(passenger,get(root+"/documents"),null,403);
+        var inspection=request(admin,get(root+"/documents"),null,200);
+        assertEquals("TEST-LEARNER",inspection.get("licenceNumber").asText());
+        assertEquals(6,inspection.get("photos").size());
+        String imageId=inspection.get("photos").get("identityFront").asText();
+        String imagePath="/api/identity/documents/"+imageId;
+        request(passenger,get(imagePath),null,403);
+        request(passenger,get("/api/identity/avatars/"+imageId),null,404);
+        var jpeg=http.perform(get(imagePath).header("Authorization",driver)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray();
+        assertFalse(Arrays.equals(jpeg,db.queryForObject("SELECT photo FROM ride_images WHERE id=?",byte[].class,imageId)));
+        request(admin,post(root+"/reject"),Map.of("feedback",""),400);
+        request(admin,post(root+"/reject"),Map.of("feedback","请拍摄完整页面"),200);
+        request(admin,post(root+"/approve"),null,409);
+        assertEquals("请拍摄完整页面",request(driver,get(path),null,200).get("feedback").asText());
+        request(driver,post(path),form,200);
+        request(admin,get(imagePath),null,404);
+        var pending=request(admin,get("/api/admin/drivers/page").param("review","PENDING"),null,200);
+        assertEquals(1,pending.get("total").asInt());
+        request(admin,post(root+"/approve"),Map.of("plateNo","陕A01998","vehicleType","ECONOMY"),200);
+        eligibility.requireEligible(id,"ECONOMY","XIAN");
+        assertThrows(ApiError.Failure.class,()->eligibility.requireEligible(id,"ECONOMY","OTHER"));
+        String cars="/api/admin/vehicles";
+        request(admin,post(cars),car,409);
+        request(admin,delete(cars).param("plate","陕A01998").param("confirm","陕A01998"),null,409);
+        request(admin,delete(root+"/vehicle"),null,200);
+        request(admin,put(cars),car,200);
+        request(admin,delete(cars).param("plate","陕A01998").param("confirm","错牌"),null,400);
+        request(admin,delete(cars).param("plate","陕A01998").param("confirm","陕A01998"),null,200);
+        assertEquals(0,request(admin,get(cars),null,200).get("total").asInt());
+        assertTrue(request(admin,get(cars+"/changes").param("plate","陕A01998"),null,200).size()>=4);
+    }
+
+    @Test
+    void avatarAndAdminFieldsValidated() throws Exception {
+        String admin=token("contact_profile","ADMIN");
+        request(admin,put("/api/identity/avatar"), Map.of("image",image(128)),400);
+        request(admin,put("/api/identity/avatar"), Map.of("image",image(96)),200);
+        request(admin,put("/api/identity/admin-contact"),Map.of("name","测试管理员","email","not-an-email"),400);
+        request(admin,put("/api/identity/admin-contact"),Map.of("name","测试管理员","email","admin@example.test"),200);
+        assertEquals("测试管理员",request(admin,get("/api/identity"),null,200).get("name").asText());
+        assertThrows(ApiError.Failure.class,()->auth.changePassword(auth.user(admin), PASSWORD, "justlettersabc","justlettersabc"));
+    }
+}

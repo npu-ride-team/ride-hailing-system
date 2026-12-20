@@ -43,3 +43,59 @@
     flex-grow: 1;
   }
 }
+#balance {
+  flex-wrap: wrap;
+  gap: 18px 32px;
+  max-width: 78%;
+}
+#reconciliation,
+#withdrawalPanel,
+#refundReview,
+#reviewForm,
+#resolveForm {
+  scroll-margin-top: 88px;
+}
+.finance-page {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.finance-page button, .data .finance-row-action {
+  min-height: 32px;
+  padding: 5px 11px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+#reconcileRows td, #withdrawalList td {
+  min-width: 90px;
+  max-width: 215px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  line-height: 1.55;
+}
+#withdrawalList td:nth-child(4) {
+  min-width: 132px;
+}
+#reconcileRows td:nth-child(3) {
+  min-width: 145px;
+}
+#reconcileRows td:first-child, #withdrawalList td:first-child {
+  position: sticky;
+  left: 0;
+  background-color: white;
+}
+#reconcileRows tr[data-issue] td:nth-child(6) {
+  color: var(--pressed);
+  font-weight: 600;
+}
+@media (max-width: 760px) {
+  #balance {
+    max-width: none;
+    gap: 12px;
+  }
+}

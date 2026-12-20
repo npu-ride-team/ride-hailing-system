@@ -66,3 +66,12 @@ body > #notice button { background:transparent; border:0; color:inherit; float:r
   #appHeader .brand { font-size:18px; }
   #appHeader nav { font-size:13px; gap:18px; }
 }
+#appHeader #mailAlert {
+  display:block; padding:10px 4%; background:#fff2ec; color:#95351f;
+  text-align:center; overflow-wrap:anywhere; white-space:normal;
+}
+#appHeader[data-role="ADMIN"] nav {gap:16px}
+@media(min-width:1151px) and (max-width:1350px) {
+  #appHeader[data-role="ADMIN"] .topbar {gap:16px;padding-inline:2%}
+}
+@media(max-width:500px){ #appHeader #identity {max-width:78px} }

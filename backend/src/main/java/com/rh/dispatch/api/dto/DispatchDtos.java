@@ -23,9 +23,10 @@ public final class DispatchDtos {
             String currentOrderId,
             long version,
             String onlineSince,
-            String updatedAt) {
+            String updatedAt,
+            String lastCloseReason) {
 
-        public static WorkStatusView from(DriverWorkStatus status, long onlineSecondsToday) {
+        public static WorkStatusView from(DriverWorkStatus status, long onlineSecondsToday, String lastCloseReason) {
             return new WorkStatusView(
                     status.workStatus().name(),
                     status.operatingCityCodes() == null ? List.of() : status.operatingCityCodes(),
@@ -33,7 +34,7 @@ public final class DispatchDtos {
                     status.currentOrderId(),
                     status.version(),
                     Times.rfc3339(status.onlineSince()),
-                    Times.rfc3339(status.updatedAt()));
+                    Times.rfc3339(status.updatedAt()), lastCloseReason);
         }
     }
 

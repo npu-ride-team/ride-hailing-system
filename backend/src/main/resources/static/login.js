@@ -74,6 +74,18 @@ function scheduleCheck() {
 }
 
 get('register').onclick = () => setMode(!registering);
+get('switchPhone').onclick = () => {
+  setMode(false);
+  form.hidden = true;
+  get('phoneForm').hidden = false;
+  get('phone').focus();
+};
+get('switchAccount').onclick = () => {
+  form.hidden = false;
+  get('phoneForm').hidden = true;
+  username.focus();
+};
+setupPhone(false);
 get('role').onchange = () => {
   get('driverHint').hidden = form.elements.role.value !== 'DRIVER';
 };
@@ -156,6 +168,7 @@ form.onsubmit = async (event) => {
 const reason = new URLSearchParams(location.search).get('reason');
 if (ui.token) ui.enter();
 else if (reason === 'changed') feedback('密码已修改，请用新密码登录');
+else if (reason === 'phone') feedback('手机号已更新，请重新登录');
 else if (reason === 'expired') feedback('登录已失效，请重新登录', true);
 else if (reason === 'offline') feedback('已清除本地登录信息，未能确认服务器退出状态', true);
 else if (reason === 'logout') feedback('已退出登录');

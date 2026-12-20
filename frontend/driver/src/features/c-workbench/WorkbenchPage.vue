@@ -7,6 +7,7 @@ import { formatOnlineDuration } from '@rh/tokens';
 import { type CityView, get } from '@rh/api';
 import { useWorkbench } from '../../stores/workbench';
 import { usePosition } from '../../stores/position';
+import TripMeter from './TripMeter.vue';
 import DriverSettlement from './DriverSettlement.vue';
 import PaymentFollowUp from './PaymentFollowUp.vue';
 import DevicePosition from './DevicePosition.vue';
@@ -28,9 +29,12 @@ const driverNote = computed(() => {
   const d = workbench.eligibility;
   if (!d) return '';
   if (d.disabled) return '运营已暂停' + (d.disabledReason ? ' · ' + d.disabledReason : '');
-  if (!d.approved) return '等待管理员审核并绑定车辆';
+  if (d.reviewState === 'REJECTED') return '审核未通过 · ' + (d.feedback || '请修改资料后重新提交');
+  if (d.reviewState === 'EXPIRED') return '驾驶证已到期，请更新证件';
+  if (d.reviewState === 'PENDING') return '证件已提交，等待管理员审核';
+  if (!d.approved) return '请先提交驾驶资质与车辆资料';
   if (!d.eligible) return '审核已通过，请联系管理员绑定车辆';
-  const names: Record<string, string> = { ECONOMY: '经济型', STANDARD: '标准型', PREMIUM: '舒适型' };
+  const names: Record<string, string> = { ECONOMY: '经济型', STANDARD: '舒适型', PREMIUM: '豪华型' };
   return [d.plateNo, names[d.vehicleType || '']].filter(Boolean).join(' · ');
 });
 const showBackground = ref(false);
@@ -49,7 +53,7 @@ watch(() => workbench.pendingCount, (count, previous) => {
 const backgroundLabel = computed(() => {
   const waiting = workbench.pendingCount - unsettled.value;
   if (workbench.pendingCount) return [
-    unsettled.value && `${unsettled.value} 单待结算`,
+    unsettled.value && `${unsettled.value} 单待发起收款`,
     waiting && `${waiting} 单待乘客支付`,
   ].filter(Boolean).join(' · ');
   const done = visibleBills.value.filter((o) => o.status === 8).length;
@@ -57,7 +61,7 @@ const backgroundLabel = computed(() => {
 });
 
 function backgroundStatus(o: { status: number }): string {
-  if (o.status === 6) return '待结算';
+  if (o.status === 6) return '待发起收款';
   if (o.status === 7) return '待乘客支付';
   if (o.status === 8) return '已支付';
   return '已完成';
@@ -188,7 +192,12 @@ async function onPrimary() {
           <span>接单 {{ workbench.statistics.todayOrderCount }} · 取消 {{ workbench.statistics.cancelledCount }}</span>
           <span>今日收入 ¥{{ (workbench.statistics.todayIncomeFen / 100).toFixed(2) }}</span>
         </div>
+        <div v-if="workbench.statistics" class="row daily">
+          <span>退款 ¥{{ (workbench.statistics.todayRefundFen / 100).toFixed(2) }}</span>
+          <strong>净收入 ¥{{ (workbench.statistics.todayNetFen / 100).toFixed(2) }}</strong>
+        </div>
         <p v-if="driverNote" class="muted vehicle" :class="{ blocked: !workbench.eligibility?.eligible }">{{ driverNote }}</p>
+        <a v-if="integrated && !workbench.eligibility?.eligible" href="/drivers-docs.html" class="locate">查看与提交司机资质</a>
         <button class="row city" :disabled="workbench.actionPending || position.sending" @click="router.push('/cities')">
           <RhIcon name="pin" :size="16" /> 运营城市
           <b>{{ cityNames || '去设置' }}</b>
@@ -222,7 +231,13 @@ async function onPrimary() {
           <RhButton v-if="workbench.lastError" :loading="workbench.loading" @click="workbench.refresh()">重新加载</RhButton>
         </template>
         <template v-else-if="workbench.phase === 'OFFLINE'">
-          <p v-if="!cityNames" class="muted">请先选择并保存运营城市。</p>
+          <p v-if="workbench.workStatus?.lastCloseReason === 'DISCONNECTED'" role="status">
+            连接中断后已自动收车。请检查网络，重新出车并更新定位。
+          </p>
+          <p v-else-if="workbench.workStatus?.lastCloseReason === 'SIGNED_OUT' && workbench.eligibility?.eligible" role="status">
+            账号上次已退出运营，请确认工作状态后重新出车。
+          </p>
+          <p v-else-if="!cityNames" class="muted">请先选择并保存运营城市。</p>
           <p v-else class="muted">出车后请开启定位，接收附近派单。</p>
           <RhButton v-if="!cityNames" @click="router.push('/cities')">设置运营城市</RhButton>
           <RhButton v-else :disabled="workbench.eligibility?.eligible === false" :loading="workbench.actionPending" @click="workbench.goOnline()">
@@ -244,9 +259,11 @@ async function onPrimary() {
                   {{ workbench.phase === 'TRIP' ? '前往目的地' : workbench.phase === 'ARRIVED' ? '已到达上车点' : workbench.phase === 'SETTLE' ? '等待乘客支付' : '前往乘客上车点' }}
                 </p>
               </div>
-              <RhAmount :fen="orderAmount" size="large" />
+              <span class="muted">预估 <RhAmount :fen="orderAmount" size="large" /></span>
             </div>
 
+            <a v-if="integrated" :href="'/journey.html?id=' + workbench.order.orderId">乘客资料与联系</a>
+            <TripMeter v-if="workbench.order.status === 5" :key="workbench.order.orderId" :order-id="workbench.order.orderId" />
             <RhStops>
               <template #origin>{{ workbench.order.originAddress || '上车点' }}</template>
               <template #destination>{{ workbench.order.destAddress || '目的地' }}</template>

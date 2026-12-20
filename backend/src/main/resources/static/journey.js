@@ -1,0 +1,153 @@
+desk.start(async user=>{
+  const {byId,el,link,form,run}=desk;
+  const {api,money,date}=ui;
+  const id=new URLSearchParams(location.search).get('id');
+  if(!/^[1-9]\d{0,18}$/.test(id)) throw Error('请从订单记录选择行程');
+  const base='/journeys/'+id;
+  const admin=user.role==='ADMIN';
+  const types=await api('/pricing/vehicles');
+  const states={WAITING:'等待接单',ACCEPTED:'已接单',PICKING_UP:'接驾中',ARRIVED:'已到上车点',IN_PROGRESS:'行程中',
+    FINISHED:'已到达',PAYMENT_REQUESTED:'待支付',PAID:'已支付',CANCELLED:'已取消'};
+  const actions={CREATE:'发起叫车',accept:'接单',depart:'前往上车点',arrive:'到达上车点',start:'乘客上车',
+    finish:'到达终点',cancel:'取消订单',interrupt:'提前结束行程','request-payment':'发起收款','meter-recovered':'恢复历史账单',
+    'remind-payment':'提醒支付',PAYMENT_CONFIRMED:'支付确认',REFUND_CONFIRMED:'退款确认',
+    'case-open':'提交问题','case-close':'处理问题',review:'评价服务',pay:'支付'};
+  const results={OPEN:'待处理',CORRECTED:'已更正',CLOSED:'已回复',REJECTED:'已驳回'};
+  const labels={...ui.roles,SYSTEM:'系统'};
+  let order,after=0,reading=false;
+  const urls=[];
+  async function avatar(p,wrap) {
+    if(!p.avatar_id)return;
+    const res=await fetch('/api/identity/avatars/'+encodeURIComponent(p.avatar_id),{headers:{Authorization:'Bearer '+ui.token}});
+    if(!res.ok||!res.headers.get('content-type')?.startsWith('image/'))return;
+    const img=el('img',null,'avatar');
+    img.alt=p.display_name+'的头像';
+    img.src=URL.createObjectURL(await res.blob());
+    urls.push(img.src);
+    wrap.prepend(img);
+  }
+  window.addEventListener('pagehide',()=>urls.forEach(u=>URL.revokeObjectURL(u)));
+  async function post(path,data) {
+    await api(base+path,'POST',data);
+    location.reload();
+  }
+  function resolve(item) {
+    const f=byId('resolution').content.firstElementChild.cloneNode(true);
+    const {amount,result}=f.elements;
+    if(item.category==='BILL' && ['FINISHED','PAYMENT_REQUESTED'].includes(order.status)) {
+      result.add(new Option('更正未支付账单','CORRECTED'));
+      result.onchange=()=>amount.parentNode.hidden=amount.disabled=result.value!=='CORRECTED';
+    }
+    form(f,data=>{
+      if(!confirm('确认处理工单 #'+item.id+'？'))return;
+      if(data.amount) data.amount=Number(data.amount);
+      return post('/cases/'+item.id,data);
+    });
+    return f;
+  }
+  async function refreshLive() {
+    if(document.hidden || reading)return;
+    reading=true;
+    try {
+      if(!byId('chatPanel').hidden) {
+        const rows=await api(base+'/chat?after='+after);
+        const log=byId('conversation');
+        for(const row of rows) {
+          log.append(el('p',(row.sender===user.id?'我':'对方')+' · '+date(row.created_at)+'\n'+row.content,
+            'prose'+(row.sender===user.id?' mine':'')));
+          after=row.id;
+        }
+        if(rows.length)log.scrollTop=log.scrollHeight;
+      }
+      if(order.status==='IN_PROGRESS' && order.quote_id) {
+        const m=await api('/orders/'+id+'/meter');
+        byId('meter').replaceChildren(el('p','计费中　'+money(m.amount)+' · '+m.distanceKm+' 公里 · '+m.durationMinutes+' 分钟'));
+      }
+    } catch(e) {
+      if(e.status===403) {
+        byId('chatPanel').hidden=true;
+        byId('conversation').replaceChildren();
+        ui.notice('行程状态已改变，联系已关闭，请刷新查看');
+      } else ui.notice(e.message,true);
+    } finally { reading=false; }
+  }
+  byId('refresh').onclick=()=>location.reload();
+  const data=await api(base);
+  order=data.order;
+  byId('title').textContent='行程 #'+id+' · '+states[order.status];
+  const summary=byId('summary');
+  summary.append(el('h2',order.origin_name+' → '+order.destination_name),
+    el('p',[order.city,date(order.created_at),order.bill_id?'账单 '+money(order.amount):'预估 '+money(order.amount)].join('　'),'muted'));
+  const calc=data.calculation;
+  if(calc) summary.append(el('p','规则 V'+calc.ruleVersion+' · '+calc.distance+' 公里 / '+calc.minutes+' 分钟 · 起步 '+money(calc.base)+
+    ' + 里程 '+money(calc.mileage)+' + 时长 '+money(calc.time)+' = '+money(calc.total)+
+    (Number(calc.total)!==Number(order.amount)?'　核对后应付 '+money(order.amount):'')));
+  if(data.cancellation.length)summary.append(el('p','取消费用 ¥0.00 · '+(data.cancellation[0].reason||'未填写原因')));
+  for(const p of data.parties) {
+    const row=desk.entry(labels[p.role]+' · '+p.display_name,
+      [p.username,p.real_name,p.phone,p.plate_no,p.vehicle_info,types[p.vehicle_type]].filter(Boolean).join(' · '));
+    byId('parties').append(row);
+    void avatar(p,row).catch(()=>{});
+  }
+  const links=byId('links');
+  links.append(link(data.canCancel?'上车前免费取消 →':'查看订单 →','/history.html?orderId='+id+'#detail'));
+  if(order.bill_id) links.append(link(admin?'核对支付与退款 →':'查看账单 →','/finance.html?orderId='+id));
+  if(admin && order.status==='FINISHED' && order.quote_id && !order.bill_id) {
+    links.append(desk.button('恢复历史账单',async()=>{
+      if(!confirm('按原上下车记录、有效轨迹和当时的计价规则恢复账单？'))return;
+      await api('/orders/'+id+'/meter/recover','POST');
+      location.reload();
+    }));
+  }
+  if(admin && order.status==='WAITING')links.append(link('派单监控 →','/admin/dispatch/monitor'));
+  byId('chatPanel').hidden=!data.canChat;
+  form(byId('chat'),async f=>{
+    await api(base+'/chat','POST',f);
+    byId('chat').reset();
+    await refreshLive();
+  });
+  if(admin && order.status==='IN_PROGRESS'){
+    byId('stopPanel').hidden=false;
+    form(byId('stop'),f=>confirm('提前结束将停止计费、释放司机并保留本次原因，确认继续？') &&
+      post('/interrupt',{version:order.version,reason:f.reason}));
+  }
+  if(data.reviews.length) {
+    const r=data.reviews[0];
+    byId('reviewPanel').hidden=false;
+    byId('review').hidden=true;
+    byId('rating').append(el('strong','★'.repeat(r.rating)+'　'+r.rating+' 星'),el('p',r.comment_text));
+  } else if(user.role==='PASSENGER' && order.status==='PAID') {
+    byId('reviewPanel').hidden=false;
+    form(byId('review'),f=>post('/review',{...f,rating:Number(f.rating)}));
+  }
+  for(const item of data.cases) {
+    const row=el('section');
+    row.append(el('strong',desk.cases[item.category]+' #'+item.id+' · '+results[item.state]),
+      el('p',date(item.created_at)+'　'+item.note,'prose'));
+    if(item.resolution)row.append(el('p','回复　'+item.resolution,'prose'));
+    if(item.revised_amount!=null)row.append(el('p',money(item.previous_amount)+' → '+money(item.revised_amount)));
+    if(admin && item.state==='OPEN')row.append(resolve(item));
+    byId('cases').append(row,el('hr'));
+  }
+  const report=byId('report');
+  report.hidden=admin || order.status==='WAITING';
+  if(!report.hidden){
+    for(const [key,title] of Object.entries(desk.cases)) {
+      if(key==='BILL' && !order.bill_id || key==='INCIDENT' && !data.canChat)continue;
+      report.elements.category.add(new Option(title,key));
+    }
+    form(report,f=>post('/cases',f));
+  } else if(!data.cases.length)byId('casePanel').hidden=true;
+  for(const event of data.events) {
+    const item=el('li');
+    item.append(el('time',date(event.created_at)),el('strong',actions[event.action]||event.action));
+    const actor=[labels[event.actor_role],event.actor_name].filter(Boolean).join(' ');
+    const transition=[states[event.previous_state],states[event.current_state]].filter(Boolean).join(' → ');
+    item.append(el('p',[actor,transition,event.note].filter(Boolean).join(' · '),'muted'));
+    byId('events').append(item);
+  }
+  if(data.canChat || order.status==='IN_PROGRESS') {
+    await refreshLive();
+    setInterval(refreshLive,5000);
+  }
+});

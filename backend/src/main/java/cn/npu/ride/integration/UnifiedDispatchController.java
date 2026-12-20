@@ -26,9 +26,11 @@ public class UnifiedDispatchController {
     private final DispatchTaskRepository tasks;
     private final JdbcTemplate db;
     private final AuthService auth;
+    private final cn.npu.ride.ServiceAreas areas;
 
     public UnifiedDispatchController(LocalOrderPort orderPort, JdbcTemplate db, AuthService auth,
-                                     DispatchTaskRepository tasks) {
+                                     DispatchTaskRepository tasks, cn.npu.ride.ServiceAreas areas) {
+        this.areas = areas;
         this.orderPort = orderPort;
         this.tasks = tasks;
         this.db = db;
@@ -100,25 +102,20 @@ public class UnifiedDispatchController {
                 authContext.role(), request.action(), expected));
     }
 
-    /** 司机端开城列表。保留 C 前端既有字段，并附带城市中心供定位降级使用。 */
     @GetMapping("/api/cities")
     public ApiResponse<List<Map<String, Object>>> cities() {
-        List<Map<String, Object>> rows = db.queryForList(
-                "SELECT code, name, enabled FROM fare_cities ORDER BY enabled DESC, code");
-        List<Map<String, Object>> result = new ArrayList<>();
-        for (Map<String, Object> row : rows) {
-            String code = String.valueOf(row.get("code"));
-            Map<String, Object> city = new LinkedHashMap<>();
-            city.put("cityCode", code);
-            city.put("name", row.get("name"));
-            city.put("opened", Boolean.TRUE.equals(row.get("enabled")));
-            city.put("carTypes", List.of("ECONOMY", "STANDARD", "PREMIUM"));
-            double[] center = centerOf(code, String.valueOf(row.get("name")));
-            if (center != null) {
-                city.put("centerLng", center[0]);
-                city.put("centerLat", center[1]);
-            }
-            result.add(city);
+        List<Map<String,Object>> result=new ArrayList<>();
+        for (var area:areas.all()) {
+            if (area.archived()) continue;
+            var data=new LinkedHashMap<String,Object>();
+            data.put("cityCode",area.code());
+            data.put("name",area.name());
+            data.put("opened",area.open());
+            data.put("carTypes",area.carTypes());
+            data.put("centerLng",area.lng());
+            data.put("centerLat",area.lat());
+            data.put("radiusMeters",area.radius());
+            result.add(data);
         }
         return ApiResponse.ok(result);
     }
@@ -149,22 +146,4 @@ public class UnifiedDispatchController {
         }
     }
 
-    static double[] centerOf(String code, String name) {
-        if ("XIAN".equals(code) || "610100".equals(code) || name.contains("西安")) {
-            return new double[]{108.940174, 34.341568};
-        }
-        if ("110100".equals(code) || name.contains("北京")) {
-            return new double[]{116.397428, 39.90923};
-        }
-        if ("310100".equals(code) || name.contains("上海")) {
-            return new double[]{121.473701, 31.230416};
-        }
-        if ("330100".equals(code) || name.contains("杭州")) {
-            return new double[]{120.15507, 30.274084};
-        }
-        if ("440300".equals(code) || name.contains("深圳")) {
-            return new double[]{114.057868, 22.543099};
-        }
-        return null;
-    }
 }

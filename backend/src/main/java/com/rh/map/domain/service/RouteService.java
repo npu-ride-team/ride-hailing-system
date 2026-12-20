@@ -27,7 +27,7 @@ import java.util.Optional;
 /**
  * 路线规划与缓存。
  *
- * <p>三级取数：Redis（10 分钟）→ t_route_cache（7 天）→ 高德。同一对起终点永远得到同一个
+ * <p>三级取数：Redis（10 分钟）→ t_route_cache（7 天）→ 高德。有效期内相同请求复用同一个
  * {@code routeId}，这样"地图展示 / 报价 / 订单"引用的是同一条路线（IF-04）。</p>
  *
  * <p>失败语义：高德不可用一律抛 {@code ROUTE_UNAVAILABLE}（503），<b>绝不降级为 0 距离</b>。</p>
@@ -69,7 +69,9 @@ public class RouteService {
         String redisKey = "map:route:" + routeKey;
 
         Optional<RouteView> fromRedis = readCache(redisKey);
-        if (fromRedis.isPresent()) {
+        if (fromRedis.isPresent() && fromRedis.get().expiresAt() != null
+                && fromRedis.get().expiresAt().isAfter(Instant.now())
+                && repository.findById(fromRedis.get().routeId()).isPresent()) {
             return fromRedis.get();
         }
 
@@ -98,11 +100,16 @@ public class RouteService {
         try {
             actualRouteId = repository.upsertAndGetId(record);
         } catch (RuntimeException ex) {
-            // 缓存写库失败不应阻断下单链路：仍返回本次结果，只是丢失复用能力
-            log.warn("路线缓存入库失败 routeKey={} error={}", routeKey, ex.getMessage());
-            actualRouteId = record.routeId();
+            // 报价和建单都需要读到同一份持久化快照，不能返回无效编号。
+            log.warn("路线快照写入失败 routeKey={}", routeKey, ex);
+            throw new BizException(ErrorCode.ROUTE_UNAVAILABLE, "路线保存失败，请重新规划");
         }
 
+        if (!record.routeId().equals(actualRouteId)) {
+            RouteView winner = byId(actualRouteId);
+            writeCache(redisKey, winner);
+            return winner;
+        }
         RouteView view = new RouteView(actualRouteId, plan.distanceMeters(), plan.durationSeconds(),
                 plan.polyline(), false, plan.provider(), record.expiresAt());
         writeCache(redisKey, view);

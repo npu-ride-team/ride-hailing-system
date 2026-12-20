@@ -58,18 +58,67 @@
           </div>
           <dl id="balance"></dl>
         </article>
+        <article id="reconciliation" hidden>
+          <div class="section-title">
+            <h2>财务对账</h2>
+            <a href="#withdrawalPanel">提现审核</a>
+          </div>
+          <form class="inline" id="reconcileFilter">
+            <label>类型
+              <select name="kind">
+                <option value="ALL">全部业务</option>
+                <option value="PAYMENT">支付及收入</option>
+                <option value="REFUND">退款</option>
+                <option value="WITHDRAWAL">提现</option>
+                <option value="WALLET">钱包余额</option>
+                <option value="LEDGER">孤立流水</option>
+                <option value="ORDER">缺失支付的订单</option>
+              </select>
+            </label>
+            <label>核对范围
+              <select name="issuesOnly">
+                <option value="true">待处理与差异</option>
+                <option value="false">全部记录</option>
+              </select>
+            </label>
+            <label>订单编号
+              <input name="orderId" inputmode="numeric" pattern="[1-9][0-9]{0,18}" placeholder="可选" />
+            </label>
+            <button>核对账务</button>
+          </form>
+          <div id="reconcileRows"></div>
+          <div class="finance-page" id="reconcilePages"></div>
+          <p class="muted">系统每 30 秒核对未决支付和在途退款。支付超过 15 分钟、退款超过 24 小时会通知管理员。余额差异需核对原始流水。</p>
+        </article>
         <div class="columns">
           <section>
-            <article>
+            <article id="ledgerPanel">
               <h2>资金流水</h2>
               <div id="ledger"></div>
+              <div class="finance-page" id="ledgerPages"></div>
             </article>
             <article id="withdrawalPanel">
               <div class="section-title">
                 <h2>提现记录</h2>
                 <button id="withdrawals" class="secondary">刷新提现记录</button>
               </div>
-              <div id="withdrawalList"><p class="muted">刷新查看提现进度。</p></div>
+              <form id="withdrawalFilter" class="inline">
+                <label>处理状态
+                  <select name="status">
+                    <option value="ALL">全部</option>
+                    <option value="PENDING">待审核</option>
+                    <option value="PAID">已到账</option>
+                    <option value="REJECTED">已驳回</option>
+                  </select>
+                </label>
+                <label id="ownerFilter" hidden>司机编号
+                  <input name="ownerId" pattern="[1-9][0-9]{0,18}" inputmode="numeric" placeholder="可选" />
+                </label>
+                <button>筛选</button>
+              </form>
+              <div id="withdrawalList"></div>
+              <div class="finance-page" id="withdrawalPages"></div>
+              <p class="muted">教学提现预计在申请后 24 小时内审核到账，驳回后解冻。可横向滚动查看审核意见。</p>
             </article>
             <article id="resultPanel" hidden>
               <h2>操作结果</h2>

@@ -15,6 +15,7 @@ import static cn.npu.ride.AuthService.role;
 
 @RestController
 public class BookingController {
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(BookingController.class);
     private final BookingService booking;
     private final LocalOrderPort port;
     private final OrderQueries queries;
@@ -59,7 +60,10 @@ public class BookingController {
             try {
                 booking.dispatch(user,created.id());
             } catch (BizException ex) {
-                if (ex.errorCode()!=ErrorCode.NO_DRIVER_AVAILABLE) throw ex;
+                if (ex.errorCode()!=ErrorCode.NO_DRIVER_AVAILABLE)
+                    log.warn("已建单，等待后台补派 orderId={}",created.id(),ex);
+            } catch (RuntimeException ex) {
+                log.warn("已建单，等待后台补派 orderId={}",created.id(),ex);
             }
         }
         return ApiResponse.ok(queries.detail(user,created.id()));
@@ -68,7 +72,12 @@ public class BookingController {
     @PostMapping("/api/order/{id}/dispatch")
     public ApiResponse<?> retry(@RequestHeader("Authorization") String token,@PathVariable long id) {
         var user=auth.user(token);
-        booking.dispatch(user,id);
+        booking.renew(user,id);
+        try {
+            booking.dispatch(user,id);
+        } catch (BizException ex) {
+            if (ex.errorCode()!=ErrorCode.NO_DRIVER_AVAILABLE) throw ex;
+        }
         return ApiResponse.ok(queries.detail(user,id));
     }
 
@@ -92,9 +101,8 @@ public class BookingController {
                 case 6 -> "REQUEST_PAY";
                 default -> "";
             };
-            if ("REQUEST_PAY".equals(next) && order.containsKey("estimatedAmountFen")) {
-                result.add(Map.of("action",next,"allowed",false,"reason","请先核对实际里程和时长，结算并发起收款",
-                        "settlementPath","/api/pricing/orders/"+id+"/settle-and-request"));
+            if ("REQUEST_PAY".equals(next) && order.containsKey("estimatedAmountFen") && !booking.billed(id)) {
+                result.add(Map.of("action",next,"allowed",false,"reason","账单待核对，请联系管理员"));
             } else if (!next.isEmpty()) {
                 result.add(Map.of("action",next,"allowed",true,"reason",""));
             }

@@ -23,9 +23,11 @@ public class BookingService {
     private final PricingService pricing;
     private final BookingRoutes routes;
     private final DispatchEngine engine;
+    private final QuotedDispatchBridge bridge;
 
     public BookingService(JdbcTemplate db, OrderService orders, PricingService pricing,
-                          BookingRoutes routes, DispatchEngine engine) {
+                          BookingRoutes routes, DispatchEngine engine, QuotedDispatchBridge bridge) {
+        this.bridge=bridge;
         this.db=db;
         this.orders=orders;
         this.pricing=pricing;
@@ -43,7 +45,7 @@ public class BookingService {
         var r=routes.load(routeId,city);
         var q=(Map<?,?>) pricing.quote(user.id(),city,type,routeId,r.km(),r.minutes());
         return Map.of("quoteId",q.get("id"),"amountFen",((BigDecimal)q.get("amount")).movePointRight(2).longValueExact(),
-                "expiresAt",q.get("expires_at"),"routeId",routeId);
+                "expiresAt",q.get("expires_at"),"routeId",routeId,"details",q.get("details"));
     }
 
     @Transactional
@@ -75,8 +77,21 @@ public class BookingService {
         return new Created(((Number)created.get("id")).longValue(),false);
     }
 
-    // 单独事务，未匹配到司机仍保留原单；与取消共用同一把订单行锁。
     @Transactional
+    public void renew(User user, long id) {
+        role(user,"PASSENGER");
+        orders.locked(id);
+        var order = orders.detail(user,id);
+        require("WAITING".equals(order.get("status")),409,"仅待接订单可派单");
+        bridge.schedule(id);
+    }
+
+    public boolean billed(long id) {
+        return !db.queryForList("SELECT id FROM fare_bills WHERE order_id=?",id).isEmpty();
+    }
+
+    // 单独事务，未匹配到司机仍保留原单；与取消共用同一把订单行锁。
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public void dispatch(User user,long id) {
         role(user,"PASSENGER");
         orders.locked(id);

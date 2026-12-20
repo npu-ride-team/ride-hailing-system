@@ -33,6 +33,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 })
 @AutoConfigureMockMvc
 class DriverEligibilityTest {
+    @Autowired org.springframework.jdbc.core.JdbcTemplate db;
     private static final String PASSWORD = "Test-car-only-753!";
     @Autowired AuthService auth;
     @Autowired DriverEligibilityService eligibility;
@@ -55,25 +56,28 @@ class DriverEligibilityTest {
         var car = Map.of("plateNo", " 陕a12345 ", "vehicleType", "ECONOMY");
         call(driver, put(vehicle), car, 403);
         call(admin, put(vehicle), car, 409);
+        call(admin, post(root + "/approve"), null, 409);
+        IdentityFixture.submit(db,id,"陕A12345","ECONOMY");
         call(admin, post(root + "/approve"), Map.of("plateNo", "无效", "vehicleType", "STANDARD"), 400);
         assertFalse(auth.find(id).approved());
         var approved = call(admin, post(root + "/approve"), null, 200);
         assertTrue(approved.path("approved").asBoolean());
         assertFalse(approved.path("eligible").asBoolean());
         assertFalse(approved.hasNonNull("plateNo"));
-        cities.setOperatingCities(Long.toString(id), List.of("XIAN"), null);
+        assertThrows(BizException.class, () -> cities.setOperatingCities(Long.toString(id), List.of("XIAN"), null));
         call(driver, put("/api/driver/online"), Map.of("online", true), 403);
         assertEquals(ErrorCode.DRIVER_NOT_APPROVED, assertThrows(BizException.class,
                 () -> work.goOnline(Long.toString(id), null)).errorCode());
         assertFalse(auth.find(id).online());
 
         assertEquals("陕A12345", call(admin, put(vehicle), car, 200).get("plateNo").asText());
+        cities.setOperatingCities(Long.toString(id), List.of("XIAN"), null);
         call(admin, put(vehicle), Map.of("plateNo", "陕A12345", "vehicleType", "UNKNOWN"), 400);
         call(driver, put("/api/driver/online"), Map.of("online", true), 200);
         call(admin, delete(vehicle), null, 409);
         call(admin, post(root + "/approve"), Map.of("plateNo", "陕A99999", "vehicleType", "STANDARD"), 409);
-        call(admin, put(root + "/disabled"), Map.of("disabled", true), 409);
-        call(driver, put("/api/driver/online"), Map.of("online", false), 200);
+        call(admin, put(root + "/disabled"), Map.of("disabled", true), 200);
+        assertFalse(auth.find(id).online());
 
         call(admin, put(root + "/disabled"), Map.of("disabled", true, "reason", "检查车辆"), 200);
         var own = call(driver, get("/api/driver/eligibility"), null, 200);
@@ -86,8 +90,11 @@ class DriverEligibilityTest {
         assertTrue(call(admin, put(root + "/disabled"), Map.of("disabled", false), 200).get("eligible").asBoolean());
         assertFalse(call(admin, delete(vehicle), null, 200).get("eligible").asBoolean());
         long another = auth.register("next_driver", PASSWORD, "DRIVER").id();
+        IdentityFixture.submit(db,another,"陕A12345","ECONOMY");
         eligibility.approveAndBind(another, "陕A12345", "ECONOMY");
         call(admin, put(vehicle), car, 409);
+        call(admin, post("/api/admin/vehicles"), Map.of("plateNo","京BD12345","vehicleType","PREMIUM",
+                "cityCode","XIAN","brand","品牌","model","车型","color","白色"),200);
         call(admin, put(vehicle), Map.of("plateNo", "京BD12345", "vehicleType", "PREMIUM"), 200);
         assertTrue(Boolean.TRUE.equals(eligibility.detail(id).get("eligible")));
     }
@@ -96,6 +103,8 @@ class DriverEligibilityTest {
     void concurrentClaimsForSamePlateApproveOnlyOneDriver() throws Exception {
         var a = auth.register("vehicle_a", PASSWORD, "DRIVER");
         var b = auth.register("vehicle_b", PASSWORD, "DRIVER");
+        IdentityFixture.submit(db,a.id(),"陕U45678","STANDARD");
+        IdentityFixture.submit(db,b.id(),"陕U45678","STANDARD");
         var pool = Executors.newFixedThreadPool(2);
         var start = new CountDownLatch(1);
         try {
@@ -123,6 +132,8 @@ class DriverEligibilityTest {
     void candidateAndOrderRequireMatchingVehicleType() {
         var user = auth.register("vehicle_match", PASSWORD, "DRIVER");
         String id = Long.toString(user.id());
+        db.update("INSERT INTO fare_rules(city_code,vehicle_type,version,base_amount,included_km,per_km,per_minute) VALUES('XIAN','STANDARD',1,10,2,2,1)");
+        IdentityFixture.submit(db,user.id(),"陕E12345","STANDARD");
         eligibility.approveAndBind(user.id(), "陕E12345", "STANDARD");
         cities.setOperatingCities(id, List.of("XIAN"), null);
         locations.upload(id, new LocationService.UploadCommand(null, 108.94, 34.341, 10, null, 1));

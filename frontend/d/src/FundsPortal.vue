@@ -62,8 +62,11 @@ async function load() {
   payment.value = checkout
 }
 
-function paymentState(status, refunded) {
-  if (status === 'SUCCESS') return Number(refunded) > 0 ? '已支付 · 含退款' : '已支付'
+function paymentState({ status, refunded, refundStatus }) {
+  if (status === 'SUCCESS') {
+    const detail = { FULL: '已全额退款', PARTIAL: '已部分退款', PENDING: '退款处理中', FAILED: '退款未通过' }
+    return '已支付' + (detail[refundStatus] ? ' · ' + detail[refundStatus] : Number(refunded) ? ' · 含退款' : '')
+  }
   return status && status !== 'UNPAID' ? '支付' + statusLabel(status) : '待支付'
 }
 
@@ -99,7 +102,7 @@ onMounted(() => run(load))
         </section>
         <section class="card">
           <h2>收付款记录</h2>
-          <p class="state" role="status">{{ paymentState(payment.status, payment.refunded) }}</p>
+          <p class="state" role="status">{{ paymentState(payment) }}</p>
           <dl class="amounts">
             <dt>结算车费</dt>
             <dd>{{ money(details.bill.amountFen) }}</dd>
@@ -108,8 +111,16 @@ onMounted(() => run(load))
               <dd>{{ money(details.bill.amountFen) }}</dd>
               <dt>已退款</dt>
               <dd>{{ money(Math.round(payment.refunded * 100)) }}</dd>
-              <dt>扣除退款后</dt>
-              <dd>{{ money(Math.round(payment.refundable * 100)) }}</dd>
+              <template v-if="payment.pendingRefund > 0">
+                <dt>退款处理中</dt>
+                <dd>{{ money(Math.round(payment.pendingRefund * 100)) }}</dd>
+              </template>
+              <dt>扣除已退金额后</dt>
+              <dd>{{ money(details.bill.amountFen - Math.round(payment.refunded * 100)) }}</dd>
+              <template v-if="role === 'ADMIN'">
+                <dt>仍可退款</dt>
+                <dd>{{ money(Math.round(payment.refundable * 100)) }}</dd>
+              </template>
             </template>
           </dl>
           <PaymentReceipt

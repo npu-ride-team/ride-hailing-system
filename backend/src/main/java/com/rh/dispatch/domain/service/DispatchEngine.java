@@ -29,7 +29,7 @@ import java.util.Set;
 /**
  * 派单引擎（用例 02-003 接单/拒单、02-006 通知）。
  *
- * <p>每次匹配最多 maxRounds 轮，重派按轮次扩大半径，同一订单不重复打扰已尝试过的司机。</p>
+ * <p>每次匹配最多 maxRounds 轮，重派按轮次扩大半径，主动拒单不再打扰，漏接冷却后可补派。</p>
  *
  * <p>三个不变量：</p>
  * <ol>
@@ -103,11 +103,11 @@ public class DispatchEngine {
     }
 
     private Optional<CreateResult> nextRound(CreateCommand command, int firstRound) {
-        if (firstRound > properties.getMaxRounds()) return Optional.empty();
+        if (firstRound > properties.getMaxRounds() || taskRepository.windowExpired(command.orderId())) return Optional.empty();
         Set<String> tried = Set.copyOf(taskRepository.triedDrivers(command.orderId()));
         String vehicleType = taskRepository.requiredVehicleType(command.orderId());
         if (taskRepository.isLegacyPlaceholder(command.passengerId())) return Optional.empty();
-        // 跳过空档时也要保存实际轮次。手动重新匹配会从首轮开始，历史拒单和超时记录继续生效。
+        // 跳过空档时也要保存实际轮次。手动重新匹配会从首轮开始，历史拒单和漏接冷却继续生效。
         for (int round = firstRound; round <= properties.getMaxRounds(); round++) {
             int radius = properties.radiusForRound(round);
             var candidates = candidateFilter.find(command.cityCode(), command.pickupLng(), command.pickupLat(),

@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>行程详情 · 行间</title>
+  <link rel="stylesheet" href="/app.css">
+  <link rel="stylesheet" href="/desk.css">
+</head>
+<body>
+<header id="appHeader" hidden></header>
+<main class="container">
+  <div id="notice" role="status"></div>
+  <section id="workspace" class="desk" hidden>
+
+    <div class="strip"><h1 id="title">行程详情</h1><div class="actions"><a href="/history.html">订单记录</a><button id="refresh" class="secondary">刷新</button></div></div>
+    <article>
+      <div id="summary"></div>
+      <div id="parties"></div>
+      <div id="links" class="actions"></div>
+      <div id="meter" aria-live="polite"></div>
+    </article>
+    <div class="split">
+      <div>
+        <article hidden id="chatPanel">
+          <h2>行程联系</h2><p class="muted">仅本单司乘可联系，行程结束即关闭。请勿在驾驶中操作。</p>
+          <div id="conversation" aria-live="polite"></div>
+          <form id="chat"><label>发送消息<input required maxlength="300" name="content" autocomplete="off"></label><button>发送</button></form>
+        </article>
+        <article hidden id="stopPanel">
+          <h2>提前结束行程</h2>
+          <form id="stop"><label>中止原因<textarea name="reason" maxlength="200" required placeholder="请核实司机失联、车辆故障或提前结束的原因"></textarea></label><button>按已发生行程结束计费</button></form>
+        </article>
+        <article hidden id="reviewPanel">
+          <h2>服务评价</h2><div id="rating"></div>
+          <form id="review">
+            <label>评分<select name="rating"><option value="5">5 星</option><option value="4">4 星</option><option value="3">3 星</option><option value="2">2 星</option><option value="1">1 星</option></select></label>
+            <label>感受与建议<textarea name="comment" maxlength="400"></textarea></label>
+            <button>提交评价</button>
+          </form>
+        </article>
+        <article id="casePanel">
+          <h2>问题与处理记录</h2>
+          <div id="cases"></div>
+          <form id="report" hidden>
+            <label>问题类型<select name="category"></select></label>
+            <label>说明<textarea name="note" maxlength="600" required placeholder="请说明发生时间和具体情况"></textarea></label>
+            <button>提交问题</button>
+          </form>
+        </article>
+      </div>
+      <article><h2>行程时间线</h2><ol id="events" class="track"></ol></article>
+    </div>
+    <template id="resolution">
+      <form>
+        <label>处理方式<select name="result"><option value="CLOSED">核实并回复</option><option value="REJECTED">驳回</option></select></label>
+        <label hidden>更正后金额（元）<input name="amount" type="number" min="0.01" max="999999.99" step="0.01" disabled required></label>
+        <label>处理意见<textarea name="note" required maxlength="600"></textarea></label>
+        <button>确认处理</button>
+      </form>
+    </template>
+  </section>
+</main>
+<script src="/ui.js"></script>
+<script src="/desk.js"></script>
+<script src="/journey.js"></script>
+</body></html>

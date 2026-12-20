@@ -12,29 +12,24 @@ import static cn.npu.ride.ApiError.require;
 @Service
 public class PricingService {
     private final JdbcTemplate db;private final OrderService orders;
-    public PricingService(JdbcTemplate db,OrderService orders) { this.db=db;this.orders=orders; }
-    public List<Map<String,Object>> cities(boolean admin) {
-        return db.queryForList("SELECT * FROM fare_cities"+(admin?"":" WHERE enabled=TRUE")+" ORDER BY code");
+    private final ServiceAreas areas;
+    public PricingService(JdbcTemplate db,OrderService orders, ServiceAreas areas) { this.db=db;this.orders=orders;this.areas=areas; }
+    public List<ServiceAreas.Area> cities(boolean admin) {
+        return areas.all().stream().filter(c -> admin || c.open()).toList();
     }
     @Transactional
     public Object city(String code,String name,boolean enabled) {
-        var rows=db.queryForList("SELECT code FROM fare_cities WHERE code=? FOR UPDATE",code);
-        if(rows.isEmpty()) {
-            try { db.update("INSERT INTO fare_cities(code,name,enabled) VALUES (?,?,?)",code,name,enabled); }
-            catch(org.springframework.dao.DuplicateKeyException e){throw new ApiError.Failure(409,"城市编码或名称已存在");}
-        } else {
-            if(!enabled) {
-                require(db.queryForObject("SELECT COUNT(*) FROM ride_orders o JOIN fare_cities c ON o.city=c.name WHERE c.code=? AND o.status NOT IN ('PAID','CANCELLED')",Integer.class,code)==0,409,"城市存在活动订单，不能停用");
-                require(db.queryForObject("""
-                        SELECT COUNT(*) FROM t_driver_work_status
-                        WHERE work_status IN ('ONLINE','BUSY') AND LOCATE(?,operating_city_codes)>0
-                        """,Integer.class,"\"" + code + "\"")==0,409,"城市仍有在线司机，请先收车");
-            }
-            String old=db.queryForObject("SELECT name FROM fare_cities WHERE code=?",String.class,code);
-            require(old.equals(name),409,"城市名称不可直接修改，避免破坏历史引用");
-            db.update("UPDATE fare_cities SET enabled=? WHERE code=?",enabled,code);
+        // 内部批量初始化先建城市，再写规则。对外只通过 ServiceAreas.save 发布。
+        if (!enabled) {
+            var area=areas.one(code);
+            return areas.save(code,name,false,area.lng(),area.lat(),area.radius(),false);
         }
-        return db.queryForMap("SELECT * FROM fare_cities WHERE code=?",code);
+        if (db.queryForList("SELECT code FROM fare_cities WHERE code=? FOR UPDATE",code).isEmpty())
+            db.update("INSERT INTO fare_cities(code,name,enabled) VALUES (?,?,TRUE)",code,name);
+        else db.update("UPDATE fare_cities SET enabled=TRUE WHERE code=? AND name=?",code,name);
+        var area=areas.one(code);
+        require(area.lng()!=null && area.name().equals(name) && !area.archived(),409,"开城前请核对城市资料和运营范围");
+        return area;
     }
     public List<Map<String,Object>> rules(String city) {
         return db.queryForList("SELECT * FROM fare_rules WHERE city_code=? ORDER BY version DESC",city);
@@ -42,6 +37,8 @@ public class PricingService {
     @Transactional
     public Object rule(String city,String vehicle,BigDecimal base,BigDecimal included,BigDecimal km,BigDecimal minute) {
         require(!db.queryForList("SELECT code FROM fare_cities WHERE code=? FOR UPDATE",city).isEmpty(),404,"城市不存在");
+        require(VehicleTypes.ALL.containsKey(vehicle),400,"请选择可运营的车型");
+        require(!areas.one(city).archived(),409,"城市已归档，请先恢复");
         int version=db.queryForObject("SELECT COALESCE(MAX(version),0)+1 FROM fare_rules WHERE city_code=? AND vehicle_type=?",Integer.class,city,vehicle);
         db.update("INSERT INTO fare_rules(city_code,vehicle_type,version,base_amount,included_km,per_km,per_minute) VALUES (?,?,?,?,?,?,?)",city,vehicle,version,base,included,km,minute);
         return db.queryForMap("SELECT * FROM fare_rules WHERE city_code=? AND vehicle_type=? AND version=?",city,vehicle,version);
@@ -51,6 +48,16 @@ public class PricingService {
             .add(distance.subtract((BigDecimal)r.get("included_km")).max(BigDecimal.ZERO).multiply((BigDecimal)r.get("per_km")))
             .add(minutes.multiply((BigDecimal)r.get("per_minute"))).setScale(2,RoundingMode.HALF_UP);
     }
+    public static Map<String,Object> details(Map<String,Object> r,BigDecimal distance,BigDecimal minutes) {
+        var total=calculate(r,distance,minutes);
+        var base=(BigDecimal)r.get("base_amount");
+        var perKm=(BigDecimal)r.get("per_km");
+        var extra=distance.subtract((BigDecimal)r.get("included_km")).max(BigDecimal.ZERO);
+        var mileage=extra.multiply(perKm).setScale(2,RoundingMode.HALF_UP);
+        return Map.of("base",base, "includedKm",r.get("included_km"), "mileage",mileage,
+                "time",total.subtract(base).subtract(mileage),"total",total,"minutes",minutes,
+                "distance",distance,"ruleVersion",r.get("version"),"perKm",perKm,"perMinute",r.get("per_minute"));
+    }
     @Transactional
     public Object quote(long owner,String city,String vehicle,String route,BigDecimal distance,BigDecimal minutes) {
         return quote(owner, city, vehicle, route, distance, minutes, null);
@@ -59,7 +66,9 @@ public class PricingService {
     public Map<String,Object> quote(long owner, String city, String vehicle, String route, BigDecimal distance,
                                     BigDecimal minutes, TripRoute points) {
         if (points != null) points.validate();
+        require(VehicleTypes.ALL.containsKey(vehicle),400,"车型不可用");
         require(!db.queryForList("SELECT code FROM fare_cities WHERE code=? AND enabled=TRUE FOR UPDATE",city).isEmpty(),400,"城市未开通或已停用");
+        require(areas.one(city).open(),409,"请先完成城市范围和价格配置");
         var rows=db.queryForList("SELECT * FROM fare_rules WHERE city_code=? AND vehicle_type=? ORDER BY version DESC LIMIT 1",city,vehicle);
         require(!rows.isEmpty(),400,"城市车型尚未配置价格");
         var r=rows.get(0);String id=UUID.randomUUID().toString();
@@ -71,7 +80,9 @@ public class PricingService {
                     """, id, points.origin(), points.destination(), points.originLng(), points.originLat(),
                     points.destLng(), points.destLat());
         }
-        return db.queryForMap("SELECT * FROM fare_quotes WHERE id=?",id);
+        var saved=db.queryForMap("SELECT * FROM fare_quotes WHERE id=?",id);
+        saved.put("details",details(r,distance,minutes));
+        return saved;
     }
 
     /** 结算、应收金额和收款请求同事务提交。重复提交同一组实际行程数据可安全重试。 */

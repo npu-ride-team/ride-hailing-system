@@ -19,6 +19,8 @@ import org.springframework.beans.factory.ObjectProvider;
 @Service
 public class OrderService {
     private final JdbcTemplate db;
+    private final TripMeter meter;
+    private final OrderJournal journal;
     private final QuotedDispatchBridge dispatch;
     private final BookingRoutes bookingRoutes;
     private final WorkStatusRepository workStates;
@@ -26,7 +28,8 @@ public class OrderService {
     private final PaymentUpdates payments;
     private final ObjectProvider<WorkStatusService> work;
     private static final String ORDER_WITH_FARE = """
-            SELECT o.*, f.quote_id, b.id AS bill_id, b.distance_km AS actual_km,
+            SELECT o.*, f.quote_id, s.display_name AS driver_display, s.plate_no, s.vehicle_info,
+                   b.id AS bill_id, b.distance_km AS actual_km,
                    b.duration_minutes AS actual_minutes, q.amount AS quoted_amount, r.vehicle_type,
                    (SELECT MAX(e.created_at) FROM ride_events e
                     WHERE e.order_id=o.id AND e.action='remind-payment') AS reminded_at,
@@ -34,6 +37,7 @@ public class OrderService {
                     ORDER BY CASE p.status WHEN 'SUCCESS' THEN 0 WHEN 'UNKNOWN' THEN 1
                     WHEN 'PENDING' THEN 2 ELSE 3 END, p.created_at DESC LIMIT 1) AS payment_status
             FROM ride_orders o
+            LEFT JOIN ride_parties s ON s.order_id=o.id AND s.party='DRIVER'
             LEFT JOIN fare_order_quotes f ON f.order_id=o.id
             LEFT JOIN fare_quotes q ON f.quote_id=q.id
             LEFT JOIN fare_rules r ON r.id=q.rule_id
@@ -42,7 +46,9 @@ public class OrderService {
 
     public OrderService(JdbcTemplate db, QuotedDispatchBridge dispatch, WorkStatusRepository workStates,
                         ObjectProvider<WorkStatusService> work, DriverEligibilityService eligibility,
-                        PaymentUpdates payments, BookingRoutes bookingRoutes) {
+                        PaymentUpdates payments, BookingRoutes bookingRoutes, TripMeter meter, OrderJournal journal) {
+        this.meter = meter;
+        this.journal = journal;
         this.bookingRoutes = bookingRoutes;
         this.payments = payments;
         this.eligibility = eligibility;
@@ -94,6 +100,7 @@ public class OrderService {
                 VALUES (?,?,?,?,?,?)
                 """, id, user.id(), key, quoteId, actual.distanceMeters(), actual.durationSeconds());
         db.update("INSERT INTO fare_order_quotes(order_id,quote_id) VALUES (?,?)",id,quoteId);
+        dispatch.schedule(id);
         return raw(id);
     }
     @Transactional
@@ -121,12 +128,27 @@ public class OrderService {
         var key=new GeneratedKeyHolder();
         db.update(c->{ var p=c.prepareStatement("INSERT INTO ride_orders(passenger_id,city,origin_name,destination_name,distance_km,amount,status) VALUES (?,?,?,?,?,?,'WAITING')",new String[]{"id"});
             p.setLong(1,user.id());p.setString(2,city);p.setString(3,origin);p.setString(4,destination);p.setBigDecimal(5,distance);p.setBigDecimal(6,amount);return p;},key);
-        long id=Objects.requireNonNull(key.getKey()).longValue(); event(id,user.id(),"CREATE");return id;
+        long id=Objects.requireNonNull(key.getKey()).longValue(); journal.record(id,user.id(),"CREATE",null,null);return id;
     }
-    public List<Map<String,Object>> list(User user) {
-        if(user.role().equals("ADMIN")) return db.queryForList(ORDER_WITH_FARE + " ORDER BY o.id DESC LIMIT 100");
-        String owner = user.role().equals("DRIVER") ? "o.driver_id" : "o.passenger_id";
-        return db.queryForList(ORDER_WITH_FARE + " WHERE " + owner + "=? ORDER BY o.id DESC LIMIT 100",user.id());
+    public List<Map<String,Object>> list(User user) { return list(user,null,100,false); }
+
+    public List<Map<String,Object>> list(User user,Long before,int limit,boolean open) {
+        require(limit>=1 && limit<=100 && (before==null || before>0),400,"每页最多100条");
+        boolean admin="ADMIN".equals(user.role());
+        var sql=new StringBuilder(ORDER_WITH_FARE).append(" WHERE o.id<?");
+        var args=new ArrayList<Object>();
+        args.add(before==null?Long.MAX_VALUE:before);
+        if (!admin) {
+            sql.append("DRIVER".equals(user.role())?" AND o.driver_id=?":" AND o.passenger_id=?");
+            args.add(user.id());
+            if (!open) {
+                sql.append(" AND (o.created_at>=? OR o.status NOT IN ('PAID','CANCELLED'))");
+                args.add(java.sql.Timestamp.from(java.time.ZonedDateTime.now(Times.ZONE).minusMonths(12).toInstant()));
+            }
+        }
+        if (open) sql.append(" AND o.status NOT IN ('PAID','CANCELLED')");
+        args.add(limit);
+        return db.queryForList(sql.append(" ORDER BY o.id DESC LIMIT ?").toString(),args.toArray());
     }
     public List<Map<String,Object>> available(User user) {
         role(user,"DRIVER"); require(user.approved()&&user.online(),403,"请先通过审核并开启接单");
@@ -173,6 +195,8 @@ public class OrderService {
         if (order.get("quote_id") != null || order.get("origin_lng") != null) {
             var enabled = db.queryForList("SELECT code FROM fare_cities WHERE name=? AND enabled=TRUE",
                     String.class, order.get("city"));
+            if (!enabled.isEmpty() && order.get("vehicle_type") instanceof String type)
+                eligibility.requireEligible(driver,type,enabled.getFirst());
             require(!enabled.isEmpty() && operatingCities(driver).contains(enabled.get(0)),
                     403, "该订单不在司机的运营城市内");
         }
@@ -180,14 +204,22 @@ public class OrderService {
     public Map<String,Object> detail(User user,long id) {
         var o=raw(id);
         boolean own=((Number)o.get("passenger_id")).longValue()==user.id() || (o.get("driver_id")!=null&&((Number)o.get("driver_id")).longValue()==user.id());
-        require(user.role().equals("ADMIN")||own,403,"无权查看此订单");return o;
+        boolean admin = "ADMIN".equals(user.role());
+        require(admin || own,403,"无权查看此订单");
+        if (!admin && Set.of("PAID","CANCELLED").contains(o.get("status"))) {
+            var created = ((java.sql.Timestamp)o.get("created_at")).toInstant();
+            require(!created.isBefore(java.time.ZonedDateTime.now(Times.ZONE).minusMonths(12).toInstant()),
+                    404,"订单已超出近12个月的查询范围");
+        }
+        return o;
     }
-    @Transactional
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public Map<String,Object> action(User user,long id,String action) {
         if ("remind-payment".equals(action)) {
             payments.remind(user, id);
             return raw(id);
         }
+        String prior="WAITING";
         if(action.equals("accept")) {
             role(user,"DRIVER");lockUser(user.id());
             var fresh=db.queryForMap("SELECT online,approved FROM ride_users WHERE id=?",user.id());
@@ -201,6 +233,7 @@ public class OrderService {
             require(db.update("UPDATE ride_orders SET driver_id=?,status='ACCEPTED',version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='WAITING'",user.id(),id)==1,409,"订单已被接走或状态已变化");
         } else {
             var o=detail(user,id); String from,to;
+            prior=o.get("status").toString();
             if(Set.of("depart","arrive","start","finish","request-payment").contains(action)) {
                 if(action.equals("request-payment")&&db.queryForObject("SELECT COUNT(*) FROM fare_order_quotes WHERE order_id=?",Integer.class,id)>0)
                     require(db.queryForObject("SELECT COUNT(*) FROM fare_bills WHERE order_id=?",Integer.class,id)==1,409,"请先完成实际账单结算");
@@ -217,8 +250,10 @@ public class OrderService {
                 from="WAITING";to="CANCELLED";
                 if(o.get("status").equals(to)) return o;
             } else throw new ApiError.Failure(400,"未知订单操作");
-            if (action.equals("start") || action.equals("finish")) {
-                require(from.equals(o.get("status")),409,"订单状态不允许此操作，请刷新");
+            if (action.equals("start") || action.equals("finish")
+                    || (action.equals("arrive") && o.get("quote_id") != null)) {
+                // 先锁订单再锁司机，延迟到达的重复请求应报告状态冲突，不误报定位失效。
+                require(from.equals(locked(id).get("status")),409,"订单状态不允许此操作，请刷新");
                 dispatch.validateLocation(o,action);
             }
             // 只有不绑定报价的旧订单允许省略接驾动作。
@@ -228,7 +263,9 @@ public class OrderService {
                 require(db.update("UPDATE ride_orders SET status=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status=?",to,id,from)==1,409,"订单状态不允许此操作，请刷新");
             }
         }
-        event(id,user.id(),action);
+        if ("start".equals(action)) meter.start(id);
+        if ("finish".equals(action)) meter.finish(id,user);
+        journal.record(id,user.id(),action,prior,null);
         if ("request-payment".equals(action)) payments.requested(id);
         var updated = raw(id);
         dispatch.callback(updated, action);
@@ -259,7 +296,7 @@ public class OrderService {
                 """, id, previous, version) == 1, 409, "订单已更新，请刷新后再确认");
         db.update("INSERT INTO ride_cancellation(order_id,actor_role,prior_status,reason,trace_id) VALUES (?,?,?,?,?)",
                 id, actor.role(), previous, note, com.rh.common.trace.TraceContext.traceId());
-        event(id, actor.id(), "cancel");
+        journal.record(id,actor.id(),"cancel",previous,note);
         var updated = raw(id);
         dispatch.callback(updated, "cancel");
         return updated;
@@ -271,13 +308,37 @@ public class OrderService {
         return rows.get(0);
     }
 
-    private void event(long order,long actor,String action) { db.update("INSERT INTO ride_events(order_id,actor_id,action) VALUES (?,?,?)",order,actor,action); }
+    /** 在途不能走普通取消。管理员核实后按已发生的行程计费，释放运力并保留原因。 */
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
+    public void interrupt(User actor,long id,long version,String reason) {
+        role(actor,"ADMIN");
+        require(reason!=null && !reason.isBlank() && reason.length()<=200,400,"请填写核实后的中止原因，最多200字");
+        var o=locked(id);
+        require("IN_PROGRESS".equals(o.get("status")),409,"仅可提前结束正在行驶的订单");
+        require(db.update("""
+                UPDATE ride_orders SET status='FINISHED',version=version+1,updated_at=CURRENT_TIMESTAMP
+                WHERE id=? AND status='IN_PROGRESS' AND version=?
+                """,id,version)==1,409,"订单已更新，请刷新");
+        meter.finish(id,actor);
+        journal.record(id,actor.id(),"interrupt","IN_PROGRESS",reason.strip());
+        var finished = raw(id);
+        dispatch.callback(finished,"finish");
+        // 发生失联时不能再依赖司机发起收款。仅已生成实际账单的计价订单进入待付。
+        if (finished.get("quote_id") != null) {
+            require(db.update("""
+                    UPDATE ride_orders SET status='PAYMENT_REQUESTED', version=version+1, updated_at=CURRENT_TIMESTAMP
+                    WHERE id=? AND status='FINISHED' AND EXISTS (SELECT 1 FROM fare_bills WHERE order_id=?)
+                    """,id,id)==1,409,"请先核对中止行程的实际账单");
+            journal.record(id,actor.id(),"request-payment","FINISHED","行程中止，按实际里程和时长结算");
+            payments.requested(id);
+        }
+    }
     @Transactional public void confirmPayment(long order) {
         var paid=db.queryForList("SELECT id FROM money_payments WHERE order_id=? AND status='SUCCESS'",order);
         require(!paid.isEmpty(),409,"缺少成功支付事实");
         var o=raw(order);if(o.get("status").equals("PAID"))return;
         require(db.update("UPDATE ride_orders SET status='PAID',version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PAYMENT_REQUESTED'",order)==1,409,"订单不允许支付确认");
-        event(order,((Number)o.get("passenger_id")).longValue(),"PAYMENT_CONFIRMED");
+        journal.record(order,((Number)o.get("passenger_id")).longValue(),"PAYMENT_CONFIRMED","PAYMENT_REQUESTED",null);
         payments.result(order, "PAID");
     }
     @Transactional public void recordRefund(long order,String refund) {
@@ -286,10 +347,11 @@ public class OrderService {
         require("PAID".equals(paid.get("status")),409,"只能同步已支付订单的退款");
         if (!db.queryForList("SELECT refund_id FROM ride_refund_receipt WHERE refund_id=? FOR UPDATE",refund).isEmpty()) return;
         db.update("INSERT INTO ride_refund_receipt(refund_id,order_id) VALUES (?,?)",refund,order);
-        event(order,((Number)paid.get("passenger_id")).longValue(),"REFUND_CONFIRMED");
+        var actor=db.queryForObject("SELECT actor_id FROM money_refunds WHERE id=?",Long.class,refund);
+        journal.record(order,actor,"REFUND_CONFIRMED","PAID","退款已确认");
     }
     public List<Map<String,Object>> events(User user,long id) { detail(user,id);return db.queryForList("SELECT action,actor_id,created_at FROM ride_events WHERE order_id=? ORDER BY id",id); }
-    @Transactional
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public void online(User user,boolean online) {
         role(user,"DRIVER");lockUser(user.id());require(user.approved(),403,"司机尚未审核通过");
         require(online||activeTrip("driver_id",user.id())==0,409,"行程进行中，不能收车");

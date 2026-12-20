@@ -41,6 +41,103 @@ class WaitingOrderMatcherTest extends CachedRouteTestSupport {
     @Autowired DispatchTaskRepository tasks;
     @Autowired DispatchTimeoutJob timeouts;
     @Autowired PricingService pricing;
+    @Autowired DriverPresence presence;
+    @Autowired com.rh.dispatch.domain.service.WorkStatusService work;
+    @Autowired com.rh.dispatch.infra.persistence.OnlineDurationRepository durations;
+    @Autowired cn.npu.ride.integration.WaitingOrderMatcher matcher;
+
+    @Test
+    void onlineStatisticsClipYesterdayAndIncludeCurrentSession() {
+        var day = Times.startOfDay(java.time.LocalDate.of(2026, 5, 2));
+        String driver = "7900123";
+        durations.open(driver,"online-midnight",day.minusSeconds(120));
+        durations.closeOpen(driver,day.plusSeconds(15),"OFFLINE");
+        durations.open(driver,"online-current",day.plusSeconds(60));
+        assertEquals(55L, work.onlineSecondsToday(driver,day.plusSeconds(100)));
+    }
+
+    @Test
+    void disconnectAndHeartbeatExpiryStopOffersButProtectCurrentRide() throws Exception {
+        String city=city("OFFLINE");
+        String rider=register("offline_pax","PASSENGER");
+        String id=book(rider,city);
+        String d=driver("offline_d",city,"ECONOMY");
+        online(d);
+        upload(d,1,20,true);
+        String driverId=uid(d);
+        assertEquals(driverId,active(id).driverId());
+        auth.logout(d);
+        assertFalse(auth.find(Long.parseLong(driverId)).online());
+        assertTrue(tasks.findActiveByOrderId(id).isEmpty());
+        assertEquals(1,db.queryForObject("SELECT COUNT(*) FROM t_driver_online_duration WHERE driver_id=? AND ended_at IS NOT NULL",Integer.class,driverId));
+
+        String replacement=driver("offline_next",city,"ECONOMY");
+        online(replacement);
+        upload(replacement,1,20,true);
+        db.update("UPDATE t_driver_heartbeat SET seen_ms=? WHERE driver_id=?",Instant.now().minusSeconds(100).toEpochMilli(),uid(replacement));
+        presence.expire();
+        assertEquals("OFFLINE",call(replacement,get("/api/work-status"),null,200).at("/data/workStatus").asText());
+        assertEquals("DISCONNECTED",call(replacement,get("/api/work-status"),null,200).at("/data/lastCloseReason").asText());
+        assertTrue(tasks.findActiveByOrderId(id).isEmpty());
+
+        String busy=driver("offline_busy",city,"ECONOMY");
+        online(busy);
+        upload(busy,1,20,true);
+        long version=accept(busy,id);
+        eligibility.setDisabled(Long.parseLong(uid(busy)),true,"临时停派");
+        assertFalse(auth.user(busy).online());
+        assertEquals("BUSY",call(busy,get("/api/work-status"),null,200).at("/data/workStatus").asText());
+        assertEquals(uid(busy),active(id).driverId());
+        call(rider,post("/api/order/"+id+"/cancel"),Map.of("expectedVersion",version),200);
+        assertEquals("OFFLINE",call(busy,get("/api/work-status"),null,200).at("/data/workStatus").asText());
+        var stats = call(busy,get("/api/bill/statistics"),null,200).path("data");
+        assertEquals(1L,stats.path("todayOrderCount").asLong());
+        assertEquals(1L,stats.path("cancelledCount").asLong());
+        assertEquals(0L,stats.path("todayNetFen").asLong(-1));
+    }
+
+    @Test
+    void missedDispatchRecoversFromPersistentWindowAndManualRenewal() throws Exception {
+        var city=city("RECOVER");
+        var rider=register("recover_pax","PASSENGER");
+        var driver=driver("recover_d",city,"ECONOMY");
+        var id=book(rider,city);
+        db.update("UPDATE t_dispatch_recovery SET until_ms=0, retry_at=0 WHERE order_id=?",id);
+        online(driver);
+        upload(driver,1,15,true);
+        matcher.recover();
+        assertTrue(tasks.findActiveByOrderId(id).isEmpty());
+        // 模拟建单提交后、发送派单请求前进程中断，下一轮由后台扫描原单。
+        db.update("UPDATE t_dispatch_recovery SET until_ms=? WHERE order_id=?",Instant.now().plusSeconds(300).toEpochMilli(),id);
+        matcher.recover();
+        var attempt=active(id);
+        assertEquals(uid(driver),attempt.driverId());
+        matcher.recover();
+        call(rider,post("/api/order/"+id+"/dispatch"),null,200);
+        assertEquals(attempt.attemptId(),active(id).attemptId());
+        assertEquals(1,db.queryForObject("SELECT COUNT(*) FROM t_dispatch_task WHERE order_id=?",Integer.class,id));
+    }
+
+    @Test
+    void concurrentPassengersCannotOccupySameDriver() throws Exception {
+        var city=city("MANY");
+        var driver=driver("many_d",city,"ECONOMY");
+        online(driver);
+        upload(driver,1,15,true);
+        var first=register("many_first","PASSENGER");
+        var second=register("many_second","PASSENGER");
+        CountDownLatch start=new CountDownLatch(1);
+        try (var pool=Executors.newFixedThreadPool(2)) {
+            var a=pool.submit(() -> {start.await();return placeOrder(first,city,LNG,LAT);});
+            var b=pool.submit(() -> {start.await();return placeOrder(second,city,LNG,LAT);});
+            start.countDown();
+            String x=a.get(15,TimeUnit.SECONDS).path("orderId").asText();
+            String y=b.get(15,TimeUnit.SECONDS).path("orderId").asText();
+            assertNotEquals(x,y);
+            assertNotEquals(tasks.findActiveByOrderId(x).isPresent(),tasks.findActiveByOrderId(y).isPresent());
+            assertEquals(1,tasks.findActiveByDriver(uid(driver)).size());
+        }
+    }
 
     @Test
     void rejectsCoarseFixIncludingOldRowsAndMatchesOnlyAfterAccurateUpload() throws Exception {
@@ -95,6 +192,13 @@ class WaitingOrderMatcherTest extends CachedRouteTestSupport {
         upload(second, 2, 15, true);
         assertTrue(tasks.findActiveByOrderId(id).isEmpty());
         assertEquals(2, tasks.triedDrivers(id).size());
+        db.update("UPDATE t_dispatch_task SET responded_at=? WHERE order_id=? AND status='EXPIRED'",
+                Times.toDb(Instant.now().minusSeconds(80)), id);
+        upload(first,3,15,true);
+        assertTrue(tasks.findActiveByOrderId(id).isEmpty());
+        upload(second,3,15,true);
+        assertEquals(uid(second),active(id).driverId());
+        assertTrue(tasks.triedDrivers(id).contains(uid(first)));
     }
 
     @Test
@@ -164,6 +268,7 @@ class WaitingOrderMatcherTest extends CachedRouteTestSupport {
     private String city(String city) {
         pricing.city(city, "西安测试" + city, true);
         pricing.rule(city, "ECONOMY", BigDecimal.TEN, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE);
+        pricing.rule(city, "PREMIUM", BigDecimal.TEN, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE);
         return city;
     }
 
@@ -176,7 +281,9 @@ class WaitingOrderMatcherTest extends CachedRouteTestSupport {
     private String driver(String username, String city, String vehicle) throws Exception {
         String token = register(username, "DRIVER");
         long id = auth.user(token).id();
-        eligibility.approveAndBind(id, "陕A" + String.format("%05d", id), vehicle);
+        String plate = "陕A" + String.format("%05d",id);
+        IdentityFixture.submit(db,id,plate,vehicle,city);
+        eligibility.approveAndBind(id,plate,vehicle);
         call(token, put("/api/city/setting"), Map.of("cityCodes", new String[]{city}, "expectedVersion", 0), 200);
         return token;
     }

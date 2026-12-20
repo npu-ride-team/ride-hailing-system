@@ -1,0 +1,198 @@
+package cn.npu.ride;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.*;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.util.*;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+@SpringBootTest(properties="spring.datasource.url=jdbc:h2:mem:desk;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1")
+@AutoConfigureMockMvc
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@Transactional
+class WorkspaceFlowTest {
+    @Autowired JdbcTemplate db;
+    @Autowired AuthService auth;
+    @Autowired ServiceAreas areas;
+    @Autowired PricingService fares;
+    @Autowired OrderService orders;
+    @Autowired JourneyService journey;
+    @Autowired OrderJournal journal;
+    @Autowired MockMvc mvc;
+    @Autowired ObjectMapper json;
+    private AuthService.User rider,driver,admin,other;
+    private final Map<Long,String> tokens=new HashMap<>();
+
+    @BeforeAll void users() {
+        String password=UUID.randomUUID().toString();
+        auth.bootstrapAdmin("desk_admin",password);
+        rider=auth.register("desk_rider",password,"PASSENGER");
+        driver=auth.register("desk_driver",password,"DRIVER");
+        other=auth.register("desk_other",password,"PASSENGER");
+        for(String name:List.of("desk_rider","desk_driver","desk_other","desk_admin")){
+            var token="Bearer "+auth.login(name,password).get("token");
+            var user=auth.user(token);
+            tokens.put(user.id(),token);
+            if(user.role().equals("ADMIN"))admin=user;
+        }
+    }
+    private com.fasterxml.jackson.databind.JsonNode call(AuthService.User u,MockHttpServletRequestBuilder req,Object body,int code) throws Exception {
+        if(body!=null)req.contentType("application/json").content(json.writeValueAsString(body));
+        var response=mvc.perform(req.header("Authorization",tokens.get(u.id()))).andExpect(status().is(code))
+                .andReturn().getResponse().getContentAsByteArray();
+        return json.readTree(response);
+    }
+    private void order(long id,String status){
+        db.update("""
+                INSERT INTO ride_orders(id,passenger_id,driver_id,city,origin_name,destination_name,distance_km,amount,status)
+                VALUES(?,?,?,'西安','钟楼','南门',2,10,?)
+                """,id,rider.id(),driver.id(),status);
+    }
+
+    @Test void cityLifecycleUsesOnlyRoutableAreasWithSupportedVehicles() throws Exception {
+        var draft=Map.of("code","TESTCD","name","成都","enabled",false,"lng",104.06,"lat",30.67,"radius",50000);
+        var enable=new HashMap<String,Object>(draft);
+        enable.put("enabled",true);
+        call(rider,post("/api/pricing/cities"),draft,403);
+        call(admin,post("/api/pricing/cities"),enable,409);
+        call(admin,post("/api/pricing/cities"),draft,200);
+        assertFalse(areas.one("TESTCD").open());
+        var rule=new HashMap<String,Object>(Map.of("cityCode","TESTCD","vehicleType","LUXURY",
+                "baseAmount",10,"includedKm",2,"perKm",2,"perMinute",0.5));
+        call(admin,post("/api/pricing/rules"),rule,400);
+        rule.put("vehicleType","STANDARD");
+        var preview=call(admin,post("/api/pricing/preview"),Map.of("rule",rule,"minutes",10,"distanceKm",4),200);
+        assertEquals(19,preview.path("total").asInt());
+        assertTrue(fares.rules("TESTCD").isEmpty());
+        call(admin,post("/api/pricing/rules"),rule,200);
+        call(admin,post("/api/pricing/cities"),enable,200);
+        assertTrue(areas.one("TESTCD").open());
+        assertEquals(List.of("STANDARD"),areas.one("TESTCD").carTypes());
+        call(rider,post("/api/pricing/quotes"),Map.of(),410);
+        call(driver,post("/api/pricing/orders/1/settle-and-request"),Map.of(),410);
+        enable.put("enabled",false);
+        enable.put("archived",true);
+        call(admin,post("/api/pricing/cities"),enable,200);
+        assertTrue(areas.one("TESTCD").archived());
+    }
+    @Test void publishedGuidesAndPrivateSavedPlaces() throws Exception {
+        assertFalse(call(rider,get("/api/guides?category=司机&faq=true"),null,200).path("items").isEmpty());
+        var doc=new HashMap<String,Object>(Map.of("category","乘车","faq",true,"title","测试起点","content","点击上车点"));
+        call(rider,post("/api/guides"),doc,403);
+        call(admin,post("/api/guides"),doc,200);
+        assertTrue(call(rider,get("/api/guides?q=测试起点"),null,200).path("items").isEmpty());
+        var draft=call(admin,get("/api/guides?q=测试起点"),null,200).path("items").get(0);
+        doc.put("id",draft.get("id").asLong());
+        doc.put("revision",1);
+        doc.put("published",true);
+        call(admin,post("/api/guides"),doc,200);
+        call(admin,post("/api/guides"),doc,409);
+        assertEquals(1,call(rider,get("/api/guides?q=测试起点&faq=true"),null,200).path("items").size());
+        call(admin,delete("/api/guides/"+doc.get("id")+"?revision=2"),null,409);
+        doc.put("revision",2);
+        doc.put("published",false);
+        call(admin,post("/api/guides"),doc,200);
+        call(admin,delete("/api/guides/"+doc.get("id")+"?revision=3"),null,200);
+        var place=Map.of("city","XIAN","label","家","address","南门","lng",108.94,"lat",34.25);
+        call(rider,post("/api/places"),place,200);
+        call(rider,post("/api/places"),place,200);
+        var places=call(rider,get("/api/places"),null,200);
+        assertEquals(1,places.size());
+        assertTrue(call(other,get("/api/places"),null,200).isEmpty());
+        var path="/api/places/"+places.get(0).get("id").asLong();
+        call(other,delete(path),null,404);
+        call(rider,delete(path),null,200);
+    }
+    @Test void chatSnapshotReviewsAndPrivateNotifications() throws Exception {
+        order(21,"ACCEPTED");
+        journal.record(21,driver.id(),"accept","WAITING",null);
+        var snapshot=db.queryForObject("SELECT display_name FROM ride_parties WHERE order_id=21",String.class);
+        auth.updateNickname(driver,"更名之后");
+        var view=call(rider,get("/api/journeys/21"),null,200);
+        assertEquals(snapshot,view.get("parties").get(0).get("display_name").asText());
+        assertFalse(view.get("parties").get(0).has("phone"));
+        assertFalse(view.get("events").get(0).has("actor_name"));
+        call(other,get("/api/journeys/21"),null,403);
+        call(rider,post("/api/journeys/21/chat"),Map.of("content","我在南门"),200);
+        assertEquals(1,call(driver,get("/api/journeys/21/chat"),null,200).size());
+        call(admin,get("/api/journeys/21/chat"),null,403);
+        var mail=call(driver,get("/api/inbox"),null,200);
+        var path="/api/inbox/"+mail.get("items").get(0).get("id").asLong()+"/read";
+        assertEquals(0,call(other,post(path),null,200).get("count").asInt());
+        assertEquals(1,call(driver,post(path),null,200).get("count").asInt());
+        db.update("UPDATE ride_orders SET status='PAID' WHERE id=21");
+        call(driver,get("/api/journeys/21/chat"),null,403);
+        var review=Map.of("rating",5,"comment","顺利到达");
+        call(rider,post("/api/journeys/21/review"),review,200);
+        call(rider,post("/api/journeys/21/review"),review,409);
+        call(driver,post("/api/journeys/21/review"),review,403);
+    }
+    @Test void pendingWorkIsIndependentOfHistoryPagination() throws Exception {
+        order(1,"PAYMENT_REQUESTED");
+        for(int i=2;i<=106;i++)order(i,"PAID");
+        var todo=call(rider,get("/api/orders?open=true"),null,200);
+        assertEquals(1,todo.size());
+        assertEquals(1,todo.get(0).get("id").asLong());
+        assertEquals(6,call(rider,get("/api/orders?beforeId=7"),null,200).size());
+        call(other,get("/api/operations"),null,403);
+        db.update("UPDATE ride_orders SET updated_at=DATEADD('HOUR',-2,CURRENT_TIMESTAMP) WHERE id=1");
+        assertEquals(1,call(admin,get("/api/operations"),null,200).path("alerts").size());
+        assertEquals(106,call(admin,get("/api/operations"),null,200).path("stats").path("total").asInt());
+        assertEquals(1,call(admin,get("/api/order-history?contact=desk_rider&orderId=1"),null,200).path("items").size());
+        db.update("UPDATE ride_orders SET created_at=DATEADD('MONTH',-13,CURRENT_TIMESTAMP) WHERE id IN (1,2)");
+        for (String prefix : List.of("/api/orders/", "/api/journeys/")) {
+            call(rider,get(prefix+"1"),null,200);
+            call(rider,get(prefix+"2"),null,404);
+            call(admin,get(prefix+"2"),null,200);
+        }
+        assertEquals(1,call(rider,get("/api/order-history?orderId=1"),null,200).path("items").size());
+        assertEquals(0,call(rider,get("/api/order-history?orderId=2"),null,200).path("items").size());
+    }
+    @Test void disputedBillIsCorrectedOnceAndNeverOverwritesPayment() throws Exception {
+        order(31,"PAYMENT_REQUESTED");
+        var rule=db.queryForObject("SELECT MIN(id) FROM fare_rules WHERE city_code='XIAN'",Long.class);
+        db.update("""
+                INSERT INTO fare_quotes(id,owner_id,rule_id,route_id,distance_km,duration_minutes,amount,expires_at)
+                VALUES('case-q',?,?,'route',2,4,10,CURRENT_TIMESTAMP)
+                """,rider.id(),rule);
+        db.update("INSERT INTO fare_order_quotes(order_id,quote_id) VALUES(31,'case-q')");
+        db.update("""
+                INSERT INTO fare_bills(id,order_id,quote_id,rule_id,distance_km,duration_minutes,amount)
+                VALUES('case-b',31,'case-q',?,2,4,10)
+                """,rule);
+        call(rider,post("/api/journeys/31/cases"),Map.of("category","BILL","note","请核对"),200);
+        var issues=call(admin,get("/api/operations"),null,200).path("cases");
+        var path="/api/journeys/31/cases/"+issues.get(0).get("id").asLong();
+        var correction=Map.of("result","CORRECTED","note","复核优惠差额","amount",9);
+        call(driver,post(path),correction,403);
+        call(admin,post(path),correction,200);
+        call(admin,post(path),correction,409);
+        assertEquals(new BigDecimal("9.00"),orders.detail(rider,31).get("amount"));
+        assertEquals(new BigDecimal("10.00"),db.queryForObject("SELECT previous_amount FROM ride_cases WHERE order_id=31",BigDecimal.class));
+        db.update("UPDATE ride_orders SET status='PAID' WHERE id=31");
+        journey.submit(rider,31,"BILL","已付复核");
+        var key=db.queryForObject("SELECT id FROM ride_cases WHERE order_id=31 AND state='OPEN'",Long.class);
+        call(admin,post("/api/journeys/31/cases/"+key),correction,409);
+    }
+    @Test void incidentClosureIsRoleAndVersionProtected() throws Exception {
+        order(41,"IN_PROGRESS");
+        journey.submit(driver,41,"INCIDENT","车辆故障");
+        var data=Map.of("reason","双方已确认提前送达","version",0);
+        call(driver,post("/api/journeys/41/interrupt"),data,403);
+        call(admin,post("/api/journeys/41/interrupt"),Map.of("version",1,"reason","重复确认"),409);
+        call(admin,post("/api/journeys/41/interrupt"),data,200);
+        var info=call(admin,get("/api/journeys/41"),null,200);
+        assertEquals("FINISHED",info.path("order").path("status").asText());
+        assertTrue(info.path("events").toString().contains("双方已确认提前送达"));
+    }
+}

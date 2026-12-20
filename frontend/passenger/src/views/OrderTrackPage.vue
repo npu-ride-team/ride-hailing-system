@@ -5,6 +5,7 @@ import { MapCanvas, amapConfigured } from '@rh/map';
 import { RhButton, RhIcon, RhStops, toast } from '@rh/ui-mobile';
 import { ApiError, http, humanize, type ApiEnvelope, type TrackView } from '@rh/api';
 import { awaitingResult, canCancel, cancelPath, tripStates, canPay, historyUrl, paymentHint, type Order } from '../useBooking';
+import LiveFare from './LiveFare.vue';
 import TrackDiagram from './TrackDiagram.vue';
 
 // C 的行程进度和车辆跟踪适配统一订单查询。轨迹仅展示定位记录，费用以 D 的账单为准。
@@ -160,7 +161,7 @@ onBeforeUnmount(() => { ++epoch; stopPolling(); });
           <template #destination>{{ order.destination_name }}</template>
         </RhStops>
         <div class="meta">
-          <span v-if="order.driver_id">司机 #{{ order.driver_id }}</span>
+          <a v-if="order.driver_id" :href="'/journey.html?id='+order.id">{{ order.driver_display || '司机 #'+order.driver_id }} {{ order.plate_no }} · 行程详情与联系</a>
           <span v-if="trackError" role="alert">{{ trackError }}</span>
           <span v-else-if="track">已记录 {{ track.totalPoints }} 个轨迹点{{ track.sampled ? '（已抽样）' : '' }}</span>
           <span v-if="driverPoint">上报于 {{ new Date(driverPoint.collectedAt).toLocaleString('zh-CN') }}</span>
@@ -182,6 +183,7 @@ onBeforeUnmount(() => { ++epoch; stopPolling(); });
           <button @click="index = null">最新</button>
         </label>
         <div class="actions">
+          <LiveFare v-if="order.status==='IN_PROGRESS'" :id="order.id" />
           <a v-if="canPay(order)" class="pay-order" :href="'/finance.html?orderId=' + order.id">
             {{ awaitingResult(order) ? '查询支付结果' : '核对账单并支付' }}
           </a>

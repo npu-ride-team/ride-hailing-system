@@ -17,6 +17,8 @@ export interface PrimaryAction {
 interface DriverStats {
   todayOrderCount: number;
   todayIncomeFen: number;
+  todayRefundFen: number;
+  todayNetFen: number;
   cancelledCount: number;
   onlineSeconds: number;
 }
@@ -27,6 +29,9 @@ interface Eligibility {
   disabledReason?: string;
   plateNo?: string;
   vehicleType?: string;
+  cityCode?: string;
+  reviewState?: string;
+  feedback?: string;
 }
 
 /**
@@ -157,17 +162,25 @@ export const useWorkbench = defineStore('workbench', () => {
   }
 
   const goOnline = () => setOnlineTarget(true);
-  const goOffline = () => setOnlineTarget(false);
+  function goOffline() {
+    if (!window.confirm('确认收车？收车后将暂停接收新订单。')) return;
+    return setOnlineTarget(false);
+  }
+
+  const cityIssues = ref<{ cityCode: string; reason: string }[]>([]);
 
   async function setCities(cityCodes: string[]) {
     if (actionPending.value) return false;
     actionPending.value = true;
     try {
-      await put('/api/city/setting', {
+      cityIssues.value = [];
+      const result = await put<{ ignored: typeof cityIssues.value }>('/api/city/setting', {
         cityCodes,
         expectedVersion: workStatus.value?.version ?? 0,
       });
-      toast('运营城市已保存', 'success');
+      cityIssues.value = result.ignored;
+      if (result.ignored.length) toast('部分城市未能保存，请核对下方提示', 'info');
+      else toast('运营城市已保存', 'success');
       await refresh();
       return true;
     } catch (error) {
@@ -261,7 +274,7 @@ export const useWorkbench = defineStore('workbench', () => {
         action,
         expectedVersion: current.version,
       });
-      toast(result.status === 6 ? '已到达目的地，请核对实际行程并结算' : `已${actionLabel(action)}`, 'success');
+      toast(result.status === 6 ? '已自动出账，请核对行程后收款' : `已${actionLabel(action)}`, 'success');
       await refresh();
     } catch (error) {
       // 绝不乐观推进：失败一律以服务端为准
@@ -328,6 +341,7 @@ export const useWorkbench = defineStore('workbench', () => {
     goOnline,
     goOffline,
     setCities,
+    cityIssues,
     acceptTask,
     cancelCurrent,
     rejectTask,

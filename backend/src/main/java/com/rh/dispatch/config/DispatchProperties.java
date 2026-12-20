@@ -34,6 +34,17 @@ public class DispatchProperties {
         this.arrivalRadiusMeters = arrivalRadiusMeters;
     }
 
+    /** 漏接司机冷却、自动补派窗口和司机心跳失效时限。 */
+    private int missedCooldownSeconds = 60;
+    private int matchingWindowSeconds = 300;
+    private int heartbeatTimeoutSeconds = 90;
+    public int getMissedCooldownSeconds() { return missedCooldownSeconds; }
+    public int getMatchingWindowSeconds() { return matchingWindowSeconds; }
+    public int getHeartbeatTimeoutSeconds() { return heartbeatTimeoutSeconds; }
+    public void setMissedCooldownSeconds(int seconds) { missedCooldownSeconds = Math.max(1, seconds); }
+    public void setMatchingWindowSeconds(int seconds) { matchingWindowSeconds = Math.max(1, seconds); }
+    public void setHeartbeatTimeoutSeconds(int seconds) { heartbeatTimeoutSeconds = Math.max(30, seconds); }
+
     /** 轨迹最多返回点数（抽稀后）。 */
     private int trackMaxPoints = 500;
 

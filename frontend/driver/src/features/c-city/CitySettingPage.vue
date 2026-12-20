@@ -19,6 +19,11 @@ const selected = ref<string[]>([]);
 const loading = ref(true);
 const degraded = ref(false);
 
+const reasons: Record<string,string> = {
+  VEHICLE_CITY_UNSUPPORTED: '不在车辆允许的运营范围内',
+  CAR_TYPE_UNSUPPORTED: '暂未开通当前车型',
+  CITY_NOT_OPEN: '暂未开通',
+};
 const selectedCount = computed(() => selected.value.length);
 
 watch(() => workbench.workStatus, (value, previous) => {
@@ -63,7 +68,7 @@ async function save() {
 
   selected.value = [...(workbench.workStatus?.operatingCityCodes ?? [])];
 
-  void router.push('/workbench');
+  if (!workbench.cityIssues.length) void router.push('/workbench');
 }
 </script>
 
@@ -83,12 +88,13 @@ async function save() {
         class="city-list__item"
         :class="{ 'city-list__item--active': selected.includes(city.cityCode) }"
       >
-        <button :disabled="!city.opened && !selected.includes(city.cityCode)" :aria-pressed="selected.includes(city.cityCode)" @click="toggle(city.cityCode)">
+        <button :disabled="(!city.opened || (!!workbench.eligibility?.cityCode && workbench.eligibility.cityCode !== city.cityCode)) && !selected.includes(city.cityCode)" :aria-pressed="selected.includes(city.cityCode)" @click="toggle(city.cityCode)">
           <div>
             <p class="city-list__name">{{ city.name }}</p>
             <p class="muted">
               {{ city.cityCode }}
               <span v-if="!city.opened"> · 未开通</span>
+              <span v-else-if="workbench.eligibility?.cityCode && workbench.eligibility.cityCode !== city.cityCode"> · 车辆不可运营</span>
             </p>
           </div>
           <i class="city-list__check" />
@@ -96,6 +102,9 @@ async function save() {
       </li>
     </ul>
 
+    <p v-for="issue in workbench.cityIssues" :key="issue.cityCode" role="status" class="cities__note">
+      {{ cities.find(c => c.cityCode === issue.cityCode)?.name || issue.cityCode }}未保存，{{ reasons[issue.reason] || '请核对开通状态' }}。
+    </p>
     <footer class="cities__footer">
       <p class="muted">已选 {{ selectedCount }} 个城市</p>
       <RhButton :disabled="!workbench.workStatus || loading" :loading="workbench.actionPending" @click="save">保存</RhButton>

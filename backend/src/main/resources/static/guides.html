@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>用户指南 · 行间</title>
+  <link rel="stylesheet" href="/app.css">
+  <link rel="stylesheet" href="/desk.css">
+</head>
+<body>
+<header id="appHeader" hidden></header>
+<main class="container">
+  <div id="notice" role="status"></div>
+  <section id="workspace" class="desk" hidden>
+
+    <div class="strip"><h1>用户指南</h1><button id="add" hidden>新建指南</button></div>
+    <article id="editor" hidden>
+      <form id="edit">
+        <div class="fields">
+          <label>分类<input name="category" required maxlength="32" placeholder="如叫车与行程"></label>
+          <label>标题<input name="title" required maxlength="90"></label>
+        </div>
+        <label>正文<textarea name="content" required maxlength="5000"></textarea></label>
+        <div class="actions">
+          <label><input type="checkbox" name="faq">常见问题</label>
+          <label><input type="checkbox" name="published">发布</label>
+          <button>保存</button><button id="dismiss" type="button" class="secondary">取消</button>
+        </div>
+      </form>
+    </article>
+    <article>
+      <form id="query" class="fields">
+        <label>分类<select name="category"></select></label>
+        <label>查找指南<input name="q" maxlength="100" type="search" placeholder="标题或内容"></label>
+        <label>范围<select name="faq"><option value="false">所有条目</option><option value="true">常见问题</option></select></label>
+        <button>查询</button>
+      </form>
+      <div id="articles"></div><div id="pages" class="actions"></div>
+    </article>
+  </section>
+</main>
+<script src="/ui.js"></script>
+<script src="/desk.js"></script>
+<script src="/guides.js"></script>
+</body></html>

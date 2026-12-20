@@ -53,6 +53,14 @@ public class OnlineDurationRepository {
                 reason, driverId);
     }
 
+    public String latestClosure(String driverId) {
+        var reasons = jdbcTemplate.queryForList("""
+                SELECT close_reason FROM t_driver_online_duration
+                WHERE driver_id=? ORDER BY id DESC LIMIT 1
+                """,String.class,driverId);
+        return reasons.isEmpty() ? null : reasons.get(0);
+    }
+
     public List<Session> findOverlapping(String driverId, Instant from, Instant to) {
         return jdbcTemplate.query("""
                         SELECT started_at, ended_at FROM t_driver_online_duration

@@ -145,6 +145,7 @@ class DispatchReassignTest extends CachedRouteTestSupport {
 
     private Driver online(String name, double lng) throws Exception {
         long id = auth.register(name, PASSWORD, "DRIVER").id();
+        IdentityFixture.submit(db,id,"陕D" + String.format("%05d", id),"ECONOMY");
         call(admin, post("/api/admin/drivers/" + id + "/approve"),
                 Map.of("plateNo", "陕D" + String.format("%05d", id), "vehicleType", "ECONOMY"), 200);
         String token = login(name);

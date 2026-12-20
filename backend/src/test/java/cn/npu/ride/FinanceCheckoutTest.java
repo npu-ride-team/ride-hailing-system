@@ -39,6 +39,7 @@ class FinanceCheckoutTest extends CachedRouteFixture {
         String suffix = UUID.randomUUID().toString().replace("-", "");
         passenger = auth.register("rider_" + suffix, PASSWORD, "PASSENGER");
         driver = auth.register("driver_" + suffix, PASSWORD, "DRIVER");
+        IdentityFixture.submit(db, driver.id(), "陕B" + String.format("%05d",driver.id()), "STANDARD");
         eligibility.approveAndBind(driver.id(), "陕B" + String.format("%05d",driver.id()), "STANDARD");
         driver = auth.find(driver.id());
         auth.bootstrapAdmin("checkout_admin", PASSWORD);

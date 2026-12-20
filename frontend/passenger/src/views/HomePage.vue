@@ -5,6 +5,8 @@ import { RhButton, RhIcon, RhSheet, RhStops } from '@rh/ui-mobile';
 import { formatDistance, formatDuration } from '@rh/tokens';
 import { useBooking, tripStates, vehicleNames, canCancel, awaitingResult, historyUrl, canPay, paymentHint } from '../useBooking';
 import { useMapTrip } from '../useMapTrip';
+import LiveFare from './LiveFare.vue';
+import type { SavedPlace } from '../useBooking';
 import TrackDiagram from './TrackDiagram.vue';
 
 const integrated = import.meta.env.BASE_URL === '/passenger/';
@@ -16,8 +18,21 @@ const { origin, destination, hasOrigin, center, routeInfo, routing, locating, lo
   relocate, openSearch, search, pick, swapStops, planRoute, clearDestination } = useMapTrip(locate);
 const {
   passenger, hasSession, busy, error, syncError, cities, city, vehicles, vehicle, quote, current, unpaid, waitingPlan,
-  dispatchHint, cancelledByOther, track, canBook, login, logout, restore, refresh, estimate, orderAction, reloadFares, changeCity,
+  dispatchHint, cancelledByOther, track, canBook, login, logout, restore, refresh, estimate, orderAction, reloadFares, changeCity, saved,savePlace,removePlace,
 } = useBooking(routeInfo, origin, destination);
+const searchCity=ref('');
+const foundCities=computed(()=>cities.value.filter(c=>(c.code+c.name).toLowerCase().includes(searchCity.value.trim().toLowerCase())));
+const cityPlaces=computed(()=>saved.value.filter(p=>p.city_code===city.value));
+const placeLabel=ref('家');
+const saveEnd=ref(true);
+function choosePlace(place:SavedPlace,start:boolean) {
+  editingOrigin.value=start;
+  pick({name:place.address,address:'',lng:String(place.lng),lat:String(place.lat)});
+}
+function storePlace() {
+  if(cityPlaces.value.some(p=>p.label===placeLabel.value.trim()) && !confirm('替换同名地址？'))return;
+  void savePlace(placeLabel.value,saveEnd.value);
+}
 const lastFix = computed(() => track.value?.points.at(-1));
 const trace = computed<[number, number][]>(() => track.value?.points.map(p => [Number(p.lng), Number(p.lat)]) ?? []);
 const planned = computed(() => !current.value || current.value.status === 'WAITING');
@@ -35,6 +50,8 @@ async function signIn() {
 const money = (amount: number) => '¥' + Number(amount).toFixed(2);
 const mapCenter = computed<[number, number]>(() => {
   const o = current.value;
+  const area=cities.value.find(c=>c.code===city.value);
+  if(!o && !hasOrigin.value && area?.lng && area?.lat)return [area.lng,area.lat];
   return o && o.origin_lng != null && o.origin_lat != null ? [o.origin_lng, o.origin_lat] : center.value;
 });
 const cityName = computed(() => cities.value.find(c => c.code === city.value)?.name);
@@ -127,9 +144,11 @@ watch([passenger, busy, current], () => {
             <span v-if="current.city">{{ current.city }} · </span>
             <span v-if="current.vehicle_type">{{ vehicleNames[current.vehicle_type] || current.vehicle_type }} · </span>
             {{ current.distance_km }} 公里 · 预估 {{ money(current.amount) }}
-            <span v-if="current.driver_id"> · 司机 #{{ current.driver_id }}</span>
+            <span v-if="current.driver_id"> · {{ current.driver_display || '司机 #'+current.driver_id }} {{ current.plate_no }} {{ current.vehicle_info }}</span>
           </p>
           <p v-if="current.status === 'WAITING' && dispatchHint">{{ dispatchHint }}</p>
+          <LiveFare v-if="current.status==='IN_PROGRESS'" :id="current.id" />
+          <a v-if="current.driver_id" :href="'/journey.html?id='+current.id">司机资料与联系 · 上报异常 →</a>
           <p v-if="lastFix">司机最近上报 {{ new Date(lastFix.collectedAt).toLocaleTimeString('zh-CN') }}</p>
           <router-link id="track-trip" :to="'/track/' + current.id">查看进度与车辆轨迹 →</router-link>
           <div class="row" v-if="canCancel(current.status)">
@@ -147,6 +166,27 @@ watch([passenger, busy, current], () => {
           <router-link v-else :to="'/track/' + o.id">查看进度</router-link>
         </div>
         <template v-if="!current">
+        <details v-if="passenger" class="shortcuts">
+          <summary>切换城市 · 常用地址</summary>
+          <input v-model="searchCity" type="search" placeholder="输入城市名称或编码" aria-label="搜索开通城市" />
+          <div class="row" v-if="searchCity">
+            <button v-for="c in foundCities" :key="c.code" :disabled="busy" @click="city=c.code; changeCity(); searchCity=''">{{ c.name }}</button>
+            <small v-if="!foundCities.length">暂无匹配的已开通城市</small>
+          </div>
+          <div v-for="p in cityPlaces" :key="p.id">
+            <small>{{ p.label }} · {{ p.address }}</small>
+            <div class="row">
+              <button @click="choosePlace(p,true)">设为起点</button>
+              <button @click="choosePlace(p,false)">设为终点</button>
+              <button :disabled="busy" @click="removePlace(p.id)">移除</button>
+            </div>
+          </div>
+          <form class="row" @submit.prevent="storePlace">
+            <input v-model="placeLabel" aria-label="常用地址名称" required maxlength="18" placeholder="家、学校或公司">
+            <select v-model="saveEnd" aria-label="保存哪个地点"><option :value="false">上车点</option><option :value="true">目的地</option></select>
+            <button :disabled="busy || (saveEnd ? !destination : !hasOrigin)">保存地址</button>
+          </form>
+        </details>
         <div v-if="passenger" class="row fares">
           <select id="fare-city" v-model="city" aria-label="出发城市" :disabled="busy" @change="changeCity">
             <option v-for="c in cities" :key="c.code" :value="c.code">{{ c.name }}</option>
@@ -203,6 +243,10 @@ watch([passenger, busy, current], () => {
           <strong>预估 {{ money(quote.amount) }}</strong>
           <small>有效至 {{ new Date(quote.expires_at).toLocaleTimeString('zh-CN', { hour12: false }) }}</small>
         </div>
+        <small v-if="quote?.details" class="breakdown">
+          起步 {{ money(quote.details.base) }}（含 {{ quote.details.includedKm }} 公里） ·
+          里程 {{ money(quote.details.mileage) }} · 时长 {{ money(quote.details.time) }} · 规则 V{{ quote.details.ruleVersion }}
+        </small>
         <div class="actions">
           <template v-if="routeInfo">
             <RhButton v-if="!hasSession && !integrated" @click="loginOpen = true">登录后预估车费</RhButton>
@@ -488,4 +532,13 @@ footer {
   .estimate { font-size: 13px; }
   footer { padding: 12px 18px calc(12px + var(--rh-safe-bottom)); }
 }
+.shortcuts {padding:8px 0;font-size:13px;}
+.shortcuts summary {cursor:pointer;color:#5a676c;}
+.shortcuts .row {display:flex;align-items:center;flex-wrap:wrap;margin:8px 0;gap:7px;}
+.shortcuts input,.shortcuts select,.shortcuts button {padding:8px;border:1px solid #dddfde;border-radius:7px;color:#233d4a;background:white;font:inherit;}
+.shortcuts input {width:100%;margin:6px 0;}
+.shortcuts form input {min-width:65px;width:30%;flex:1;}
+.shortcuts button {color:#ab3e28;cursor:pointer;}
+.shortcuts button:disabled {opacity:.55;}
+.breakdown {display:block;margin:6px 0;color:#5b6970;}
 </style>

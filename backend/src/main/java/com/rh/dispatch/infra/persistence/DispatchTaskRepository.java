@@ -1,6 +1,7 @@
 package com.rh.dispatch.infra.persistence;
 
 import com.rh.common.time.Times;
+import com.rh.dispatch.config.DispatchProperties;
 import com.rh.dispatch.domain.model.DispatchTask;
 import com.rh.dispatch.domain.model.TaskStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -23,7 +24,10 @@ public class DispatchTaskRepository {
 
     private final JdbcTemplate jdbcTemplate;
 
-    public DispatchTaskRepository(JdbcTemplate jdbcTemplate) {
+    private final DispatchProperties properties;
+
+    public DispatchTaskRepository(JdbcTemplate jdbcTemplate, DispatchProperties properties) {
+        this.properties = properties;
         this.jdbcTemplate = jdbcTemplate;
     }
 
@@ -73,9 +77,18 @@ public class DispatchTaskRepository {
                 """, orderId, passengerId).isEmpty();
     }
 
+    public boolean windowExpired(String orderId) {
+        return !jdbcTemplate.queryForList(
+                "SELECT order_id FROM t_dispatch_recovery WHERE order_id=? AND until_ms<=?",
+                orderId,Instant.now().toEpochMilli()).isEmpty();
+    }
+
     public List<String> triedDrivers(String orderId) {
         return jdbcTemplate.queryForList(
-                "SELECT driver_id FROM t_dispatch_task WHERE order_id=? ORDER BY round", String.class, orderId);
+                """
+                SELECT DISTINCT driver_id FROM t_dispatch_task WHERE order_id=?
+                AND (status='REJECTED' OR active_flag=1 OR (status='EXPIRED' AND responded_at>?))
+                """, String.class, orderId, Times.toDb(Instant.now().minusSeconds(properties.getMissedCooldownSeconds())));
     }
 
     /** 每轮从原始报价读取车型，不能信任重新派单时客户端提交的车型。 */

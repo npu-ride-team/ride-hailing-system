@@ -89,15 +89,22 @@ class QuotedDispatchTest extends CachedRouteTestSupport {
         assertEquals(6, act(driver, id, version, "ARRIVE_DEST", 200).at("/data/status").asInt());
         assertEquals("ONLINE", call(driver, get("/api/work-status"), null, 200)
                 .at("/data/workStatus").asText());
-        assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM fare_bills", Integer.class));
+        assertEquals(1, db.queryForObject("SELECT COUNT(*) FROM fare_bills", Integer.class));
+        var meter = call(pax, get("/api/orders/" + id + "/meter"), null, 200);
+        assertEquals(3,meter.get("firstSeq").asLong());
+        assertEquals(4,meter.get("lastSeq").asLong());
+        assertEquals(2,meter.get("samples").asInt());
+        assertTrue(meter.get("distanceMeters").asLong()>1000);
+        call(first,get("/api/orders/"+id+"/meter"),null,403);
         String settlement = "/api/pricing/orders/" + id + "/settle-and-request";
         var actual = Map.of("distanceKm", 8, "durationMinutes", 15);
-        call(first, post(settlement), actual, 403);
-        call(driver, post(settlement), actual, 200);
-        call(driver, post(settlement), actual, 200);
+        call(first, post(settlement), actual, 410);
+        call(driver, post(settlement), actual, 410);
+        call(first, post("/api/orders/"+id+"/request-payment"), null, 403);
+        call(driver, post("/api/orders/"+id+"/request-payment"), null, 200);
         assertEquals(1, db.queryForObject("SELECT COUNT(*) FROM fare_bills", Integer.class));
         assertEquals(7, call(driver, get("/api/order/" + id), null, 200).at("/data/status").asInt());
-        assertEquals(20, call(pax, get("/api/orders/" + id), null, 200).get("amount").asInt());
+        assertEquals(10, call(pax, get("/api/orders/" + id), null, 200).get("amount").asInt());
     }
 
     private JsonNode currentTask(String driver) throws Exception {
@@ -114,6 +121,7 @@ class QuotedDispatchTest extends CachedRouteTestSupport {
 
     private String online(String admin, String username, double lng) throws Exception {
         long driver = auth.register(username, PASSWORD, "DRIVER").id();
+        IdentityFixture.submit(db,driver,"陕D" + String.format("%05d", driver),"ECONOMY");
         call(admin, post("/api/admin/drivers/" + driver + "/approve"),
                 Map.of("plateNo", "陕D" + String.format("%05d", driver), "vehicleType", "ECONOMY"), 200);
         String token = login(username);

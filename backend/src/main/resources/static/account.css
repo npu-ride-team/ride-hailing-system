@@ -177,6 +177,17 @@
   max-width: 900px;
   margin: auto;
 }
+.code-line, .avatar-row { display:flex; align-items:center; gap:10px; margin-bottom:12px }
+.code-line input { flex:1; min-width:0; width:0 }
+.code-line button { white-space:nowrap; padding-inline:12px }
+.avatar-row img { object-fit:cover; border-radius:50% }
+#cropper { width:min(385px,95vw); padding:22px; border-radius:16px; border:1px solid var(--line) }
+#cropper::backdrop { background:#15253875 }
+#cropper label { display:flex; align-items:center; gap:18px; margin:10px 0 }
+#cropper input { flex:1; width:0; accent-color:var(--primary) }
+#preview { display:block; width:min(275px,100%); margin:auto; aspect-ratio:1; border-radius:4px }
+#smsStatus.error { color:var(--pressed) }
+.change-mode { flex-wrap:wrap }
 .account-columns {
   display: grid;
   grid-template-columns: 1fr 1.14fr;

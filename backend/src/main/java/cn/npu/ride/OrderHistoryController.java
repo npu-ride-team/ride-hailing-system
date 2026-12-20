@@ -23,10 +23,12 @@ public class OrderHistoryController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
             @RequestParam(required = false) String passenger,
+            @RequestParam(required = false) Long participant,
+            @RequestParam(required = false) String contact,
             @RequestParam(required = false) Long orderId,
             @RequestParam(required = false) Long beforeId,
             @RequestParam(defaultValue = "20") int limit) {
-        return history.list(auth.user(bearer), status, from, to, passenger, orderId, beforeId, limit);
+        return history.search(auth.user(bearer), status, from, to, passenger, orderId, beforeId, limit,participant,contact);
     }
 
     @GetMapping("/{id}")

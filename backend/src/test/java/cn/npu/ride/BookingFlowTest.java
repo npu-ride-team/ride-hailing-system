@@ -20,6 +20,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "spring.data.redis.port=1"})
 @AutoConfigureMockMvc
 class BookingFlowTest extends CachedRouteTestSupport {
+    @Autowired org.springframework.jdbc.core.JdbcTemplate db;
     @Autowired MockMvc http;
     @Autowired ObjectMapper json;
     @Autowired AuthService auth;
@@ -81,9 +82,10 @@ class BookingFlowTest extends CachedRouteTestSupport {
         assertEquals(6,action(d,id,"ARRIVE_DEST",5,200).path("status").asInt());
         var paymentAction=call(d,get("/api/order/"+id+"/actions"),null,200).get(0);
         assertEquals("REQUEST_PAY",paymentAction.path("action").asText());
-        assertFalse(paymentAction.path("allowed").asBoolean());
-        assertEquals("/api/pricing/orders/"+id+"/settle-and-request",paymentAction.path("settlementPath").asText());
-        call(d,post("/api/pricing/orders/"+id+"/settle-and-request"),Map.of("distanceKm",1.5,"durationMinutes",6),200);
+        assertTrue(paymentAction.path("allowed").asBoolean());
+        assertFalse(paymentAction.has("settlementPath"));
+        call(d,post("/api/pricing/orders/"+id+"/settle-and-request"),Map.of("distanceKm",1.5,"durationMinutes",6),410);
+        assertEquals(7,action(d,id,"REQUEST_PAY",6,200).path("status").asInt());
         assertEquals(7,call(p,get("/api/order/current"),null,200).path("status").asInt());
         var pay=Map.of("requestKey","pay-1","channel","ALIPAY","outcome","SUCCESS");
         for (int i=0;i<2;i++) call(p,post("/api/finance/orders/"+id+"/payments"),pay,200);
@@ -92,6 +94,9 @@ class BookingFlowTest extends CachedRouteTestSupport {
         call(admin,post("/api/finance/orders/"+id+"/refunds"),Map.of("amount",2,"reason","测试退款",
                 "password",PASSWORD,"requestKey","refund-1"),200);
         var detail=call(admin,get("/dev-api/order/detail?orderId="+id),null,200);
+        var stats=call(d,get("/api/bill/statistics"),null,200);
+        assertEquals(200,stats.path("todayRefundFen").asInt());
+        assertEquals(800,stats.path("todayNetFen").asInt());
         assertEquals(8,detail.path("status").asInt());
         assertEquals(8,detail.path("version").asInt());
         assertEquals(1,detail.path("payments").size());
@@ -103,8 +108,27 @@ class BookingFlowTest extends CachedRouteTestSupport {
         offline(d);
     }
 
+    @Test void adminInterruptGeneratesOnePayableBillEvenIfDriverIsUnreachable() throws Exception {
+        String p=user("PASSENGER"), d=user("DRIVER"), admin=user("ADMIN");
+        String id=create(p,booking(p),200).path("orderId").asText();
+        online(d);
+        call(p,post("/api/order/"+id+"/dispatch"),null,200);
+        action(d,id,"ACCEPT",1,200);
+        action(d,id,"DEPART_PICKUP",2,200);
+        action(d,id,"ARRIVE_PICKUP",3,200);
+        action(d,id,"BOARD",4,200);
+        var incident=Map.of("version",5,"reason","司机失联，已核实提前结束");
+        call(admin,post("/api/journeys/"+id+"/interrupt"),incident,200);
+        call(admin,post("/api/journeys/"+id+"/interrupt"),incident,409);
+        assertEquals(7,call(p,get("/api/order/current"),null,200).path("status").asInt());
+        call(p,post("/api/finance/orders/"+id+"/payments"),
+                Map.of("requestKey","interrupt-pay","channel","ALIPAY","outcome","SUCCESS"),200);
+        offline(d);
+    }
+
     void online(String d) throws Exception {
         long id = auth.user(d).id();
+        IdentityFixture.submit(db, id, "陕B" + String.format("%05d",id), "ECONOMY");
         eligibility.approveAndBind(id, "陕B" + String.format("%05d",id), "ECONOMY");
         call(d,put("/api/city/setting"),Map.of("cityCodes",new String[]{"XIAN"},"expectedVersion",0),200);
         call(d,post("/api/point/upload"),Map.of("lng",108.940174,"lat",34.341568,"seq",1,"accuracyM",20),200);
@@ -195,12 +219,18 @@ class BookingFlowTest extends CachedRouteTestSupport {
         call(other,post("/api/order/"+id+"/cancel"),Map.of("expectedVersion",1),403);
         call(p,get("/dev-api/order/list"),null,403);
         call(p,get("/api/order/get-all-orders?size=101"),null,400);
-        call(p,get("/api/order/get-all-orders?startDate=2020-01-01"),null,400);
+        call(p,get("/api/order/get-all-orders?startDate=2020-01-01&endDate=2019-12-31"),null,400);
+        assertEquals(1,call(p,get("/api/order/get-all-orders?startDate=2020-01-01"),null,200).path("total").asInt());
         call(admin,put("/dev-api/order/status"),Map.of("orderId",id,"targetStatus",8,"expectedVersion",1,"reason","错误"),409);
         call(admin,put("/dev-api/order/status"),Map.of("orderId",id,"targetStatus",9,"expectedVersion",1,"reason","异常"),200);
         call(p,post("/api/order/"+id+"/dispatch"),null,409);
         assertEquals(9,create(p,b,200).path("status").asInt());
         assertEquals(1,call(admin,get("/dev-api/order/list?orderNo="+id+"&statusGroup=CANCELLED"),null,200).path("total").asInt());
         assertEquals(0,call(other,get("/api/order/get-all-orders"),null,200).path("total").asInt());
+        // 超出12个月的用户查询自动截断，管理员仍可按原订单号审计。
+        db.update("UPDATE ride_orders SET created_at=? WHERE id=?",
+                java.sql.Timestamp.from(java.time.Instant.now().minus(400,java.time.temporal.ChronoUnit.DAYS)),id);
+        assertEquals(0,call(p,get("/api/order/get-all-orders?startDate=2020-01-01"),null,200).path("total").asInt());
+        assertEquals(1,call(admin,get("/dev-api/order/list?orderNo="+id),null,200).path("total").asInt());
     }
 }

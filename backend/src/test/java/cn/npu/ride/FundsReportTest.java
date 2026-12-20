@@ -77,6 +77,24 @@ class FundsReportTest extends CachedRouteFixture {
     }
 
     @Test
+    void correctionsAppearSeparatelyAndRequireAnAuditTrail() throws Exception {
+        pricing.settleAndRequest(driver, order, BigDecimal.TEN, BigDecimal.TEN);
+        var path = trip + "/explanation";
+        var token = bearer(rider);
+        db.update("UPDATE fare_bills SET amount=27 WHERE order_id=?", order);
+        db.update("UPDATE ride_orders SET amount=27 WHERE id=?", order);
+        http.perform(get(path).header("Authorization", token)).andExpect(status().isConflict());
+        db.update("""
+                INSERT INTO ride_cases(order_id,submitter,category,note,state,previous_amount,revised_amount,closed_at)
+                VALUES (?,?,'BILL','更正账单','CORRECTED',29.45,27,CURRENT_TIMESTAMP)
+                """, order, rider.id());
+        http.perform(get(path).header("Authorization", token)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.bill.amountFen").value(2700))
+                .andExpect(jsonPath("$.bill.timeFen").value(550))
+                .andExpect(jsonPath("$.change.adjustmentFen").value(-245));
+    }
+
+    @Test
     void reportsFollowLedgerDatesAndIgnorePendingPayments() throws Exception {
         pricing.settleAndRequest(driver, order, BigDecimal.TEN, BigDecimal.TEN);
         auth.bootstrapAdmin("report_admin", PASSWORD);

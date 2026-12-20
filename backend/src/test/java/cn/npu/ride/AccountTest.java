@@ -21,6 +21,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 })
 @AutoConfigureMockMvc
 class AccountTest {
+    @Autowired org.springframework.jdbc.core.JdbcTemplate db;
     private static final String PASSWORD = "test-password";
     @Autowired MockMvc http;
     @Autowired ObjectMapper json;
@@ -54,6 +55,9 @@ class AccountTest {
         http.perform(get("/api/auth/me").header("Authorization", bearer))
                 .andExpect(jsonPath("$.approved").value(false));
         auth.bootstrapAdmin("review_admin", PASSWORD);
+        http.perform(post(approval).header("Authorization", login("review_admin", PASSWORD)))
+                .andExpect(status().isConflict());
+        IdentityFixture.submit(db,driver.id(),"陕A18290","ECONOMY");
         http.perform(post(approval).header("Authorization", login("review_admin", PASSWORD)))
                 .andExpect(status().isOk());
         http.perform(get("/api/auth/me").header("Authorization", bearer))

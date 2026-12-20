@@ -3,12 +3,13 @@ import { computed } from 'vue'
 import { money } from '../api.js'
 
 const props = defineProps({ explanation: { type: Object, required: true } })
-const feeRows = [
+const feeRows = computed(() => [
   ['起步费', 'baseFen'],
   ['超里程费', 'distanceFen'],
   ['时长费', 'timeFen'],
+  ...(props.explanation.bill.adjustmentFen ? [['账单更正', 'adjustmentFen']] : []),
   ['合计', 'amountFen'],
-]
+])
 const summary = computed(() => {
   const change = props.explanation.change.amountFen
   if (change === 0) return '实际车费与预估相同'

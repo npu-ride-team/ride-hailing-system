@@ -16,6 +16,11 @@
         <div class="account-columns">
           <article>
             <h2>个人资料</h2>
+            <div class="avatar-row">
+              <img id="avatar" width="64" height="64" alt="当前头像" hidden>
+              <button class="secondary" id="chooseAvatar" type="button">更换头像</button>
+              <input hidden type="file" accept="image/png,image/jpeg" id="avatarFile">
+            </div>
             <dl class="account-info">
               <dt>用户名</dt>
               <dd id="username"></dd>
@@ -23,7 +28,9 @@
               <dd id="identifier"></dd>
               <dt>身份</dt>
               <dd id="roleName"></dd>
+              <dt>绑定手机</dt><dd id="currentPhone"></dd>
             </dl>
+            <p><a id="driverDocuments" hidden href="/drivers-docs.html">查看证件与审核进度 →</a></p>
             <form id="profileForm" novalidate method="post">
               <div class="field">
                 <label for="nickname">昵称</label>
@@ -41,7 +48,7 @@
             </form>
           </article>
           <article>
-            <h2>修改密码</h2>
+            <h2 id="passwordTitle">修改密码</h2>
             <form id="passwordForm" novalidate method="post">
               <div class="field">
                 <label for="currentPassword">原密码</label>
@@ -87,11 +94,47 @@
               <p class="hint">修改后，此账号的所有登录会话将失效。</p>
             </form>
           </article>
+          <article>
+            <h2 id="phoneTitle">绑定手机号</h2>
+            <form id="phoneForm" method="post">
+              <div class="field"><label for="phone">新手机号</label>
+                <input id="phone" type="tel" inputmode="numeric" autocomplete="tel-national" pattern="1[0-9]{10}" maxlength="11" required placeholder="11 位手机号">
+              </div>
+              <div class="field"><label for="code">短信验证码</label>
+                <div class="code-line"><input id="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required placeholder="6 位数字">
+                <button class="secondary" id="sendCode" type="button">获取验证码</button></div>
+                <p id="smsStatus" class="hint" role="status"></p>
+              </div>
+              <button type="submit">验证并重新登录</button>
+              <p class="hint">更新手机号后，所有会话将退出。管理员仍使用账号密码登录。</p>
+            </form>
+          </article>
+          <article hidden id="contacts">
+            <h2>管理员联系方式</h2>
+            <form id="contactForm" method="post">
+              <div class="field"><label for="realName">姓名</label><input id="realName" required maxlength="40" autocomplete="name"></div>
+              <div class="field"><label for="email">邮箱</label><input type="email" id="email" required maxlength="120" autocomplete="email"></div>
+              <button type="submit">保存联系方式</button>
+              <p class="hint">联系电话使用已验证的绑定手机号。</p>
+            </form>
+          </article>
         </div>
+        <dialog id="cropper">
+          <h2>裁剪头像</h2>
+          <canvas id="preview" width="384" height="384"></canvas>
+          <label>缩放<input type="range" id="zoom" min="1" max="4" step="0.02" value="1"></label>
+          <label>左右<input type="range" id="horizontal" min="-1" max="1" step="0.01" value="0"></label>
+          <label>上下<input type="range" id="vertical" min="-1" max="1" step="0.01" value="0"></label>
+          <p class="hint">仅支持 2 MB 以内的 JPG、PNG</p>
+          <button type="button" id="closeCrop" class="secondary">取消</button>
+          <button type="button" id="upload">保存头像</button>
+        </dialog>
       </section>
     </main>
     <script src="/ui.js"></script>
     <script src="/account-fields.js"></script>
+    <script src="/phone.js"></script>
+    <script src="/account-avatar.js"></script>
     <script src="/account.js"></script>
   </body>
 </html>

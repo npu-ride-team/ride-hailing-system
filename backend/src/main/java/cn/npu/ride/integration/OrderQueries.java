@@ -51,9 +51,11 @@ public class OrderQueries {
             where += user.role().equals("DRIVER") ? " AND o.driver_id=?" : " AND o.passenger_id=?";
             args.add(user.id());
         }
-        LocalDate first=Times.now().toLocalDate().minusMonths(12);
-        LocalDate start=f.startDate()==null && !admin ? first : f.startDate();
-        require(admin || !start.isBefore(first),400,"只可查询近12个月订单");
+        LocalDate start=f.startDate();
+        if (!admin) {
+            where+=" AND (o.created_at>=? OR o.status NOT IN ('PAID','CANCELLED'))";
+            args.add(Timestamp.from(java.time.ZonedDateTime.now(Times.ZONE).minusMonths(12).toInstant()));
+        }
         if (start!=null) {
             where+=" AND o.created_at>=?";
             args.add(Timestamp.from(start.atStartOfDay(Times.ZONE).toInstant()));
@@ -82,7 +84,9 @@ public class OrderQueries {
             case "IN_PROGRESS" -> user.role().equals("DRIVER")
                     ? " AND o.status IN ('ACCEPTED','PICKING_UP','ARRIVED','IN_PROGRESS')" : " AND o.status='IN_PROGRESS'";
             case "UNPAID" -> " AND o.status IN ('FINISHED','PAYMENT_REQUESTED')";
-            case "FINISHED","PAID" -> " AND o.status='PAID'";
+            case "FINISHED","COMPLETED" -> " AND o.status IN ('FINISHED','PAYMENT_REQUESTED','PAID')";
+            case "PAID" -> " AND o.status='PAID'";
+            case "ACTIVE" -> " AND o.status IN ('WAITING','ACCEPTED','PICKING_UP','ARRIVED','IN_PROGRESS')";
             case "CANCELLED" -> " AND o.status='CANCELLED'";
             default -> throw new cn.npu.ride.ApiError.Failure(400,"订单状态筛选无效");
         };
@@ -111,10 +115,6 @@ public class OrderQueries {
 
     public Map<String,Object> detail(User user,long id) {
         orders.detail(user,id);
-        if (!"ADMIN".equals(user.role())) {
-            var min=Timestamp.from(java.time.ZonedDateTime.now(Times.ZONE).minusMonths(12).toInstant());
-            require(!db.queryForList("SELECT id FROM ride_orders WHERE id=? AND created_at>=?",id,min).isEmpty(),404,"订单不在查询范围");
-        }
         var row=db.queryForMap(SELECT+SOURCE+" WHERE o.id=?",id);
         var item=summary(user,row);
         var quotes=db.queryForList("""
@@ -134,6 +134,8 @@ public class OrderQueries {
                     FROM t_dispatch_task WHERE order_id=? AND active_flag=1 AND status='PUSHED'
                     """,String.class,Times.toDb(Times.nowInstant()),Long.toString(id));
             item.put("dispatchStatus",active.isEmpty()?"FAILED":active.get(0));
+            db.queryForList("SELECT until_ms FROM t_dispatch_recovery WHERE order_id=?",Long.class,id)
+                    .stream().findFirst().ifPresent(until->item.put("dispatchUntilMs",until));
         }
         item.put("events",orders.events(user,id));
         item.put("cancellation",db.queryForList("SELECT actor_role,reason FROM ride_cancellation WHERE order_id=?",id)

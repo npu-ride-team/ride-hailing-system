@@ -17,6 +17,10 @@ public record QualificationView(
         Set<String> operableCityCodes,
         long version) {
 
+    public boolean permitsCity(String code) {
+        return operableCityCodes.isEmpty() || operableCityCodes.contains(code);
+    }
+
     public boolean approved() {
         return "APPROVED".equalsIgnoreCase(status) && !disabled;
     }

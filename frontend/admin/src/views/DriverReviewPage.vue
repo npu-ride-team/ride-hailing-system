@@ -1,249 +1,239 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { http, humanize } from '@rh/api';
 import LineIcon from '../../../d/src/brand/LineIcon.vue';
 
-const vehicleNames = { ECONOMY: '经济型', STANDARD: '标准型', PREMIUM: '舒适型' };
-const platePattern = /^[京津沪渝冀豫云辽黑湘皖鲁新苏浙赣鄂桂甘晋蒙陕吉闽贵粤青藏川宁琼][A-HJ-NP-Z][A-HJ-NP-Z0-9]{5,6}$/;
-type Action = 'approve' | 'bind' | 'unbind' | 'disable' | 'restore';
-type Vehicle = keyof typeof vehicleNames;
+const names: Record<string,string> = { DRAFT:'待提交', PENDING:'待审核', APPROVED:'已通过', REJECTED:'已驳回', LEGACY:'历史已审', EXPIRED:'已过期' };
+const pages: Record<string,string> = { identityFront:'身份证人像面', identityBack:'身份证国徽面', licenceMain:'驾驶证正页',
+  licenceCopy:'驾驶证副页', registrationMain:'行驶证正页', registrationCopy:'行驶证副页' };
+interface Vehicle {
+  plateNo:string; vehicleType:string; cityCode:string; color:string; brand:string; model:string;
+}
 interface Driver {
-  id: number;
-  username: string;
-  approved: boolean;
-  online: boolean;
-  disabled: boolean;
-  disabledReason: string | null;
-  eligible: boolean;
-  plateNo: string | null;
-  vehicleType: Vehicle | null;
+  id:number; username:string; realName?:string; phone?:string; reviewState:string; approved:boolean;
+  online:boolean; busy:boolean; disabled:boolean; disabledReason?:string; registeredAt?:string;
+  plateNo?:string; vehicleType?:string; cityCode?:string; brand?:string; color?:string; model?:string;
 }
+interface Application {
+  realName:string; identityNumber:string; licenceNumber:string; registrationNumber:string;
+  identityExpiry:string; licenceExpiry:string; registrationExpiry:string; vehicle?:Vehicle;
+  photos?:Record<string,string>; feedback?:string; submittedAt?:string;
+  reviews?:Array<{state:string;feedback:string;created_at:string}>;
+}
+type Mode='details'|'review'|'bind'|'unbind'|'disable'|'restore';
+const labels = {details:'司机详情', review:'审核证件', bind:'绑定车辆', unbind:'解绑车辆', disable:'禁止运营', restore:'恢复运营'};
+const filters=reactive({keyword:'',review:'',work:'',from:'',to:''});
+const drivers=ref<Driver[]>([]);
+const total=ref(0);
+const page=ref(1);
+const error=ref('');
+const success=ref('');
+const busy=ref(false);
+const dialog=ref<HTMLDialogElement>();
+const selected=ref<Driver>();
+const mode=ref<Mode>('details');
+const app=ref<Application>();
+const photos=ref<Record<string,string>>({});
+const message=ref('');
+const formError=ref('');
+const vehicles=ref<Vehicle[]>([]);
+const vehicleSearch=ref('');
+const plate=ref('');
+const types=ref<Record<string,string>>({});
+const areas=ref<Record<string,string>>({});
+const date=(value?:string) => value ? new Date(value).toLocaleString('zh-CN',{hour12:false}) : '历史账号';
 
-const drivers = ref<Driver[]>([]);
-const keyword = ref('');
-const filter = ref<'all' | 'pending' | 'approved' | 'unbound' | 'disabled'>('all');
-const loading = ref(false);
-const submitting = ref(false);
-const selected = ref<Driver | null>(null);
-const action = ref<Action>('approve');
-const dialog = ref<HTMLDialogElement>();
-const plateNo = ref('');
-const vehicleType = ref<Vehicle>('ECONOMY');
-const bindLater = ref(false);
-const reason = ref('');
-const error = ref('');
-const success = ref('');
-const formError = ref('');
-const busy = computed(() => loading.value || submitting.value);
-const pending = computed(() => drivers.value.filter(driver => !driver.approved).length);
-const rows = computed(() => {
-  const search = keyword.value.trim().toLowerCase();
-  return drivers.value.filter(driver => {
-    if (filter.value === 'pending' && driver.approved) return false;
-    if (filter.value === 'approved' && !driver.approved) return false;
-    if (filter.value === 'unbound' && (!driver.approved || driver.plateNo)) return false;
-    if (filter.value === 'disabled' && !driver.disabled) return false;
-    return driver.username.toLowerCase().includes(search) || driver.plateNo?.toLowerCase().includes(search);
+async function load(next=page.value) {
+  if (busy.value) return;
+  busy.value=true;
+  error.value='';
+  try {
+    const result=await http.get<{items:Driver[];total:number}>('/api/admin/drivers/page',{params:{...filters,page:next}});
+    drivers.value=result.data.items;
+    total.value=result.data.total;
+    page.value=next;
+  } catch (e) { error.value=humanize(e); }
+  finally { busy.value=false; }
+}
+async function options() {
+  const {data}=await http.get<{types:Record<string,string>,cities:Array<{code:string;name:string}>}>('/api/identity/options');
+  types.value=data.types;
+  areas.value=Object.fromEntries(data.cities.map(c=>[c.code,c.name]));
+}
+function cleanup(){
+  Object.values(photos.value).forEach(url=>URL.revokeObjectURL(url));
+  photos.value={};
+  app.value=undefined;
+}
+async function searchCars() {
+  const {data}=await http.get<{items:Array<{vehicle:Vehicle}>}>('/api/admin/vehicles',{
+    params:{binding:'FREE',keyword:vehicleSearch.value,size:100},
   });
-});
-const showVehicle = computed(() => action.value === 'bind' || (action.value === 'approve' && !bindLater.value));
-const actionLabel = computed(() => ({
-  approve: '通过司机审核',
-  bind: selected.value?.plateNo ? '换绑车辆' : '绑定车辆',
-  unbind: '解绑车辆',
-  disable: '禁止运营',
-  restore: '恢复运营',
-})[action.value]);
-
-async function load() {
+  vehicles.value=data.items.map(item=>item.vehicle);
+  plate.value='';
+}
+async function open(row:Driver, operation:Mode) {
   if (busy.value) return;
-  error.value = success.value = '';
-  loading.value = true;
+  cleanup();
+  selected.value=row;
+  mode.value=operation;
+  message.value=error.value=success.value=formError.value=vehicleSearch.value='';
+  busy.value=true;
   try {
-    const { data } = await http.get<Driver[]>('/api/admin/drivers');
-    drivers.value = data;
-  } catch (err) {
-    error.value = '加载司机列表失败。' + humanize(err);
-  } finally {
-    loading.value = false;
-  }
+    if (operation==='details'||operation==='review') {
+      const {data}=await http.get<Application>('/api/admin/drivers/'+row.id+'/documents');
+      app.value=data;
+      for(const [key,id] of Object.entries(data.photos||{})) {
+        const response=await http.get<Blob>('/api/identity/documents/'+id,{responseType:'blob'});
+        photos.value[key]=URL.createObjectURL(response.data);
+      }
+    } else if (operation==='bind') await searchCars();
+    await nextTick();
+    dialog.value?.showModal();
+  } catch (e) { error.value=humanize(e);cleanup(); }
+  finally { busy.value=false; }
 }
-
-async function review(driver: Driver, operation: Action) {
-  if (busy.value) return;
-  selected.value = driver;
-  action.value = operation;
-  plateNo.value = driver.plateNo || '';
-  vehicleType.value = driver.vehicleType || 'ECONOMY';
-  bindLater.value = false;
-  reason.value = formError.value = success.value = error.value = '';
-  await nextTick();
-  dialog.value?.showModal();
-}
-
-function updateDriver(id: number, vehicle?: { plateNo: string; vehicleType: Vehicle }) {
-  const path = `/api/admin/drivers/${id}`;
-  switch (action.value) {
-    case 'approve': return http.post<Driver>(path + '/approve', vehicle);
-    case 'bind': return http.put<Driver>(path + '/vehicle', vehicle);
-    case 'unbind': return http.delete<Driver>(path + '/vehicle');
-    case 'disable': return http.put<Driver>(path + '/disabled', { disabled: true, reason: reason.value.trim() });
-    case 'restore': return http.put<Driver>(path + '/disabled', { disabled: false });
-  }
-}
-
-async function save() {
-  const driver = selected.value;
-  if (!driver || busy.value) return;
-  const plate = plateNo.value.trim().toUpperCase();
-  if (showVehicle.value && !platePattern.test(plate)) {
-    formError.value = '请填写省份简称、1 位字母和 5 至 6 位字母或数字。车牌不含 I 和 O。';
-    return;
-  }
-  const body = showVehicle.value ? { plateNo: plate, vehicleType: vehicleType.value } : undefined;
-  submitting.value = true;
-  formError.value = '';
+async function save(reject=false) {
+  const row=selected.value;
+  if (!row || busy.value) return;
+  busy.value=true;
+  formError.value='';
+  const path='/api/admin/drivers/'+row.id;
+  let saved=false;
   try {
-    const label = actionLabel.value;
-    const { data: updated } = await updateDriver(driver.id, body);
-    if (updated.id !== driver.id || typeof updated.eligible !== 'boolean') {
-      throw new Error('未收到司机的最新状态');
-    }
-    drivers.value = drivers.value.map(row => row.id === updated.id ? updated : row);
-    const hint = updated.disabled ? '司机暂不可上线。'
-      : !updated.approved ? '请先完成审核。'
-      : !updated.plateNo ? '绑定车辆后才能上线。'
-      : `当前车辆 ${updated.plateNo}，司机选择已开通的运营城市后可上线。`;
-    success.value = `${driver.username} 已${label}。${hint}`;
+    if(mode.value==='review'){
+      if (reject){
+        if(!message.value.trim()) throw Error('请说明需要修改的内容。');
+        await http.post(path+'/reject',{feedback:message.value});
+      } else {
+        const vehicle=app.value?.vehicle;
+        if(!vehicle||Object.keys(photos.value).length!==6) throw Error('资料不完整，请驳回并说明原因。');
+        await http.post(path+'/approve',{plateNo:vehicle.plateNo,vehicleType:vehicle.vehicleType,feedback:message.value});
+      }
+    } else if(mode.value==='bind') {
+      const vehicle=vehicles.value.find(v=>v.plateNo===plate.value);
+      if(!vehicle) throw Error('请选择已建档的车辆');
+      await http.put(path+'/vehicle',{plateNo:vehicle.plateNo,vehicleType:vehicle.vehicleType});
+    } else if(mode.value==='unbind') await http.delete(path+'/vehicle');
+    else if(mode.value==='disable'||mode.value==='restore')
+      await http.put(path+'/disabled',{disabled:mode.value==='disable',reason:message.value});
+    else return;
+    success.value=row.username+' · '+(mode.value==='review'?(reject?'已驳回':'已通过审核并绑定车辆'):labels[mode.value]+'成功');
     dialog.value?.close();
-  } catch (err) {
-    formError.value = humanize(err) + '。如状态有变化，请关闭窗口并刷新列表。';
-  } finally {
-    submitting.value = false;
-  }
+    saved=true;
+  } catch (e) { formError.value=e instanceof Error && e.name==='Error'?e.message:humanize(e); }
+  finally { busy.value=false; }
+  if(saved) await load(page.value>1&&drivers.value.length===1?page.value-1:page.value);
 }
-
 function refreshVisible() {
-  // 登录页新注册的司机切回本页即可审核，不打断正在填写的车辆信息。
-  if (!document.hidden && !dialog.value?.open) void load();
+  if(!document.hidden&&!dialog.value?.open) void load();
 }
-onMounted(() => {
+onMounted(()=>{
+  options().catch(e=>{error.value=humanize(e);});
   void load();
-  document.addEventListener('visibilitychange', refreshVisible);
+  document.addEventListener('visibilitychange',refreshVisible);
 });
-onBeforeUnmount(() => document.removeEventListener('visibilitychange', refreshVisible));
+onBeforeUnmount(()=>{cleanup();document.removeEventListener('visibilitychange',refreshVisible);});
 </script>
 
 <template>
   <div class="review">
     <header>
       <h1>司机审核</h1>
-      <button class="refresh" :disabled="busy" @click="load">
-        <LineIcon name="refresh" />{{ loading ? '刷新中…' : '刷新' }}
-      </button>
+      <button class="refresh" :disabled="busy" @click="load()"><LineIcon name="refresh"/>刷新</button>
     </header>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <p v-if="success" class="success" role="status">{{ success }}</p>
     <section>
-      <div class="toolbar">
-        <label class="search">
-          <LineIcon name="search" />
-          <input v-model="keyword" type="search" aria-label="按用户名或车牌查找" placeholder="查找用户名或测试车牌" />
-        </label>
-        <select v-model="filter" aria-label="审核状态">
-          <option value="all">全部（{{ drivers.length }}）</option>
-          <option value="pending">待审核（{{ pending }}）</option>
-          <option value="approved">已通过（{{ drivers.length - pending }}）</option>
-          <option value="unbound">已审核未绑车</option>
-          <option value="disabled">禁止运营</option>
+      <form class="toolbar" @submit.prevent="load(1)">
+        <input type="search" v-model="filters.keyword" placeholder="账号、姓名、手机或车牌" aria-label="搜索司机" />
+        <select v-model="filters.review" aria-label="审核状态">
+          <option value="">全部审核状态</option>
+          <option v-for="(value,key) in names" :key="key" :value="key">{{ value }}</option>
         </select>
-      </div>
-      <table v-if="rows.length" aria-label="司机账号" :aria-busy="busy">
-        <thead>
-          <tr><th>司机账号</th><th>审核状态</th><th>绑定车辆</th><th>接单状态</th><th>操作</th></tr>
-        </thead>
-        <tbody>
-          <tr v-for="driver in rows" :key="driver.id" :data-driver-id="driver.id">
-            <th scope="row">{{ driver.username }}<small>#{{ driver.id }}</small></th>
-            <td :class="driver.approved ? 'approved' : 'waiting'">{{ driver.approved ? '已通过' : '待审核' }}</td>
-            <td>
-              {{ driver.plateNo || '未绑定车辆' }}
-              <small v-if="driver.vehicleType">{{ vehicleNames[driver.vehicleType] }}</small>
-            </td>
-            <td>
-              <template v-if="driver.disabled">
-                <span class="danger">禁止运营</span>
-                <small v-if="driver.disabledReason">{{ driver.disabledReason }}</small>
-              </template>
-              <span v-else-if="driver.online" class="approved">在线</span>
-              <span v-else>{{ driver.eligible ? '离线' : '暂不可上线' }}</span>
-            </td>
-            <td>
-              <div class="actions">
-                <button v-if="!driver.approved" class="primary" :disabled="busy" @click="review(driver, 'approve')">
-                  审核通过
-                </button>
-                <template v-else>
-                  <button :class="driver.plateNo ? 'refresh' : 'primary'" :disabled="busy || driver.online"
-                    @click="review(driver, 'bind')">{{ driver.plateNo ? '换绑' : '绑定车辆' }}</button>
-                  <button v-if="driver.plateNo" class="refresh" :disabled="busy || driver.online"
-                    @click="review(driver, 'unbind')">解绑</button>
-                </template>
-                <button v-if="driver.disabled" class="refresh" :disabled="busy"
-                  @click="review(driver, 'restore')">恢复运营</button>
-                <button v-else class="refresh danger" :disabled="busy || driver.online"
-                  @click="review(driver, 'disable')">禁止运营</button>
-              </div>
-              <small v-if="driver.online">先完成行程并收车，再管理车辆或禁止运营</small>
-            </td>
-          </tr>
-        </tbody>
+        <select v-model="filters.work" aria-label="运营状态">
+          <option value="">全部运营状态</option>
+          <option value="ONLINE">在线空闲</option><option value="BUSY">行程中</option>
+          <option value="OFFLINE">已收车</option><option value="DISABLED">禁止运营</option>
+        </select>
+        <span>注册时间</span>
+        <input type="date" v-model="filters.from" aria-label="注册开始日期"/>至
+        <input type="date" v-model="filters.to" aria-label="注册结束日期"/>
+        <button class="primary" type="submit" :disabled="busy">查询</button>
+      </form>
+      <table v-if="drivers.length" aria-label="司机账号" :aria-busy="busy">
+        <thead><tr><th>司机账号</th><th>审核状态</th><th>车辆</th><th>运营状态</th><th>操作</th></tr></thead>
+        <tbody><tr v-for="driver in drivers" :key="driver.id" :data-driver-id="driver.id">
+          <th scope="row">{{ driver.username }}<small>#{{ driver.id }} · {{ date(driver.registeredAt) }}</small></th>
+          <td :class="driver.approved?'approved':'waiting'">{{ names[driver.reviewState] }}</td>
+          <td>{{ driver.plateNo || '未绑定' }}<small v-if="driver.vehicleType">{{ types[driver.vehicleType] }} · {{ driver.cityCode || '历史车辆' }}</small></td>
+          <td><span v-if="driver.disabled" class="danger">禁止运营</span><small>{{ driver.busy ? '行程中' : driver.online ? '在线空闲' : '已收车' }}</small></td>
+          <td><div class="actions">
+            <button :disabled="busy" @click="open(driver,'details')">详情</button>
+            <button v-if="driver.reviewState==='PENDING'" :disabled="busy" class="primary" @click="open(driver,'review')">审核证件</button>
+            <button v-if="driver.approved" :disabled="busy||driver.online||driver.busy" @click="open(driver,'bind')">{{ driver.plateNo?'换绑':'绑定' }}车辆</button>
+            <button v-if="driver.plateNo" :disabled="busy||driver.online||driver.busy" @click="open(driver,'unbind')">解绑</button>
+            <button :disabled="busy" @click="open(driver,driver.disabled?'restore':'disable')">{{ driver.disabled?'恢复':'禁止' }}运营</button>
+          </div></td>
+        </tr></tbody>
       </table>
-      <p v-else-if="loading" class="empty" role="status">正在加载司机列表…</p>
-      <p v-else-if="!error" class="empty" role="status">
-        {{ drivers.length ? '没有符合条件的司机' : '暂无司机账号' }}
-      </p>
+      <p class="empty" v-else>{{ busy?'读取中…':'暂无匹配的司机' }}</p>
+      <footer class="paging">
+        共 {{ total }} 人 · 第 {{ page }} 页
+        <button :disabled="busy||page===1" @click="load(page-1)">上一页</button>
+        <button :disabled="busy||page*12>=total" @click="load(page+1)">下一页</button>
+      </footer>
     </section>
-    <dialog ref="dialog" aria-labelledby="review-title" @close="selected = null"
-      @cancel="submitting && $event.preventDefault()">
-      <form v-if="selected" @submit.prevent="save">
-        <h2 id="review-title">{{ actionLabel }}</h2>
-        <p>{{ selected.username }} · #{{ selected.id }}</p>
-        <label v-if="action === 'approve'" class="later">
-          <input v-model="bindLater" type="checkbox" name="bindLater" :disabled="busy" @change="formError = ''" />
-          稍后绑定车辆
-        </label>
-        <template v-if="showVehicle">
-          <label>测试车牌
-            <input v-model="plateNo" name="plateNo" placeholder="例如 陕A12345" required
-              autocomplete="off" :disabled="busy" aria-describedby="plate-hint" @input="formError = ''" />
-          </label>
-          <small id="plate-hint">只填写测试车牌。省份简称后填 1 位字母和 5 至 6 位字母或数字，不含 I、O。</small>
-          <label>车型
-            <select v-model="vehicleType" name="vehicleType" :disabled="busy">
-              <option v-for="(name, code) in vehicleNames" :key="code" :value="code">{{ name }}</option>
-            </select>
-          </label>
-          <p v-if="selected.plateNo">提交后将替换原绑定车辆 {{ selected.plateNo }}。</p>
+    <dialog ref="dialog" @close="cleanup">
+      <form v-if="selected" @submit.prevent="save()">
+        <h2>{{ labels[mode] }} · {{ selected.username }}</h2>
+        <p>{{ selected.phone || '未绑定手机' }} · {{ names[selected.reviewState] }} · {{ date(selected.registeredAt) }}</p>
+        <template v-if="mode==='details'||mode==='review'">
+          <a :href="'/history.html?participant='+selected.id">查看关联订单 →</a>
+          <p v-if="selected.plateNo">当前车辆 {{ selected.plateNo }} · {{ selected.brand }} {{ selected.model }} {{ selected.color }}</p>
+          <p v-if="selected.disabledReason">禁止原因 · {{ selected.disabledReason }}</p>
+          <template v-if="app?.vehicle">
+            <p>{{ app.realName }} · {{ date(app.submittedAt) }} 提交</p>
+            <p>身份证 {{ app.identityNumber }} · 有效期至 {{ app.identityExpiry }}<br>
+              驾驶证 {{ app.licenceNumber }} · 有效期至 {{ app.licenceExpiry }}<br>
+              行驶证 {{ app.registrationNumber }} · 有效期至 {{ app.registrationExpiry }}</p>
+            <p>{{ app.vehicle.plateNo }} · {{ areas[app.vehicle.cityCode] || app.vehicle.cityCode }} · {{ types[app.vehicle.vehicleType] }}
+            · {{ app.vehicle.brand }} {{ app.vehicle.model }} {{ app.vehicle.color }}</p>
+            <div class="photos">
+              <a v-for="(src,key) in photos" :key="key" :href="src" target="_blank" rel="noopener">
+                <img :src="src" :alt="pages[key]"/>{{ pages[key] }}
+              </a>
+            </div>
+            <p v-for="item in app.reviews" :key="item.created_at">{{ date(item.created_at) }} · {{ names[item.state] }} · {{ item.feedback || '无附加意见' }}</p>
+          </template>
+          <p v-else>暂无电子证件记录。</p>
+          <template v-if="mode==='review'">
+            <label>审核意见<input name="feedback" v-model="message" maxlength="240" placeholder="驳回时必填"/></label>
+            <p>请核验六张证件、有效期和车辆档案。通过后将登记并绑定本次车辆。</p>
+          </template>
         </template>
-        <p v-else-if="action === 'approve'">仅通过审核。司机绑定车辆并选择运营城市后才能上线。</p>
-        <p v-else-if="action === 'unbind'">解除与 {{ selected.plateNo }} 的绑定后，司机需重新绑定车辆才能上线。</p>
-        <template v-else-if="action === 'disable'">
-          <p>禁止运营后，司机无法上线接单。管理员可在此恢复运营。</p>
-          <label>原因（选填）
-            <input v-model="reason" name="reason" maxlength="120" :disabled="busy" placeholder="最多 120 字" />
-          </label>
+        <template v-else-if="mode==='bind'">
+          <div class="actions">
+            <input name="vehicleSearch" v-model="vehicleSearch" placeholder="车牌或品牌"/>
+            <button type="button" @click="searchCars().catch(e=>formError=humanize(e))">搜索空闲车辆</button>
+            <a href="/vehicles.html">新建车辆</a>
+          </div>
+          <select name="plateNo" v-model="plate" required aria-label="可绑定车辆">
+            <option value="">请选择已建档的车辆</option>
+            <option v-for="v in vehicles" :key="v.plateNo" :value="v.plateNo">{{ v.plateNo }} · {{ types[v.vehicleType] }} · {{ v.brand }} {{ v.model }} · {{ areas[v.cityCode] }}</option>
+          </select>
         </template>
-        <template v-else>
-          <p v-if="selected.disabledReason">原禁止原因 · {{ selected.disabledReason }}</p>
-          <p>恢复运营后仍需通过审核、绑定车辆并选择有效运营城市，才能上线。</p>
+        <p v-else-if="mode==='unbind'">解绑 {{ selected.plateNo }} 后，司机需重新绑定车辆才能上线。</p>
+        <template v-else-if="mode==='disable'">
+          <p>立即停止新派单。已接的行程仍可完成。</p>
+          <label>原因（选填）<input name="reason" v-model="message" maxlength="120"/></label>
         </template>
-        <p v-if="formError" class="error" role="alert">{{ formError }}</p>
+        <p v-else>恢复运营后仍需有效证件、车辆、城市及上线状态。</p>
+        <p class="error" v-if="formError" role="alert">{{ formError }}</p>
         <footer>
-          <button type="button" class="refresh" :disabled="busy" @click="dialog?.close()">取消</button>
-          <button type="submit" class="primary" :disabled="busy">
-            {{ submitting ? '提交中…' : action === 'approve' ? '确认通过' : '确认' + actionLabel }}
-          </button>
+          <button type="button" :disabled="busy" @click="dialog?.close()">关闭</button>
+          <button v-if="mode==='review'" type="button" :disabled="busy" @click="save(true)">驳回</button>
+          <button v-if="mode!=='details'" :disabled="busy" type="submit" class="primary">{{ mode==='review'?'确认通过':'确认'+labels[mode] }}</button>
         </footer>
       </form>
     </dialog>
@@ -321,4 +311,15 @@ footer { justify-content: flex-end; margin-top: 8px; }
   button, .search, select { padding-inline: 8px; }
   h1 { font-size: 16px; }
 }
+header { flex-wrap:wrap }
+header h1 { margin-right:auto }
+a { color:var(--rh-primary-press); font-size:14px; text-decoration:none }
+.toolbar { display:flex }
+.paging { padding:12px 16px; color:var(--rh-text-3); font-size:13px }
+dialog { width:min(94%,680px); max-height:90vh; overflow:auto }
+dialog h2 { overflow-wrap:anywhere }
+.actions { flex-wrap:wrap }
+.photos { display:grid; grid-template-columns:repeat(auto-fit,minmax(134px,1fr)); gap:12px }
+.photos a { text-align:center; font-size:13px }
+.photos img { display:block; width:100%; height:95px; object-fit:contain; background:#f6f5f1; border-radius:8px; margin-bottom:6px }
 </style>

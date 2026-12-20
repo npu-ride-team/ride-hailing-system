@@ -30,6 +30,8 @@ public class OrderHistoryService {
     private static final String QUERY = """
             SELECT o.id, o.city, o.origin_name, o.destination_name, o.status, o.created_at, o.version,
                    o.passenger_id, o.driver_id, p.username passenger_name, d.username driver_name,
+                   ps.display_name AS rider_display,ds.display_name AS driver_display,ds.plate_no,ds.vehicle_type,ds.vehicle_info,
+                   (SELECT COUNT(*) FROM money_refunds r WHERE r.order_id=o.id AND r.status='PENDING') pending_refunds,
                    o.distance_km, o.amount, q.amount quote_amount, b.id bill_id, b.amount bill_amount,
                    b.distance_km actual_km, b.duration_minutes actual_minutes, pay.status payment_status,
                    CASE WHEN pay.status='SUCCESS' THEN pay.amount END paid_amount,
@@ -38,6 +40,8 @@ public class OrderHistoryService {
               FROM ride_orders o
               JOIN ride_users p ON p.id=o.passenger_id
               LEFT JOIN ride_users d ON d.id=o.driver_id
+              LEFT JOIN ride_parties ps ON ps.order_id=o.id AND ps.party='PASSENGER'
+              LEFT JOIN ride_parties ds ON ds.order_id=o.id AND ds.party='DRIVER'
               LEFT JOIN fare_order_quotes oq ON oq.order_id=o.id
               LEFT JOIN fare_bills b ON b.order_id=o.id
               LEFT JOIN fare_quotes q ON q.id=COALESCE(oq.quote_id,b.quote_id)
@@ -45,14 +49,15 @@ public class OrderHistoryService {
                   SELECT m.id FROM money_payments m WHERE m.order_id=o.id
                   ORDER BY CASE m.status WHEN 'SUCCESS' THEN 0 WHEN 'UNKNOWN' THEN 1
                            WHEN 'PENDING' THEN 2 ELSE 3 END, m.created_at DESC, m.id DESC LIMIT 1)
-             WHERE o.created_at>=:earliest AND o.created_at<=:now
+             WHERE (o.created_at>=:earliest OR o.status NOT IN ('PAID','CANCELLED')) AND o.created_at<=:now
             """;
 
     public record Row(String id, String createdAt, long version, String status, String city,
                       String origin, String destination, String passenger, String driver,
                       BigDecimal distanceKm, BigDecimal amount, BigDecimal quoteAmount,
                       String billId, BigDecimal billAmount, BigDecimal actualKm, BigDecimal actualMinutes,
-                      String paymentStatus, BigDecimal paidAmount, BigDecimal refundedAmount) {}
+                      String paymentStatus, BigDecimal paidAmount, BigDecimal refundedAmount,
+                      String plate, String vehicleType, String vehicleInfo, boolean pendingRefund) {}
     public record Page(List<Row> items, String nextBeforeId) {}
     public record Event(String action, String createdAt) {}
     public record Cancellation(String actorRole, String priorStatus, String reason) {}
@@ -72,6 +77,10 @@ public class OrderHistoryService {
 
     public Page list(User user, String status, LocalDate from, LocalDate to, String passenger,
                      Long orderId, Long beforeId, int limit) {
+        return search(user,status,from,to,passenger,orderId,beforeId,limit,null,null);
+    }
+    public Page search(User user,String status,LocalDate from,LocalDate to,String passenger,
+                       Long orderId,Long beforeId,int limit,Long participant,String contact) {
         require(limit >= 1 && limit <= 100, 400, "每页应为 1–100 条");
         require(orderId == null || orderId > 0, 400, "订单编号应为正整数");
         require(beforeId == null || beforeId > 0, 400, "翻页参数无效");
@@ -81,7 +90,8 @@ public class OrderHistoryService {
 
         Instant now = clock.instant();
         var args = new MapSqlParameterSource()
-                .addValue("earliest", Timestamp.from(now.atZone(Times.ZONE).minusMonths(12).toInstant()))
+                .addValue("earliest", Timestamp.from("ADMIN".equals(user.role()) ? Instant.EPOCH :
+                        now.atZone(Times.ZONE).minusMonths(12).toInstant()))
                 .addValue("now", Timestamp.from(now))
                 .addValue("userId", user.id());
         var sql = new StringBuilder(QUERY);
@@ -96,6 +106,22 @@ public class OrderHistoryService {
             require(passenger.length() <= 40, 400, "乘客账号最长 40 位");
             sql.append(" AND p.username=:passenger");
             args.addValue("passenger", passenger.trim());
+        }
+        if (participant!=null) {
+            AuthService.role(user,"ADMIN");
+            sql.append(" AND (o.driver_id=:participant OR o.passenger_id=:participant)");
+            args.addValue("participant",participant);
+        }
+        if (contact!=null && !contact.isBlank()) {
+            AuthService.role(user,"ADMIN");
+            require(contact.length()<=40,400,"搜索内容最多40字");
+            sql.append("""
+                    AND (LOCATE(:contact,ps.display_name)>0 OR LOCATE(:contact,ds.display_name)>0
+                    OR LOCATE(:contact,p.username)>0 OR LOCATE(:contact,d.username)>0
+                    OR EXISTS(SELECT 1 FROM ride_identity i WHERE (i.user_id=o.passenger_id OR i.user_id=o.driver_id)
+                    AND (LOCATE(:contact,i.phone)>0 OR LOCATE(:contact,i.real_name)>0)))
+                    """.indent(1));
+            args.addValue("contact",contact.strip());
         }
         if (!"ALL".equals(status)) {
             Set<String> states = switch (status) {
@@ -162,13 +188,16 @@ public class OrderHistoryService {
         String driver = rs.getString("driver_id");
         if (driver != null) driver = admin || "DRIVER".equals(user.role())
                 ? rs.getString("driver_name") : "#" + driver;
+        if (rs.getString("rider_display")!=null) passenger=rs.getString("rider_display");
+        if (rs.getString("driver_display")!=null) driver=rs.getString("driver_display");
         return new Row(rs.getString("id"), Times.rfc3339(rs.getTimestamp("created_at").toInstant()),
                 rs.getLong("version"), rs.getString("status"), rs.getString("city"),
                 rs.getString("origin_name"), rs.getString("destination_name"), passenger, driver,
                 rs.getBigDecimal("distance_km"), rs.getBigDecimal("amount"), rs.getBigDecimal("quote_amount"),
                 rs.getString("bill_id"), rs.getBigDecimal("bill_amount"), rs.getBigDecimal("actual_km"),
                 rs.getBigDecimal("actual_minutes"), rs.getString("payment_status"),
-                rs.getBigDecimal("paid_amount"), rs.getBigDecimal("refunded_amount"));
+                rs.getBigDecimal("paid_amount"), rs.getBigDecimal("refunded_amount"),rs.getString("plate_no"),
+                rs.getString("vehicle_type"),rs.getString("vehicle_info"),rs.getInt("pending_refunds")>0);
     }
 
     /** IF-16 分别取接单事件、资金流水和在线区间，按上海自然日计算。 */
@@ -181,15 +210,8 @@ public class OrderHistoryService {
                 SELECT COUNT(DISTINCT order_id) FROM ride_events WHERE action='accept' AND actor_id=:id
                   AND created_at>=:start AND created_at<=:now
                 """, args, Long.class);
-        return db.queryForObject("""
-                SELECT COALESCE(SUM(CASE WHEN kind='INCOME' THEN delta ELSE 0 END),0) income,
-                       COALESCE(SUM(CASE WHEN kind='REFUND_DEBIT' THEN -delta ELSE 0 END),0) refunds
-                FROM money_ledger WHERE owner_id=:id AND created_at>=:start AND created_at<=:now
-                """, args, (rs, i) -> {
-            BigDecimal income = rs.getBigDecimal("income");
-            BigDecimal refunds = rs.getBigDecimal("refunds");
-            return new Today(accepted, income, refunds, income.subtract(refunds),
-                    durations.onlineSecondsToday(Long.toString(user.id()), start, now));
-        });
+        var totals = FundsIncome.today(db.getJdbcTemplate(), user.id(), now);
+        return new Today(accepted, totals.income(), totals.refunds(), totals.net(),
+                durations.onlineSecondsToday(Long.toString(user.id()), start, now));
     }
 }

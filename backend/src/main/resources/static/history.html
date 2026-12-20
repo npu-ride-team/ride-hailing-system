@@ -66,12 +66,14 @@
                 disabled
               />
             </label>
+            <label id="contactFilter" hidden>司乘姓名、手机号或账号<input disabled name="contact" maxlength="40"></label>
+            <label id="partyFilter" hidden>关联用户编号<input disabled name="participant" inputmode="numeric" pattern="[0-9]+"></label>
             <div class="buttons">
               <button id="historySearch" type="submit">查询</button>
               <button class="secondary" type="reset">重置</button>
             </div>
           </form>
-          <p class="muted">最近 12 个月的订单 · 按下单时间倒序 · 北京时间</p>
+          <p class="muted" id="historyRange">最近 12 个月的订单 · 按下单时间倒序 · 北京时间</p>
           <div id="historyList"></div>
           <p id="historyInfo" role="status" class="muted"></p>
           <button type="button" id="historyMore" class="secondary" hidden>加载更多</button>
@@ -83,9 +85,10 @@
           </div>
           <p id="detailStatus" role="status"></p>
           <dl id="historyFacts"></dl>
+          <a id="journeyLink" hidden>行程联系、时间线与售后 →</a>
           <ol id="historyTimeline"></ol>
           <details id="historyCancel" hidden>
-            <summary>取消订单</summary>
+            <summary>取消订单</summary><p>上车前可免费取消。开始行程后，如遇故障或司机失联，请在行程详情上报异常。</p>
             <form id="historyCancelForm">
               <label>
                 <span id="historyReasonLabel">取消原因</span>

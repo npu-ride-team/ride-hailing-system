@@ -19,7 +19,7 @@ const orderStates = {
   CANCELLED: '已取消',
 };
 const actions = {
-  CREATE: '乘客叫车',
+  CREATE: '乘客叫车', interrupt:'提前结束行程', 'case-open':'提交问题','case-close':'处理问题',review:'行程评价',
   accept: '司机接单',
   depart: '前往接驾',
   arrive: '到达上车点',
@@ -48,6 +48,7 @@ function node(tag, text, className) {
 }
 
 function refund(order) {
+  if (order.pendingRefund) return '退款处理中' + (order.refundedAmount ? ' · 已退 ' + money(order.refundedAmount) : '');
   if (order.refundedAmount > 0) {
     return (
       (order.refundedAmount === order.paidAmount ? '全额退款 ' : '已退 ') +
@@ -61,7 +62,7 @@ function nextStep(order) {
   if (['CANCELLED', 'PAID'].includes(order.status)) return null;
   if (role === 'ADMIN') {
     if (order.status === 'FINISHED' && order.quoteAmount != null && !order.billId)
-      return ['/pricing.html?orderId=' + order.id, '核对结算'];
+      return ['/journey.html?id=' + order.id, '核对行程'];
     if (order.billId) return ['/finance.html?orderId=' + order.id, '核对资金'];
     return null;
   }
@@ -149,6 +150,7 @@ async function openDetail(id) {
   const version = ++detailVersion;
   $('detailHeading').textContent = '订单 #' + id;
   $('detailStatus').textContent = '正在查询…';
+  $('journeyLink').hidden=true;
   $('historyFacts').replaceChildren();
   $('historyTimeline').replaceChildren();
   $('historyFinance').hidden = true;
@@ -170,6 +172,10 @@ async function openDetail(id) {
     fact('行程', order.city + ' · ' + order.origin + ' → ' + order.destination);
     fact('乘客', order.passenger);
     fact('司机', order.driver ?? '未接单');
+    if(order.plate) fact('接单车辆',[order.plate,order.vehicleInfo,order.vehicleType].filter(Boolean).join(' · '));
+    $('journeyLink').href='/journey.html?id='+id;
+    $('journeyLink').hidden=false;
+    $('journeyLink').textContent=role==='ADMIN'?'司乘资料、操作审计与异常处理 →':'行程联系、评价与售后 →';
     if (cancellation) {
       fact('取消方', roles[cancellation.actorRole] || cancellation.actorRole);
       fact('取消前状态', orderStates[cancellation.priorStatus] || cancellation.priorStatus);
@@ -323,6 +329,12 @@ async function setup() {
   if (user.role === 'ADMIN') {
     $('passengerFilter').hidden = false;
     $('historyPassenger').disabled = false;
+    $('historyRange').textContent='全部历史订单 · 按下单时间倒序 · 北京时间';
+    for (const name of ['contactFilter','partyFilter']) {
+      $(name).hidden=false;
+      $(name).querySelector('input').disabled=false;
+    }
+    form.elements.participant.value = new URLSearchParams(location.search).get('participant')||'';
   }
   const params = new URLSearchParams(location.search);
   const status = params.get('status');

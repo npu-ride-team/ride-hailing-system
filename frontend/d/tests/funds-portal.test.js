@@ -93,3 +93,25 @@ test('乘客按实际结算金额展示预估差异、支付凭证与退款', as
   expect(page.text()).toContain('下载支付凭证 CSV')
   expect(page.text()).toContain('模拟微信')
 })
+
+test('在途退款保留在已付金额中，且不能当作已退', async () => {
+  const bill = { id: 'bill7', amountFen: 1800, distanceMeters: 5200, durationSeconds: 900,
+    baseFen: 1000, timeFen: 100, distanceFen: 800, adjustmentFen: -100 }
+  const page = await open('/funds/?orderId=7', {
+    '/api/auth/me': { role: 'DRIVER' },
+    '/api/finance/orders/7/explanation': {
+      order: { id: '7', origin: '学校', destination: '车站', createdAt: '2026-12-18T10:10:12+08:00' },
+      quote: { ...bill, adjustmentFen: 0, amountFen: 1900 }, bill,
+      change: { amountFen: -100, baseFen: 0, timeFen: 0, distanceFen: 0, adjustmentFen: -100 },
+    },
+    '/api/finance/orders/7/checkout': {
+      billId: 'bill7', status: 'SUCCESS', refundStatus: 'PENDING', refunded: 2,
+      pendingRefund: 3, refundable: 13,
+    },
+  })
+  expect(page.text()).toContain('退款处理中')
+  expect(page.text()).toContain('账单更正')
+  expect(page.text()).toContain('¥16.00')
+  expect(page.text()).not.toContain('¥13.00')
+  expect(page.text()).not.toContain('查看支付凭证')
+})

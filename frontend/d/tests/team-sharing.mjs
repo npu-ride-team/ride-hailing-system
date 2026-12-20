@@ -1,6 +1,8 @@
 // node frontend/d/tests/team-sharing.mjs
 // 只使用一体化 JAR、临时身份和进程内数据库，不接受外部服务地址。
 import assert from 'node:assert/strict'
+import { submitDocuments } from './driver-documents.mjs'
+import { exerciseIdentityPages } from './identity-pages.mjs'
 import { spawn } from 'node:child_process'
 import { randomBytes, randomUUID, X509Certificate } from 'node:crypto'
 import { createInterface } from 'node:readline'
@@ -142,14 +144,24 @@ try {
   assert.equal(pending.username, driver)
   assert.equal(pending.approved, false)
   await read(applicant, '/api/admin/drivers', 403)
+  step = '组员提交证件与车辆档案'
+  await submitDocuments(applicant, plate)
 
   step = '主机审核队友注册的司机并绑定车辆'
   await local.reload()
   const row = local.locator('tr[data-driver-id]').filter({ hasText: driver })
   assert.equal(await row.getAttribute('data-driver-id'), String(pending.id))
-  await row.getByRole('button', { name: '审核通过', exact: true }).click()
-  await local.fill('dialog [name=plateNo]', plate)
-  await local.selectOption('dialog [name=vehicleType]', 'ECONOMY')
+  await row.getByRole('button', { name: '审核证件', exact: true }).click()
+  await local.waitForSelector('dialog .photos img')
+  assert.equal(await local.locator('dialog .photos img').count(),6)
+  await local.fill('dialog input[name=feedback]', '重新提交完整照片')
+  await local.getByRole('button', { name:'驳回', exact:true }).click()
+  await row.filter({hasText:'已驳回'}).waitFor()
+  assert.equal((await read(applicant,'/api/driver/eligibility')).feedback, '重新提交完整照片')
+  step = '司机重新提交，主机审核通过'
+  await submitDocuments(applicant, plate)
+  await local.reload()
+  await row.getByRole('button', { name: '审核证件', exact: true }).click()
   await local.getByRole('button', { name: '确认通过', exact: true }).click()
   await row.filter({ hasText: plate }).waitFor()
 
@@ -162,6 +174,8 @@ try {
   assert.equal(approved.eligible, true)
   assert.equal(approved.plateNo, plate)
   console.log('PASS 主机与共享入口管理员登录、会话隔离、跨端司机注册审核与车辆绑定')
+  step = '乘客资料、头像、车辆档案与管理员页面'
+  await exerciseIdentityPages({admin:local,rider:remote,password:driverPassword,plate})
 } catch (error) {
   // Playwright 的 fill 失败日志可能包含输入值，临时凭据不进入测试输出。
   let message = error.message

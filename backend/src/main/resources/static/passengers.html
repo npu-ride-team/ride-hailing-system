@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>乘客管理 · 行间</title>
+  <link rel="stylesheet" href="/app.css">
+  <link rel="stylesheet" href="/directory.css">
+</head>
+<body>
+<header id="appHeader" hidden></header>
+<main class="container">
+  <div id="notice" role="status"></div>
+  <section id="workspace" hidden>
+    <div class="section-title"><h1>乘客管理</h1><a id="reviewLink" href="/admin/drivers/review">司机审核 →</a></div>
+    <article>
+      <form class="filters" id="filters">
+        <input name="keyword" aria-label="用户名、昵称或手机号" placeholder="用户名、昵称或手机号" type="search" maxlength="60">
+        <button type="submit">查询</button>
+      </form>
+      <div class="data"><table>
+        <thead><tr><th>编号</th><th>账号</th><th>昵称</th><th>手机</th><th>注册时间</th><th>订单</th><th>状态</th><th>操作</th></tr></thead>
+        <tbody id="records"></tbody>
+      </table></div>
+      <div id="pages" class="section-title"></div>
+    </article>
+    <dialog id="personDialog"><h2>乘客详情</h2>
+      <img id="passengerAvatar" width="64" height="64" alt="乘客头像" hidden>
+      <div id="person"></div><a id="trips">查看历史订单及关联司机与车辆 →</a>
+      <form method="dialog"><button>关闭</button></form>
+    </dialog>
+  </section>
+</main>
+<script src="/ui.js"></script>
+<script src="/directory.js"></script>
+<script src="/passengers.js"></script>
+</body>
+</html>
