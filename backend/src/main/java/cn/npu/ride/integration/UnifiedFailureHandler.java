@@ -6,6 +6,7 @@ import com.rh.common.error.ErrorCode;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
@@ -13,6 +14,14 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 @RestControllerAdvice
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class UnifiedFailureHandler {
+
+    // 必填请求头缺失时 Spring 在进入业务方法前就抛出异常，保持与 AuthService 相同的登录提示。
+    @ExceptionHandler(MissingRequestHeaderException.class)
+    public ResponseEntity<ApiResponse<Object>> missingHeader(MissingRequestHeaderException failure) {
+        var code = "Authorization".equalsIgnoreCase(failure.getHeaderName())
+                ? ErrorCode.UNAUTHENTICATED : ErrorCode.INVALID_PARAM;
+        return ResponseEntity.status(code.httpStatus()).body(ApiResponse.fail(code));
+    }
 
     @ExceptionHandler(ApiError.Failure.class)
     public ResponseEntity<ApiResponse<Object>> handle(ApiError.Failure failure) {

@@ -83,6 +83,16 @@ async function enter(origin, asDriver = false) {
     await page.click('#join-team')
   }
   await page.waitForSelector('#accessForm')
+  if (origin === client.origin) {
+    for (const path of ['/api/operations', '/api/inbox', '/api/places']) {
+      // 从已通过联调码的浏览器页面发请求，沿用入口会话，但不带业务登录令牌。
+      const result = await page.evaluate(async url => {
+        const r = await fetch(url)
+        return { status:r.status, code:(await r.json()).code }
+      }, path)
+      assert.deepEqual(result, { status:401, code:'UNAUTHENTICATED' }, path)
+    }
+  }
   if (asDriver) {
     await page.click('#register')
     await page.check('input[value=DRIVER]')

@@ -59,6 +59,14 @@ class WorkspaceFlowTest {
                 """,id,rider.id(),driver.id(),status);
     }
 
+    @Test void missingLoginReturnsUnauthorizedBeforeLookingUpPersonalOrAdminData() throws Exception {
+        for (String path:List.of("/api/operations","/api/inbox","/api/places","/api/guides",
+                "/api/journeys/1","/api/orders/1/meter")) {
+            mvc.perform(get(path)).andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+        }
+    }
+
     @Test void cityLifecycleUsesOnlyRoutableAreasWithSupportedVehicles() throws Exception {
         var draft=Map.of("code","TESTCD","name","成都","enabled",false,"lng",104.06,"lat",30.67,"radius",50000);
         var enable=new HashMap<String,Object>(draft);
