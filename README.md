@@ -4,6 +4,8 @@
 
 **本机三端联调**　在仓库根目录的 PowerShell 执行 `.\start-unified.ps1`，打开 [行间出行](http://127.0.0.1:8083/)。所有角色共用一个地址，登录后按身份进入工作台。地图配置、角色操作顺序和测试命令见[一体化联调指南](docs/testing/一体化联调.md)。
 
+**四人共享联调**　只在主机运行上述后端，另开一个 PowerShell 执行 `.\start-unified.ps1 -ShareOnly`。组员按[连接说明](docs/testing/一体化联调.md#四人共用一台主机)加入。四台电脑读写主机上的同一份账号、审核、订单与钱包数据，组员不启动自己的后端或数据库。
+
 - 组织：<https://github.com/npu-ride-team>
 - 仓库：<https://github.com/npu-ride-team/ride-hailing-system>
 - 当前形态：**一套模块化单体后端 + 三端 Vue 前端**，可本地运行，尚未配置自动部署。

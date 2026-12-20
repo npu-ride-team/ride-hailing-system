@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>加入联调 · 行间</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; background: #f6f5f1; color: #192e42; font: 16px/1.6 system-ui, "Microsoft YaHei", sans-serif; display: grid; place-items: center; min-height: 100dvh }
+  main { width: min(402px, 92vw); padding: 32px; background: white; border: 1px solid #e3dfd7; border-radius: 16px }
+  b { font-size: 21px; font-style: italic }
+  b::before { content: ""; display: inline-block; width: 8px; height: 18px; background: #ce482f; transform: skew(-24deg); box-shadow: 10px 0 #ce482f; margin-right: 19px; border-radius: 2px }
+  h1 { font-size: 22px; margin: 30px 0 8px }
+  label { font-size: 14px; color: #495f71 }
+  input,button { padding: 11px; width: 100%; border-radius: 8px; font: inherit }
+  input { border: 1px solid #bbc1c4; margin: 8px 0 18px }
+  button { border: none; color: white; background: #bf3e26; cursor: pointer; font-weight: 600 }
+  button:hover { background: #a93420 }
+</style>
+<main>
+  <b>行间</b>
+  <h1>加入团队联调</h1>
+  <form action="/_team/join" method="post">
+    <label for="team-code">请输入主机显示的联调码</label>
+    <input type="password" id="team-code" name="code" autocomplete="off" maxlength="64" required autofocus>
+    <button id="join-team" type="submit">进入登录页</button>
+  </form>
+</main>
+</html>

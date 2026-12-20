@@ -1,7 +1,10 @@
-# Local-only launcher. Build the web workspaces, run the backend suite and serve one jar.
+# One loopback backend. Optional team HTTPS access in a second terminal.
 [CmdletBinding()]
 param(
     [ValidateRange(1,65535)][int]$Port = 8083,
+    [switch]$ShareOnly,
+    [string]$LanAddress,
+    [ValidateRange(1,65535)][int]$TeamPort = 8443,
     [switch]$BuildOnly,
     [switch]$Reuse,
     [switch]$Memory,
@@ -11,6 +14,12 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 if ($BuildOnly -and $Reuse) { throw 'Choose BuildOnly or Reuse.' }
+if ($ShareOnly -and ($BuildOnly -or $Reuse -or $Memory -or $Offline)) {
+    throw 'ShareOnly connects to an existing unified server. Omit build and database options.'
+}
+if (-not $ShareOnly -and ($LanAddress -or $PSBoundParameters.ContainsKey('TeamPort'))) {
+    throw 'Specify -ShareOnly to open team access.'
+}
 $root = $PSScriptRoot
 $backend = Join-Path $root 'backend'
 $jar = Join-Path $backend 'target/ride-combined-local.jar'
@@ -32,6 +41,13 @@ try {
     if ($JdkHome) {
         $env:JAVA_HOME = $JdkHome
         $env:Path = "$JdkHome\bin;$env:Path"
+    }
+    if ($ShareOnly) {
+        $options = @('--port', "$TeamPort", '--backend-port', "$Port")
+        if ($LanAddress) { $options += @('--host', $LanAddress) }
+        & node.exe "$root/tools/team/share.mjs" @options
+        if ($LASTEXITCODE) { throw 'Team access stopped. Check the message above.' }
+        return
     }
     $java = (Get-Command java.exe -ErrorAction Stop).Source
     $env:RH_REDIS_HOST = '127.0.0.1'
