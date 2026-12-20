@@ -158,7 +158,8 @@ public class WorkStatusService {
     }
 
     public void syncGeo(String driverId, double lng, double lat) {
-        get(driverId).operatingCityCodes().forEach(city -> geoIndex.add(city, driverId, lng, lat));
+        var current = get(driverId);
+        current.operatingCityCodes().forEach(city -> geoIndex.add(city, driverId, lng, lat, current.lastFixAt()));
     }
 
     private void putGeoIndex(String driverId, DriverWorkStatus current, QualificationView qualification) {
@@ -170,7 +171,7 @@ public class WorkStatusService {
             if (qualification == null || qualification.operableCityCodes() == null
                     || qualification.operableCityCodes().isEmpty()
                     || qualification.operableCityCodes().contains(city)) {
-                geoIndex.add(city, driverId, current.lastLng(), current.lastLat());
+                geoIndex.add(city, driverId, current.lastLng(), current.lastLat(), current.lastFixAt());
             }
         });
     }

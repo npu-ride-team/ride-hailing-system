@@ -10,7 +10,7 @@ desk.start(async user=>{
     FINISHED:'已到达',PAYMENT_REQUESTED:'待支付',PAID:'已支付',CANCELLED:'已取消'};
   const actions={CREATE:'发起叫车',accept:'接单',depart:'前往上车点',arrive:'到达上车点',start:'乘客上车',
     finish:'到达终点',cancel:'取消订单',interrupt:'提前结束行程','request-payment':'发起收款','meter-recovered':'恢复历史账单',
-    'remind-payment':'提醒支付',PAYMENT_CONFIRMED:'支付确认',REFUND_CONFIRMED:'退款确认',
+    'remind-payment':'提醒支付',PAYMENT_CONFIRMED:'支付确认','payment-restored':'支付状态已恢复',REFUND_CONFIRMED:'退款确认',
     'case-open':'提交问题','case-close':'处理问题',review:'评价服务',pay:'支付'};
   const results={OPEN:'待处理',CORRECTED:'已更正',CLOSED:'已回复',REJECTED:'已驳回'};
   const labels={...ui.roles,SYSTEM:'系统'};
@@ -33,13 +33,18 @@ desk.start(async user=>{
   }
   function resolve(item) {
     const f=byId('resolution').content.firstElementChild.cloneNode(true);
-    const {amount,result}=f.elements;
+    const {amount,result,password}=f.elements;
     if(item.category==='BILL' && ['FINISHED','PAYMENT_REQUESTED'].includes(order.status)) {
       result.add(new Option('更正未支付账单','CORRECTED'));
-      result.onchange=()=>amount.parentNode.hidden=amount.disabled=result.value!=='CORRECTED';
+      result.onchange=()=>{
+        password.value='';
+        for(const input of [amount,password]) input.parentNode.hidden=input.disabled=result.value!=='CORRECTED';
+      };
     }
     form(f,data=>{
-      if(!confirm('确认处理工单 #'+item.id+'？'))return;
+      const action=data.amount?'将账单从 '+money(order.amount)+' 改为 '+money(Number(data.amount)):'处理工单 #'+item.id;
+      password.value='';
+      if(!confirm('确认'+action+'？'))return;
       if(data.amount) data.amount=Number(data.amount);
       return post('/cases/'+item.id,data);
     });

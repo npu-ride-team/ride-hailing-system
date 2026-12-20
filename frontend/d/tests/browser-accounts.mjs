@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { spawn } from 'node:child_process'
+import { waitForReady } from './backend-ready.mjs'
 import { mkdir } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -37,8 +38,15 @@ const backend = spawn(
 
 let browser
 const errors = []
-async function page(width = 1280, height = 800) {
+async function restrictFixtureNetwork(context, url) {
+  if (!offline) return
+  await context.route('**/*', (route) =>
+    new URL(route.request().url()).origin === url ? route.continue() : route.abort(),
+  )
+}
+async function page(url, width = 1280, height = 800) {
   const p = await browser.newPage({ viewport: { width, height }, locale: 'zh-CN' })
+  await restrictFixtureNetwork(p.context(), url)
   p.setDefaultTimeout(18000)
   p.on('pageerror', (error) => errors.push(error.message))
   return p
@@ -59,6 +67,8 @@ async function shot(p, name) {
 }
 async function anonymous(p) {
   await p.waitForSelector('#accessForm')
+  // 登录脚本位于表单后面，表单出现时失效提示和按钮绑定可能还未初始化。
+  await p.waitForLoadState('domcontentloaded')
   assert.equal(
     await p.locator('nav, #workspace, #role:visible, #confirmPassword:visible').count(),
     0,
@@ -101,6 +111,7 @@ try {
       if (failure) console.error('Server exception type', failure[1])
     })
   })
+  await waitForReady(url)
   browser = await chromium.launch({
     headless: true,
     ...(process.env.D_BROWSER_EXE
@@ -109,7 +120,7 @@ try {
   })
   const { integrated } = await (await fetch(url + '/api/ui/manifest')).json()
   if (process.argv.includes('--require-unified')) assert.equal(integrated, true, '缺少一体化前端')
-  const rider = await page()
+  const rider = await page(url)
   await rider.goto(url + '/orders.html')
   await anonymous(rider)
   await shot(rider, 'login')
@@ -147,7 +158,7 @@ try {
   await rider.click('nav a[href="/finance.html"]')
   await rider.waitForSelector('#balance dt')
   console.log('PASS login, duplicate username, validation, passenger, pricing, wallet')
-  const mobile = await page(390, 844)
+  const mobile = await page(url, 390, 844)
   await mobile.goto(url + '/')
   await anonymous(mobile)
   await shot(mobile, 'mobile-login')
@@ -161,7 +172,7 @@ try {
   await rider.click('#profileForm button')
   await rider.getByText('昵称已保存').waitFor()
   await shot(rider, 'account')
-  const previous = await page()
+  const previous = await page(url)
   await previous.goto(url + '/finance.html')
   await login(previous, 'rider_a', password)
   await previous.waitForSelector('#balance dt')
@@ -176,7 +187,7 @@ try {
   await anonymous(rider)
   await previous.evaluate(() => window.dispatchEvent(new Event('focus')))
   await anonymous(previous)
-  assert.match(await previous.innerText('#feedback'), /失效/)
+  await previous.locator('#feedback').filter({ hasText: /登录已失效/ }).waitFor()
   await login(rider, 'rider_a', password)
   await rider.getByText('用户名或密码错误').waitFor()
   await login(rider, 'rider_a', next)
@@ -206,6 +217,7 @@ try {
       locale: 'zh-CN', permissions: ['geolocation'],
       geolocation: { longitude: 87.61, latitude: 43.82, accuracy: 500000 },
     })
+    await restrictFixtureNetwork(context, url)
     async function tab(width = 1280, height = 860) {
       const p = await context.newPage()
       await p.setViewportSize({ width, height })

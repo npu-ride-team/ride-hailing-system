@@ -1,84 +1,112 @@
 package com.rh.dispatch.infra.redis;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import com.rh.common.cache.RedisGate;
+import com.rh.dispatch.config.DispatchProperties;
+import com.rh.dispatch.domain.model.DriverWorkStatus;
 import org.springframework.data.geo.Circle;
 import org.springframework.data.geo.Distance;
-import org.springframework.data.geo.GeoResults;
 import org.springframework.data.geo.Point;
 import org.springframework.data.redis.connection.RedisGeoCommands;
-import org.springframework.data.redis.core.GeoOperations;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Component;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * 司机地理位置索引（Redis GEO，按运营城市分桶）。
- *
- * <p>定位：<b>只是索引，不是真相</b>。命中后必须回 MySQL 复核工作状态、城市与资格，
- * 避免"Redis 里还有、实际已收车"的脏数据把单派给下线司机（service-catalog 的风险项）。</p>
- */
+/** 按城市维护可重建的位置索引。派单时仍要在数据库中复核位置、资格和司机状态。 */
 @Component
 public class DriverGeoIndex {
+    private final StringRedisTemplate redis;
+    private final RedisGate gate;
+    private final DispatchProperties properties;
 
-    private static final Logger log = LoggerFactory.getLogger(DriverGeoIndex.class);
+    // 按采集时间防止迟到的提交/补写覆盖新位置，清理批量有上限，避免一次大扫描阻塞 Redis。
+    private static final DefaultRedisScript<Long> UPSERT = new DefaultRedisScript<>("""
+            local expired = redis.call('ZRANGEBYSCORE', KEYS[2], '-inf', ARGV[1], 'LIMIT', 0, 64)
+            if #expired > 0 then
+              redis.call('ZREM', KEYS[1], unpack(expired))
+              redis.call('ZREM', KEYS[2], unpack(expired))
+            end
+            local changed = 0
+            for i = 3, #ARGV, 4 do
+              local driver, stamp = ARGV[i], tonumber(ARGV[i+1])
+              local previous = tonumber(redis.call('ZSCORE', KEYS[2], driver) or '0')
+              if stamp > tonumber(ARGV[1]) and stamp >= previous then
+                redis.call('GEOADD', KEYS[1], ARGV[i+2], ARGV[i+3], driver)
+                redis.call('ZADD', KEYS[2], stamp, driver)
+                changed = changed + 1
+              end
+            end
+            redis.call('EXPIRE', KEYS[1], ARGV[2])
+            redis.call('EXPIRE', KEYS[2], ARGV[2])
+            return changed
+            """, Long.class);
+    private static final DefaultRedisScript<Long> REMOVE = new DefaultRedisScript<>("""
+            redis.call('ZREM', KEYS[2], ARGV[1])
+            return redis.call('ZREM', KEYS[1], ARGV[1])
+            """, Long.class);
 
-    private final StringRedisTemplate redisTemplate;
-
-    public DriverGeoIndex(StringRedisTemplate redisTemplate) {
-        this.redisTemplate = redisTemplate;
+    public DriverGeoIndex(StringRedisTemplate redis, RedisGate gate, DispatchProperties properties) {
+        this.redis = redis;
+        this.gate = gate;
+        this.properties = properties;
     }
 
     private String key(String cityCode) {
         return "geo:drivers:" + cityCode;
     }
 
-    public void add(String cityCode, String driverId, double lng, double lat) {
-        if (cityCode == null || cityCode.isBlank()) {
-            return;
+    private List<String> keys(String cityCode) {
+        String geo = key(cityCode);
+        return List.of(geo, "{" + geo + "}:fixes");
+    }
+
+    public void add(String cityCode, String driverId, double lng, double lat, Instant fixAt) {
+        if (cityCode == null || cityCode.isBlank() || fixAt == null) return;
+        update(cityCode, "geo.add", List.of(driverId, Long.toString(fixAt.toEpochMilli()),
+                Double.toString(lng), Double.toString(lat)));
+    }
+
+    /** 单条 Redis 请求补回当次数据库验出的合格候选，最多 candidate-limit 人。 */
+    public void repair(String cityCode, List<DriverWorkStatus> fresh) {
+        if (fresh.isEmpty()) return;
+        List<String> args = new ArrayList<>();
+        for (var driver : fresh) {
+            args.add(driver.driverId());
+            args.add(Long.toString(driver.lastFixAt().toEpochMilli()));
+            args.add(driver.lastLng().toString());
+            args.add(driver.lastLat().toString());
         }
-        try {
-            geo().add(key(cityCode), new Point(lng, lat), driverId);
-        } catch (RuntimeException ex) {
-            log.warn("写入司机 GEO 失败 city={} driver={} error={}", cityCode, driverId, ex.getMessage());
-        }
+        update(cityCode, "geo.repair", args);
+    }
+
+    private void update(String cityCode, String operation, List<String> points) {
+        RedisGate.afterCommit(() -> gate.execute(operation, () -> {
+            int maxAge = properties.getLocationMaxAgeSeconds();
+            List<String> args = new ArrayList<>();
+            args.add(Long.toString(Instant.now().minusSeconds(maxAge).toEpochMilli()));
+            args.add(Long.toString(2L * maxAge));
+            args.addAll(points);
+            return redis.execute(UPSERT, keys(cityCode), args.toArray());
+        }, 0L));
     }
 
     public void remove(String cityCode, String driverId) {
-        if (cityCode == null || cityCode.isBlank()) {
-            return;
-        }
-        try {
-            geo().remove(key(cityCode), driverId);
-        } catch (RuntimeException ex) {
-            log.warn("移除司机 GEO 失败 city={} driver={} error={}", cityCode, driverId, ex.getMessage());
-        }
+        if (cityCode == null || cityCode.isBlank()) return;
+        RedisGate.afterCommit(() -> gate.execute("geo.remove",
+                () -> redis.execute(REMOVE, keys(cityCode), driverId), 0L));
     }
 
-    /** 返回按距离升序的司机 ID 列表（已剔除自身之外无关成员由调用方处理）。 */
     public List<String> nearby(String cityCode, double lng, double lat, int radiusMeters, int limit) {
-        List<String> drivers = new ArrayList<>();
-        try {
-            Circle circle = new Circle(new Point(lng, lat),
-                    new Distance(radiusMeters, RedisGeoCommands.DistanceUnit.METERS));
-            GeoResults<RedisGeoCommands.GeoLocation<String>> results = geo().radius(
-                    key(cityCode), circle,
-                    RedisGeoCommands.GeoRadiusCommandArgs.newGeoRadiusArgs()
-                            .includeDistance()
-                            .sortAscending()
-                            .limit(limit));
-            if (results != null) {
-                results.forEach(result -> drivers.add(result.getContent().getName()));
-            }
-        } catch (RuntimeException ex) {
-            log.warn("查询司机 GEO 失败 city={} error={}", cityCode, ex.getMessage());
-        }
-        return drivers;
-    }
-
-    private GeoOperations<String, String> geo() {
-        return redisTemplate.opsForGeo();
+        return gate.execute("geo.query", () -> {
+            var radius = new Distance(radiusMeters, RedisGeoCommands.DistanceUnit.METERS);
+            var circle = new Circle(new Point(lng, lat), radius);
+            var options = RedisGeoCommands.GeoRadiusCommandArgs.newGeoRadiusArgs().sortAscending().limit(limit);
+            var result = redis.opsForGeo().radius(key(cityCode), circle, options);
+            return result == null ? List.<String>of() :
+                    result.getContent().stream().map(item -> item.getContent().getName()).toList();
+        }, List.of());
     }
 }

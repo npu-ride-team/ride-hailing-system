@@ -23,6 +23,9 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 路线规划与缓存。
@@ -43,6 +46,7 @@ public class RouteService {
     private final CacheStore cache;
     private final ObjectMapper objectMapper;
     private final MapProperties properties;
+    private final ConcurrentHashMap<String, CompletableFuture<RouteView>> inFlight = new ConcurrentHashMap<>();
 
     public RouteService(GeoProviderPort provider, RouteCacheRepository repository, CacheStore cache,
                         ObjectMapper objectMapper, MapProperties properties) {
@@ -66,12 +70,37 @@ public class RouteService {
         }
 
         String routeKey = RouteKeyFactory.key(origin, dest, strategy);
+        // 同进程合并正在执行的相同规划，包括 Redis 失效后的回源。失败后移除，允许下次正常重试。
+        var task = new CompletableFuture<RouteView>();
+        var existing = inFlight.putIfAbsent(routeKey, task);
+        if (existing != null) {
+            try {
+                return existing.join();
+            } catch (CompletionException ex) {
+                if (ex.getCause() instanceof RuntimeException problem) throw problem;
+                throw ex;
+            }
+        }
+        try {
+            RouteView result = load(routeKey, origin, dest, strategy);
+            task.complete(result);
+            return result;
+        } catch (RuntimeException | Error ex) {
+            task.completeExceptionally(ex);
+            throw ex;
+        } finally {
+            inFlight.remove(routeKey, task);
+        }
+    }
+
+    private RouteView load(String routeKey, GeoPoint origin, GeoPoint dest, String strategy) {
         String redisKey = "map:route:" + routeKey;
 
         Optional<RouteView> fromRedis = readCache(redisKey);
         if (fromRedis.isPresent() && fromRedis.get().expiresAt() != null
                 && fromRedis.get().expiresAt().isAfter(Instant.now())
-                && repository.findById(fromRedis.get().routeId()).isPresent()) {
+                && repository.matchesSnapshot(routeKey, fromRedis.get().routeId(),
+                        fromRedis.get().distanceMeters(), fromRedis.get().durationSeconds())) {
             return fromRedis.get();
         }
 
@@ -165,8 +194,10 @@ public class RouteService {
 
     private void writeCache(String key, RouteView view) {
         try {
-            cache.put(key, objectMapper.writeValueAsString(view),
-                    Duration.ofSeconds(properties.getCache().getRouteTtlSeconds()));
+            Duration ttl = Duration.ofSeconds(properties.getCache().getRouteTtlSeconds());
+            Duration remaining = Duration.between(Instant.now(), view.expiresAt());
+            if (ttl.compareTo(remaining) > 0) ttl = remaining;
+            if (ttl.toMillis() > 0) cache.put(key, objectMapper.writeValueAsString(view), ttl);
         } catch (Exception ex) {
             log.warn("路线缓存写入失败 key={}", key);
         }

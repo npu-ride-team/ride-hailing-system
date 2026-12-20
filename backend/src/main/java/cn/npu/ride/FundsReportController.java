@@ -34,13 +34,7 @@ public class FundsReportController {
         this.clock = clock;
     }
 
-    public record Day(LocalDate date, long paymentCount, long refundCount, long incomeFen, long refundedFen) {
-        Day post(boolean income, long delta) {
-            return income
-                    ? new Day(date, paymentCount + 1, refundCount, Math.addExact(incomeFen, delta), refundedFen)
-                    : new Day(date, paymentCount, refundCount + 1, incomeFen, Math.subtractExact(refundedFen, delta));
-        }
-    }
+    public record Day(LocalDate date, long paymentCount, long refundCount, long incomeFen, long refundedFen) {}
 
     @GetMapping("/reports/daily")
     public List<Day> daily(@RequestHeader(value = "Authorization", required = false) String token,
@@ -60,16 +54,30 @@ public class FundsReportController {
             totals.put(date, new Day(date, 0, 0, 0, 0));
         }
 
-        // TIMESTAMP 与 OrderHistoryService.today 保持一致。处理跨日退款时按扣款日归集。
+        // 北京时间日界由应用算好，避免数据库时区差异。在库内聚合，最多传回 31 行。
+        var params = new org.springframework.jdbc.core.namedparam.MapSqlParameterSource()
+                .addValue("start",Timestamp.from(Times.startOfDay(start)))
+                .addValue("stop",Timestamp.from(Times.endOfDayExclusive(end)))
+                .addValue("driver",user.id());
+        StringBuilder dayNo=new StringBuilder("CASE ");
+        for (int i=1;i<=days;i++) {
+            dayNo.append(" WHEN created_at < :d").append(i).append(" THEN ").append(i-1);
+            params.addValue("d"+i,Timestamp.from(Times.startOfDay(start.plusDays(i))));
+        }
+        dayNo.append(" END");
         String sql = """
-                SELECT kind, created_at, delta FROM money_ledger
+                SELECT %s AS day_no,
+                       SUM(CASE WHEN kind='INCOME' THEN 1 ELSE 0 END) AS payments,
+                       SUM(CASE WHEN kind='REFUND_DEBIT' THEN 1 ELSE 0 END) AS refunds,
+                       SUM(CASE WHEN kind='INCOME' THEN delta ELSE 0 END) AS income,
+                       SUM(CASE WHEN kind='REFUND_DEBIT' THEN -delta ELSE 0 END) AS refunded
+                FROM money_ledger
                 WHERE kind IN ('INCOME','REFUND_DEBIT') AND created_at>=:start AND created_at<:stop
-                """ + (driver ? " AND owner_id=:driver" : "");
-        var params = Map.of("driver", user.id(), "start", Timestamp.from(Times.startOfDay(start)),
-                "stop", Timestamp.from(Times.endOfDayExclusive(end)));
+                """.formatted(dayNo) + (driver ? " AND owner_id=:driver" : "") + " GROUP BY day_no";
         db.query(sql, params, rs -> {
-            var date = rs.getTimestamp("created_at").toInstant().atZone(Times.ZONE).toLocalDate();
-            totals.put(date, totals.get(date).post("INCOME".equals(rs.getString("kind")), fen(rs.getBigDecimal("delta"))));
+            var date = start.plusDays(rs.getInt("day_no"));
+            totals.put(date,new Day(date,rs.getLong("payments"),rs.getLong("refunds"),
+                    fen(rs.getBigDecimal("income")),fen(rs.getBigDecimal("refunded"))));
         });
         return List.copyOf(totals.values());
     }

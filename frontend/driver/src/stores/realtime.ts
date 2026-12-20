@@ -52,7 +52,6 @@ export const useRealtime = defineStore('realtime', () => {
       },
       onEvent: (event) => {
         lastEvent.value = event;
-        addLog('info', `事件 ${event.type}`, event.data);
         hooks.onEvent?.(event);
       },
       onLog: (level, message, extra) => addLog(level, message, extra),

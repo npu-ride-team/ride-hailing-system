@@ -120,7 +120,7 @@ public class CitySettingService {
             current.operatingCityCodes().stream()
                     .filter(old -> !cities.contains(old))
                     .forEach(old -> geoIndex.remove(old, driverId));
-            cities.forEach(city -> geoIndex.add(city, driverId, current.lastLng(), current.lastLat()));
+            cities.forEach(city -> geoIndex.add(city, driverId, current.lastLng(), current.lastLat(), current.lastFixAt()));
         }
 
         log.info("设置运营城市 driverId={} accepted={} ignored={}", driverId, cities, ignored);

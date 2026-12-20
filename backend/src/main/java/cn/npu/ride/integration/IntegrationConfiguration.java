@@ -2,6 +2,7 @@ package cn.npu.ride.integration;
 
 import cn.npu.ride.AuthService;
 import com.rh.dispatch.config.DispatchProperties;
+import com.rh.dispatch.api.LocationController;
 import com.rh.web3.AuthContext;
 import com.rh.web3.IdentityTokenResolver;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -23,6 +24,11 @@ public class IntegrationConfiguration {
     @Bean
     public Clock clock() {
         return Clock.systemUTC();
+    }
+
+    @Bean
+    public LocationController.TripActivity tripActivity(AuthService auth) {
+        return (authorization, driverId) -> auth.extendActiveSession(authorization, Long.parseLong(driverId));
     }
 
     @Bean

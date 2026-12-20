@@ -211,7 +211,7 @@ export function useBooking(route: Ref<RouteInfo | null>, origin: Ref<PlaceItem>,
   }
 
   async function refresh(dispatched?: Order) {
-    if (!passenger.value) return;
+    if (!passenger.value || globalThis.navigator?.onLine === false) return;
     const seq = ++pollRevision;
     polling = true;
     try {
@@ -401,7 +401,7 @@ export function useBooking(route: Ref<RouteInfo | null>, origin: Ref<PlaceItem>,
   }
   watch(passenger,user=>{if(user) void loadPlaces().catch(()=>{saved.value=[]});else saved.value=[]});
   async function syncCities() {
-    if(!passenger.value || busy.value || current.value || document.hidden)return;
+    if(globalThis.navigator?.onLine === false || !passenger.value || busy.value || current.value || document.hidden)return;
     try {
       const latest=await request<City[]>('pricing/cities');
       if(JSON.stringify(latest)!==JSON.stringify(cities.value)) {
@@ -412,10 +412,18 @@ export function useBooking(route: Ref<RouteInfo | null>, origin: Ref<PlaceItem>,
   }
   let lastCatalog=0;
   function poll() {
-    if (!document.hidden && !busy.value && !polling) {
+    if (globalThis.navigator?.onLine !== false && !document.hidden && !busy.value && !polling) {
       if ((sessionStorage.getItem('ride.token') || '') !== token) location.reload();
       else void refresh();
     }
+  }
+  function reconnect() {
+    if (document.hidden || !token || busy.value) return;
+    if (!passenger.value) { void restore(); return; }
+    // 即使离线前的读取尚未结束，也重新拉取订单。refresh 通过版本号丢弃迟到结果。
+    void refresh();
+    void syncCities();
+    void loadPlaces().catch(() => undefined);
   }
   function onShow(event: PageTransitionEvent) {
     if (event.persisted) location.reload();
@@ -430,7 +438,7 @@ export function useBooking(route: Ref<RouteInfo | null>, origin: Ref<PlaceItem>,
       } else if (current.value || unpaid.value.length || syncError.value) poll();
     }, 4000);
     window.addEventListener('focus', poll);
-    window.addEventListener('online',poll);
+    window.addEventListener('online',reconnect);
     window.addEventListener('focus',syncCities);
     window.addEventListener('pageshow', onShow);
   });
@@ -438,7 +446,7 @@ export function useBooking(route: Ref<RouteInfo | null>, origin: Ref<PlaceItem>,
     ++pollRevision;
     window.clearInterval(timer);
     window.removeEventListener('focus', poll);
-    window.removeEventListener('online',poll);
+    window.removeEventListener('online',reconnect);
     window.removeEventListener('focus',syncCities);
     window.removeEventListener('pageshow', onShow);
   });

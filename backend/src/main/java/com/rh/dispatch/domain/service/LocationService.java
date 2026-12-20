@@ -37,8 +37,8 @@ import java.util.Map;
  * <p>三条防线处理弱网乱序：</p>
  * <ol>
  *   <li>采集时间超过阈值 → 丢弃（{@code STALE}）；</li>
- *   <li>Redis 序号 CAS 挡回退包（{@code SEQ_OUT_OF_ORDER}，返回 lastSeq 让客户端重置）；</li>
- *   <li>数据库 {@code (driver_id, seq)} 唯一索引兜底，重复上报返回最新序号。</li>
+ *   <li>司机行锁及数据库 {@code (driver_id, seq)} 唯一索引拦截重复和回退序号；</li>
+ *   <li>提交后推进 Redis 序号提示与位置索引，避免事务回滚导致合法重试被误拒。</li>
  * </ol>
  */
 @Service
@@ -51,7 +51,10 @@ public class LocationService {
                                 Instant collectedAt, long seq) {
     }
 
-    public record UploadResult(boolean accepted, String reason, long lastSeq) {
+    public record UploadResult(boolean accepted, String reason, long lastSeq, boolean onTrip) {
+        public UploadResult(boolean accepted, String reason, long lastSeq) {
+            this(accepted, reason, lastSeq, false);
+        }
     }
 
     private final LocationRepository locationRepository;
@@ -111,11 +114,6 @@ public class LocationService {
         if (previous != null && collectedAt.isBefore(previous.collectedAt())) {
             return new UploadResult(false, "STALE", previous.seq());
         }
-        long guard = seqGuard.tryAdvance(driverId, command.seq(), Duration.ofSeconds(SEQUENCE_TTL_SECONDS));
-        if (guard != -1L) {
-            // 守卫返回当前最大序号：客户端应使用 lastSeq + 1 继续
-            return new UploadResult(false, "SEQ_OUT_OF_ORDER", guard);
-        }
 
         String cityCode = status.hasOperatingCity() ? status.operatingCityCodes().get(0) : null;
 
@@ -127,11 +125,12 @@ public class LocationService {
 
         if (!inserted) return new UploadResult(false, "SEQ_OUT_OF_ORDER", command.seq());
         workStatusRepository.updateLastFix(driverId, command.lng(), command.lat(), collectedAt);
+        seqGuard.remember(driverId, command.seq(), Duration.ofSeconds(SEQUENCE_TTL_SECONDS));
         if (status.workStatus() != WorkStatus.OFFLINE) presence.heartbeat(driverId);
 
         if (status.workStatus() != WorkStatus.OFFLINE) {
             List<String> cities = status.hasOperatingCity() ? status.operatingCityCodes() : List.of();
-            cities.forEach(city -> geoIndex.add(city, driverId, command.lng(), command.lat()));
+            cities.forEach(city -> geoIndex.add(city, driverId, command.lng(), command.lat(), collectedAt));
         }
 
         if (orderId != null) {
@@ -140,7 +139,7 @@ public class LocationService {
             events.publishEvent(new DriverAvailable(driverId));
         }
 
-        return new UploadResult(true, null, command.seq());
+        return new UploadResult(true, null, command.seq(), orderId != null);
     }
 
     /**

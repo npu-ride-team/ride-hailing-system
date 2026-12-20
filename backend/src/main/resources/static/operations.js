@@ -2,8 +2,25 @@ desk.start(async user=>{
   if(user.role!=='ADMIN') return location.replace('/');
   const {byId,el,link,entry,pager,run}=desk;
   let alerts=0,issues=0,version=0;
+  async function runtime(seq) {
+    const node=byId('runtime');
+    try {
+      const {api,cache,alerts}=await ui.api('/operations/health');
+      if(seq!==version)return;
+      const status={UNKNOWN:'尚未访问',UP:'可用',OPEN:'已降级',HALF_OPEN:'恢复探测中'};
+      node.replaceChildren(
+        el('p',alerts.join('。') || '当前未触发运行告警'),
+        el('p','请求 '+api.requests+' 次　平均 '+api.meanMs+' ms　最长 '+api.maxMs+' ms　慢请求 '+api.slow+' 次　服务错误 '+api.errors+' 次　拒绝访问 '+api.denied+' 次'),
+        el('p','Redis '+status[cache.status]+' · 本次启动以来失败 '+cache.failures+' 次，跳过 '+cache.skipped+' 次，恢复 '+cache.recoveries+' 次','muted')
+      );
+      if(api.latest) node.append(el('p','最近异常　'+ui.date(api.latest.at)+' · '+api.latest.durationMs+' ms · HTTP '+api.latest.status+' · 请求编号 '+api.latest.requestId,'muted'));
+    } catch {
+      if(seq===version) node.textContent='暂时无法读取服务指标，请稍后刷新。';
+    }
+  }
   async function load() {
     const seq=++version;
+    void runtime(seq);
     const data=await ui.api('/operations?page='+alerts+'&issuePage='+issues);
     if(seq!==version) return;
     const s=data.stats;

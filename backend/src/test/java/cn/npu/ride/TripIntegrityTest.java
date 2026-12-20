@@ -182,6 +182,16 @@ class TripIntegrityTest extends CachedRouteFixture {
     }
 
     @Test
+    void cancelledOrderDoesNotReportACompetingDriver() {
+        online();
+        long id=create(quote(ROUTE));
+        orders.action(passenger,id,"cancel");
+        var rejected=assertThrows(ApiError.Failure.class,()->orders.action(driver,id,"accept"));
+        assertEquals(409,rejected.status());
+        assertTrue(rejected.getMessage().contains("已取消"));
+    }
+
+    @Test
     void cancellationAndAcceptanceCommitExactlyOneOutcome() throws Exception {
         online();
         String quote = quote(ROUTE);

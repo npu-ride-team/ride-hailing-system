@@ -30,12 +30,13 @@ public class TraceIdFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         String traceId = request.getHeader(TRACE_HEADER);
-        if (traceId == null || traceId.isBlank() || traceId.length() > 64) {
+        if (traceId == null || !traceId.matches("[a-fA-F0-9]{32}")) {
             traceId = randomHex32();
         }
-        String requestId = request.getHeader(REQUEST_HEADER);
-        if (requestId == null || requestId.isBlank() || requestId.length() > 64) {
-            requestId = Ulid.newId();
+        String requestId = Ulid.newId();
+        if (request.getRequestURI().startsWith("/api/")) {
+            response.setHeader("Cache-Control", "no-store");
+            response.setHeader("X-Content-Type-Options", "nosniff");
         }
 
         TraceContext.set(traceId, requestId);

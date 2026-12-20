@@ -10,6 +10,7 @@ import com.rh.web3.AuthContext;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.Instant;
@@ -21,13 +22,21 @@ import java.time.format.DateTimeParseException;
 public class LocationController {
 
     private final LocationService locationService;
+    private final java.util.Optional<TripActivity> tripActivity;
 
-    public LocationController(LocationService locationService) {
+    @FunctionalInterface
+    public interface TripActivity {
+        void recorded(String authorization, String driverId);
+    }
+
+    public LocationController(LocationService locationService, java.util.Optional<TripActivity> tripActivity) {
         this.locationService = locationService;
+        this.tripActivity = tripActivity;
     }
 
     @PostMapping("/api/point/upload")
     public ApiResponse<DispatchDtos.UploadResultView> upload(AuthContext auth,
+                                                             @RequestHeader(value="Authorization", required=false) String authorization,
                                                              @Valid @RequestBody Requests.UploadRequest request) {
         if (!auth.isDriver()) {
             throw new BizException(ErrorCode.FORBIDDEN, "仅司机账号可上报位置");
@@ -42,6 +51,10 @@ public class LocationController {
                         parseTime(request.collectedAt()),
                         request.seq()));
 
+        // 只为当前司机、当前会话、服务端确认归属且成功写入的轨迹续期。
+        if (result.accepted() && result.onTrip()) {
+            tripActivity.ifPresent(activity -> activity.recorded(authorization, auth.userId()));
+        }
         return ApiResponse.ok(new DispatchDtos.UploadResultView(
                 result.accepted(), result.reason(), result.lastSeq()));
     }

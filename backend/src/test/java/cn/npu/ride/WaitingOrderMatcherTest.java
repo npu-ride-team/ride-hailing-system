@@ -102,6 +102,11 @@ class WaitingOrderMatcherTest extends CachedRouteTestSupport {
         var rider=register("recover_pax","PASSENGER");
         var driver=driver("recover_d",city,"ECONOMY");
         var id=book(rider,city);
+        // 老订单尚无补派记录，乘客页面手动重派应重新开启匹配窗口。
+        db.update("DELETE FROM t_dispatch_recovery WHERE order_id=?",id);
+        call(rider,post("/api/orders/"+id+"/redispatch"),null,200);
+        assertEquals(1,db.queryForObject("SELECT COUNT(*) FROM t_dispatch_recovery WHERE order_id=? AND until_ms>?",
+                Integer.class,id,Instant.now().toEpochMilli()));
         db.update("UPDATE t_dispatch_recovery SET until_ms=0, retry_at=0 WHERE order_id=?",id);
         online(driver);
         upload(driver,1,15,true);

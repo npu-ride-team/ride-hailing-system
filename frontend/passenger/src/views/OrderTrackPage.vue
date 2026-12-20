@@ -172,7 +172,7 @@ onBeforeUnmount(() => { ++epoch; stopPolling(); });
           <MapCanvas v-else class="map" :center="center" :markers="markers" :polyline="polyline" :zoom="15" overview="trace"
             @error="mapUnavailable = true" />
           <span v-if="mapUnavailable" class="meta">
-            {{ mapConfigured ? '高德底图加载失败，请检查网络和地图授权。' : '如需显示高德底图，请配置 JS API 密钥和安全密钥后重新构建。' }}
+            底图暂不可用，示意图仅显示已记录的位置。
           </span>
         </template>
         <label v-if="points.length > 1" class="replay">

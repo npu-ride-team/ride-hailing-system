@@ -1,6 +1,10 @@
 package cn.npu.ride;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.rh.dispatch.api.LocationController;
+import com.rh.dispatch.api.dto.Requests;
+import com.rh.dispatch.domain.service.LocationService;
+import com.rh.web3.AuthContext;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -28,13 +32,17 @@ class WorkspaceFlowTest {
     @Autowired OrderService orders;
     @Autowired JourneyService journey;
     @Autowired OrderJournal journal;
+    @Autowired Inbox inbox;
+    @Autowired org.springframework.beans.factory.ObjectProvider<DriverPresence> presenceProvider;
+    @Autowired org.springframework.beans.factory.ObjectProvider<Inbox> inboxProvider;
+    @Autowired QualityIndexes indexes;
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
     private AuthService.User rider,driver,admin,other;
     private final Map<Long,String> tokens=new HashMap<>();
+    private final String password=UUID.randomUUID().toString();
 
     @BeforeAll void users() {
-        String password=UUID.randomUUID().toString();
         auth.bootstrapAdmin("desk_admin",password);
         rider=auth.register("desk_rider",password,"PASSENGER");
         driver=auth.register("desk_driver",password,"DRIVER");
@@ -65,6 +73,97 @@ class WorkspaceFlowTest {
             mvc.perform(get(path)).andExpect(status().isUnauthorized())
                     .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
         }
+    }
+
+    @Test void pollingDoesNotRefreshIdleSessionsOrReviveLoggedOutSessions() throws Exception {
+        var clock=org.mockito.Mockito.mock(java.time.Clock.class);
+        var now=java.time.Instant.parse("2026-11-03T10:00:00Z");
+        org.mockito.Mockito.when(clock.instant()).thenReturn(now);
+        var isolated=new AuthService(db,"admin","",presenceProvider,inboxProvider,clock,java.time.Duration.ofMinutes(30));
+        String silent="Bearer "+isolated.login(rider.username(),password).get("token");
+        String active="Bearer "+isolated.login(rider.username(),password).get("token");
+        org.mockito.Mockito.when(clock.instant()).thenReturn(now.plusSeconds(1799));
+        assertEquals(rider.id(),isolated.user(silent).id());
+        isolated.activity(active);
+        org.mockito.Mockito.when(clock.instant()).thenReturn(now.plusSeconds(1800));
+        assertThrows(ApiError.Failure.class,()->isolated.activity(silent));
+        isolated.removeExpired();
+        assertEquals(rider.id(),isolated.user(active).id());
+        isolated.logout(active);
+        assertThrows(ApiError.Failure.class,()->isolated.activity(active));
+        call(rider,post("/api/auth/activity"),null,200);
+    }
+
+    @Test void onlyAcceptedTripLocationsKeepTheReportingDriverSessionAlive() {
+        var clock=org.mockito.Mockito.mock(java.time.Clock.class);
+        var now=java.time.Instant.parse("2026-11-03T10:00:00Z");
+        org.mockito.Mockito.when(clock.instant()).thenReturn(now);
+        var isolated=new AuthService(db,"admin","",presenceProvider,inboxProvider,clock,java.time.Duration.ofMinutes(30));
+        String expired="Bearer "+isolated.login(driver.username(),password).get("token");
+        String active="Bearer "+isolated.login(driver.username(),password).get("token");
+        var service=org.mockito.Mockito.mock(LocationService.class);
+        var context=new AuthContext(Long.toString(driver.id()),"DRIVER","driver");
+        var controller=new LocationController(service,Optional.of((authorization,id)->
+                isolated.extendActiveSession(authorization,Long.parseLong(id))));
+        var request=new Requests.UploadRequest("11",108.9,34.2,10,null,1L);
+        org.mockito.Mockito.when(service.upload(org.mockito.Mockito.eq(context.userId()),org.mockito.Mockito.any()))
+            .thenReturn(new LocationService.UploadResult(false,"STALE",0),
+                        new LocationService.UploadResult(true,null,1,false),
+                        new LocationService.UploadResult(true,null,2,true));
+        org.mockito.Mockito.when(clock.instant()).thenReturn(now.plusSeconds(1799));
+        controller.upload(context,expired,request);
+        controller.upload(context,expired,request);
+        controller.upload(context,active,request);
+        org.mockito.Mockito.when(clock.instant()).thenReturn(now.plusSeconds(1800));
+        db.update("UPDATE ride_users SET online=TRUE WHERE id=?",driver.id());
+        assertThrows(ApiError.Failure.class,()->isolated.user(expired));
+        isolated.logout(expired);
+        assertTrue(isolated.user(active).online());
+        org.mockito.Mockito.when(clock.instant()).thenReturn(now.plusSeconds(3599));
+        assertFalse(isolated.extendActiveSession(active,driver.id()));
+    }
+
+    @Test void monitorIsAdminOnlyAndSensitiveResponsesDoNotGetCached() throws Exception {
+        call(rider,get("/api/operations/health"),null,403);
+        var health=call(admin,get("/api/operations/health"),null,200);
+        assertTrue(health.path("api").path("denied").asLong()>0);
+        assertEquals(300,health.path("api").path("seconds").asInt());
+        mvc.perform(get("/api/auth/me").header("Authorization",tokens.get(rider.id()))
+                .header("X-Request-Id","untrusted").header("X-Trace-Id","untrusted"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control","no-store"))
+                .andExpect(header().string("X-Request-Id",org.hamcrest.Matchers.matchesPattern("[A-Z0-9]{26}")))
+                .andExpect(header().string("X-Trace-Id",org.hamcrest.Matchers.matchesPattern("[a-f0-9]{32}")));
+        mvc.perform(post("/api/push").contentType("application/json").content("{}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test void runtimeAlertsAreDeduplicatedAndExpireAfterFiveMinutes() throws Exception {
+        var meters=new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
+        var clock=org.mockito.Mockito.mock(java.time.Clock.class);
+        var now=java.time.Instant.parse("2026-11-03T10:00:00Z");
+        org.mockito.Mockito.when(clock.instant()).thenReturn(now);
+        var monitor=new ApiMonitor(clock,meters);
+        var redis=new com.rh.common.cache.RedisGate(meters,java.time.Duration.ofSeconds(5));
+        var health=new RuntimeHealth(monitor,redis,auth,inbox,false);
+        for(int i=0;i<3;i++) monitor.record("finance",503,3100000000L,"TEST"+i);
+        assertEquals(3,monitor.snapshot().slow());
+        assertEquals(3100,monitor.snapshot().meanMs());
+        health.check();
+        health.check();
+        assertEquals(1,db.queryForObject("SELECT COUNT(*) FROM ride_messages WHERE recipient=? AND topic='运行告警'",
+                Integer.class,admin.id()));
+        org.mockito.Mockito.when(clock.instant()).thenReturn(now.plusSeconds(300));
+        health.check();
+        assertEquals(0,monitor.snapshot().requests());
+        assertEquals(1,db.queryForObject("SELECT COUNT(*) FROM ride_messages WHERE recipient=? AND topic='运行恢复'",
+                Integer.class,admin.id()));
+        meters.close();
+    }
+
+    @Test void indexMigrationCanRunAgainOnExistingSchema() throws Exception {
+        indexes.run(null);
+        assertEquals(1,db.queryForObject("SELECT COUNT(*) FROM information_schema.indexes WHERE LOWER(index_name)='ix_income_day'",Integer.class));
     }
 
     @Test void cityLifecycleUsesOnlyRoutableAreasWithSupportedVehicles() throws Exception {
@@ -181,8 +280,13 @@ class WorkspaceFlowTest {
         call(rider,post("/api/journeys/31/cases"),Map.of("category","BILL","note","请核对"),200);
         var issues=call(admin,get("/api/operations"),null,200).path("cases");
         var path="/api/journeys/31/cases/"+issues.get(0).get("id").asLong();
-        var correction=Map.of("result","CORRECTED","note","复核优惠差额","amount",9);
+        var correction=new HashMap<String,Object>(Map.of("result","CORRECTED","note","复核优惠差额","amount",9));
         call(driver,post(path),correction,403);
+        call(admin,post(path),correction,400);
+        correction.put("password","wrong");
+        call(admin,post(path),correction,403);
+        assertEquals(new BigDecimal("10.00"),orders.detail(rider,31).get("amount"));
+        correction.put("password",password);
         call(admin,post(path),correction,200);
         call(admin,post(path),correction,409);
         assertEquals(new BigDecimal("9.00"),orders.detail(rider,31).get("amount"));

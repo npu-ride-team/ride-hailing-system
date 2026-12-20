@@ -277,3 +277,73 @@ test('乘客登录、路线报价、确认叫车、恢复、取消及待付账�
   assert.equal(restored.passenger.value, null);
   assert.match(restored.error.value, /乘客账号/);
 });
+
+test('司机 SSE 在离线时暂停，忽略迟到的票据、回调和近期重复事件', async t => {
+  const server = await createServer({
+    root: fileURLToPath(new URL('../', import.meta.url)),
+    configFile: false, envFile: false, optimizeDeps: { noDiscovery: true },
+    server: { middlewareMode: true, hmr: false, watch: null }, logLevel: 'error',
+  });
+  t.after(() => server.close());
+  const { SseClient, http } = await server.ssrLoadModule('/../packages/api/src/index.ts');
+  const requests = [], streams = [], received = [];
+  http.defaults.adapter = async config => new Promise(resolve => {
+    requests.push(ticket => resolve({ data:{ code:'0', data:{ ticket, expiresIn:30 } }, status:200, config }));
+  });
+  const listeners = new EventTarget();
+  const online = { onLine:true };
+  const mock = {
+    navigator: online,
+    window: Object.assign(listeners, { setInterval, clearInterval, setTimeout, clearTimeout }),
+    EventSource: class {
+      constructor(url) { this.url = url; streams.push(this); }
+      addEventListener() {}
+      close() { this.closed = true; }
+    },
+  };
+  for (const [name,value] of Object.entries(mock)) {
+    const original = Object.getOwnPropertyDescriptor(globalThis,name);
+    Object.defineProperty(globalThis,name,{ value, configurable:true });
+    t.after(() => original ? Object.defineProperty(globalThis,name,original) : delete globalThis[name]);
+  }
+  const tick = () => new Promise(resolve => setImmediate(resolve));
+  const client = new SseClient('', { onEvent:e=>received.push(e.id) });
+  const toggle = connected => {
+    online.onLine = connected;
+    listeners.dispatchEvent(new Event(connected?'online':'offline'));
+  };
+  try {
+    const pending=client.start();
+    await tick();
+    toggle(false);
+    requests[0]('expired');
+    await pending;
+    assert.equal(streams.length,0);
+    toggle(true);
+    toggle(true);
+    await tick();
+    assert.equal(requests.length,2);
+    requests[1]('first');
+    await tick();
+    await streams[0].onopen();
+    toggle(false);
+    assert.equal(streams[0].closed,true);
+    toggle(true);
+    await tick();
+    requests[2]('next');
+    await tick();
+    await streams[1].onopen();
+    streams[0].onerror();
+    streams[0].onmessage({ type:'ORDER_PUSH', lastEventId:'old' });
+    assert.equal(client.currentState,'open');
+    for(let i=0; i<201; i++) streams[1].onmessage({ type:'ORDER_PUSH',lastEventId:String(i) });
+    streams[1].onmessage({ type:'ORDER_PUSH',lastEventId:'200' });
+    assert.equal(received.length,201);
+    client.close();
+    toggle(false);
+    toggle(true);
+    await tick();
+    assert.equal(requests.length,3);
+    assert.equal(client.currentState,'closed');
+  } finally { client.close(); }
+});

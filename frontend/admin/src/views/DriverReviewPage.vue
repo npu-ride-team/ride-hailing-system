@@ -156,9 +156,8 @@ onBeforeUnmount(()=>{cleanup();document.removeEventListener('visibilitychange',r
           <option value="ONLINE">在线空闲</option><option value="BUSY">行程中</option>
           <option value="OFFLINE">已收车</option><option value="DISABLED">禁止运营</option>
         </select>
-        <span>注册时间</span>
-        <input type="date" v-model="filters.from" aria-label="注册开始日期"/>至
-        <input type="date" v-model="filters.to" aria-label="注册结束日期"/>
+        <label class="range">注册自<input type="date" v-model="filters.from" aria-label="注册开始日期"/></label>
+        <label class="range">截至<input type="date" v-model="filters.to" aria-label="注册结束日期"/></label>
         <button class="primary" type="submit" :disabled="busy">查询</button>
       </form>
       <table v-if="drivers.length" aria-label="司机账号" :aria-busy="busy">
@@ -315,6 +314,7 @@ header { flex-wrap:wrap }
 header h1 { margin-right:auto }
 a { color:var(--rh-primary-press); font-size:14px; text-decoration:none }
 .toolbar { display:flex }
+.toolbar .range {display:flex; align-items:center; gap:6px; white-space:nowrap}
 .paging { padding:12px 16px; color:var(--rh-text-3); font-size:13px }
 dialog { width:min(94%,680px); max-height:90vh; overflow:auto }
 dialog h2 { overflow-wrap:anywhere }
@@ -322,4 +322,14 @@ dialog h2 { overflow-wrap:anywhere }
 .photos { display:grid; grid-template-columns:repeat(auto-fit,minmax(134px,1fr)); gap:12px }
 .photos a { text-align:center; font-size:13px }
 .photos img { display:block; width:100%; height:95px; object-fit:contain; background:#f6f5f1; border-radius:8px; margin-bottom:6px }
+@media (max-width:560px) {
+  .toolbar {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .toolbar .range {display:grid; gap:4px; font-size:12px; color:var(--rh-text-3)}
+  .toolbar input[type=search], .toolbar button {grid-column:1/-1}
+  .toolbar input, .toolbar select {width:100%; min-width:0}
+  button, .toolbar select, .toolbar input:not([type='checkbox']) {min-height:42px}
+  .toolbar .range input[type='date'] {padding-inline:4px; font-size:12px}
+  .paging {flex-wrap:wrap; padding-inline:12px}
+  tbody tr {grid-template-columns:minmax(0,1fr) auto}
+}
 </style>

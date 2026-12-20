@@ -49,6 +49,14 @@ public class RouteCacheRepository {
         return rows.stream().findFirst();
     }
 
+    /** 校验 Redis 命中的路线归属和计价依据，避免为此重新拉取长轨迹。 */
+    public boolean matchesSnapshot(String key, String id, int distance, int duration) {
+        return !jdbcTemplate.queryForList("""
+                SELECT 1 FROM t_route_cache
+                WHERE route_key=? AND route_id=? AND distance_meters=? AND duration_seconds=? AND expires_at>?
+                """, key, id, distance, duration, Times.toDb(Instant.now())).isEmpty();
+    }
+
     /**
      * 写入路线并累加命中数。{@code route_key} 唯一，因此并发下只会有一行；
      * 返回库中实际的 {@code route_id}，保证"同一路线同一个 routeId"。

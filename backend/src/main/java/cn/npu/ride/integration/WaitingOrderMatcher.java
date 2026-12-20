@@ -61,7 +61,10 @@ public class WaitingOrderMatcher {
         long now = Instant.now().toEpochMilli();
         var due = db.queryForList("""
                 SELECT r.order_id FROM t_dispatch_recovery r JOIN ride_orders o ON o.id=r.order_id
+                JOIN fare_order_quotes b ON b.order_id=o.id
                 WHERE r.retry_at<=:now AND r.until_ms>:now AND o.status='WAITING' AND o.driver_id IS NULL
+                  AND o.origin_lng IS NOT NULL AND o.origin_lat IS NOT NULL
+                  AND o.dest_lng IS NOT NULL AND o.dest_lat IS NOT NULL
                   AND NOT EXISTS (SELECT 1 FROM t_dispatch_task t
                                   WHERE t.order_id=CONCAT('',r.order_id) AND t.active_flag=1)
                 ORDER BY r.retry_at LIMIT 40

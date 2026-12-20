@@ -102,9 +102,14 @@ function movedMeters(a: { lng: number; lat: number }, b: { lng: number; lat: num
   return Math.hypot(dx, dy);
 }
 
+// 路线服务拒绝不足 10 米的请求。仅提示司机核对，不能代替服务端到达校验。
+const nearTarget = computed(() => Boolean(
+  target.value && position.located && position.current && movedMeters(position.current, target.value) <= 11
+));
+
 async function loadRoute(force = false) {
   const dest = target.value;
-  if (!dest || !position.current || !amapConfigured()) {
+  if (!dest || !position.current || nearTarget.value || !amapConfigured()) {
     ++routeAttempt;
     routeLoading.value = false;
     route.value = null;
@@ -213,7 +218,8 @@ function onPrimary() {
             <strong>{{ route && !routeLoading ? formatDuration(route.durationSeconds) : '—' }}</strong>
           </div>
         </div>
-        <p v-if="routeError" class="muted route-error">导航路线暂不可用。{{ routeError }}</p>
+        <p v-if="nearTarget" class="muted near-target">定位显示已在{{ target?.label }}附近，请核对实际位置。</p>
+        <p v-else-if="routeError" class="muted route-error">导航路线暂不可用。{{ routeError }}</p>
         <p v-else-if="routeLoading" class="muted">正在从当前位置规划导航路线…</p>
         <p v-else-if="!position.located" class="muted">定位后可打开导航。</p>
         <p v-else-if="!route" class="muted">内置路线暂不可用，可在高德地图中导航。</p>

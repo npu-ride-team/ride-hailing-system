@@ -2,10 +2,14 @@ package cn.npu.ride;
 
 import java.util.*;
 import jakarta.validation.Valid;
+import org.springframework.boot.availability.ApplicationAvailability;
+import org.springframework.boot.availability.ReadinessState;
+import org.springframework.http.ResponseEntity;
 import jakarta.validation.constraints.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.*;
 import cn.npu.ride.integration.QuotedDispatchBridge;
+import cn.npu.ride.integration.BookingService;
 import static cn.npu.ride.AuthService.role;
 import static cn.npu.ride.ApiError.require;
 
@@ -14,9 +18,13 @@ import static cn.npu.ride.ApiError.require;
 public class RideController {
     private final AuthService auth;private final OrderService orders;private final JdbcTemplate db;
     private final QuotedDispatchBridge dispatch;
+    private final BookingService booking;
     private final DriverEligibilityService eligibility;
+    private final ApplicationAvailability availability;
     public RideController(AuthService auth,OrderService orders,JdbcTemplate db, QuotedDispatchBridge dispatch,
-                          DriverEligibilityService eligibility) {
+                          DriverEligibilityService eligibility,ApplicationAvailability availability,BookingService booking) {
+        this.booking=booking;
+        this.availability=availability;
         this.eligibility = eligibility;
         this.auth=auth;
         this.orders=orders;
@@ -35,9 +43,17 @@ public class RideController {
         var order = orders.detail(passenger, id);
         require("WAITING".equals(order.get("status")),409,"该订单不再等待接单");
         require(order.get("origin_lng") != null,409,"该订单没有可用的上车点坐标");
+        booking.renew(passenger,id);
         return dispatch.dispatch(order);
     }
-    @GetMapping("/health") public Object health(){db.queryForObject("SELECT 1",Integer.class);return Map.of("status","UP","mode","local-integration","payment","SIMULATED");}
+    @GetMapping("/health")
+    public ResponseEntity<?> health() {
+        // Tomcat 已监听不代表索引升级、管理员初始化和其他启动任务已完成。
+        if(availability.getReadinessState()!=ReadinessState.ACCEPTING_TRAFFIC)
+            return ResponseEntity.status(503).body(Map.of("status","NOT_READY"));
+        db.queryForObject("SELECT 1",Integer.class);
+        return ResponseEntity.ok(Map.of("status","UP","mode","local-integration","payment","SIMULATED"));
+    }
     @GetMapping("/auth/username-available")
     public Map<String, Boolean> usernameAvailable(@RequestParam String username) {
         return Map.of("available", auth.usernameAvailable(username));
@@ -65,6 +81,8 @@ public class RideController {
     @PostMapping("/auth/login") public Object login(@Valid @RequestBody Login r){return auth.login(r.username(),r.password());}
     @PostMapping("/auth/logout") public void logout(@RequestHeader(value="Authorization",required=false)String a){auth.logout(a);}
     @GetMapping("/auth/me") public Object me(@RequestHeader(value="Authorization",required=false)String a){return auth.user(a);}
+    @PostMapping("/auth/activity")
+    public void activity(@RequestHeader("Authorization") String token) { auth.activity(token); }
     @GetMapping("/orders")
     public Object list(@RequestHeader(value="Authorization",required=false)String a,
                        @RequestParam(required=false) Long beforeId,

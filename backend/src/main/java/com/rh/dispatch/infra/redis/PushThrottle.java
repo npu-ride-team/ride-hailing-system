@@ -1,5 +1,6 @@
 package com.rh.dispatch.infra.redis;
 
+import com.rh.common.cache.RedisGate;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
@@ -16,20 +17,17 @@ public class PushThrottle {
 
     private final StringRedisTemplate redisTemplate;
 
-    public PushThrottle(StringRedisTemplate redisTemplate) {
+    private final RedisGate gate;
+
+    public PushThrottle(StringRedisTemplate redisTemplate, RedisGate gate) {
         this.redisTemplate = redisTemplate;
+        this.gate = gate;
     }
 
     /** @return true 表示本次允许推送 */
     public boolean acquire(String orderId, long throttleMs) {
-        long seconds = Math.max(1L, throttleMs / 1000L);
-        try {
-            Boolean acquired = redisTemplate.opsForValue()
-                    .setIfAbsent("dispatch:push:loc:" + orderId, "1", Duration.ofSeconds(seconds));
-            return Boolean.TRUE.equals(acquired);
-        } catch (RuntimeException ex) {
-            // Redis 不可用时不节流：宁可多推，也不要让乘客看不到车
-            return true;
-        }
+        // 缓存断连时允许推送，乘客仍能看到位置。
+        return gate.execute("push.throttle", () -> Boolean.TRUE.equals(redisTemplate.opsForValue()
+                .setIfAbsent("dispatch:push:loc:" + orderId, "1", Duration.ofMillis(Math.max(1L, throttleMs)))), true);
     }
 }

@@ -278,8 +278,8 @@ watch([passenger, busy, current], () => {
       <footer>
         <RhIcon name="map" :size="16" />
         <span v-if="mapUnavailable" id="map-config-hint" role="status">
-          {{ mapConfigured ? '请检查高德地图授权与网络连接。' : '请配置高德地图 JS API 密钥和安全密钥后重新构建。' }}
-          地址搜索和路线规划需要服务端高德 Web 服务密钥。
+          {{ current ? '底图暂不可用，可在「我的订单」查看最新进度。' :
+            '底图暂不可用。可尝试搜索上车点和目的地，核对地址与路线后再叫车。' }}
         </span>
         <span v-else-if="current && waitingPlan && mapLine.length > 1">图中为叫车时的规划路线，等待司机接单。</span>
         <span v-else-if="current && trace.length > 1">蓝线为司机上报的行驶轨迹。</span>

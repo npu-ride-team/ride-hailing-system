@@ -55,6 +55,7 @@
       <form>
         <label>处理方式<select name="result"><option value="CLOSED">核实并回复</option><option value="REJECTED">驳回</option></select></label>
         <label hidden>更正后金额（元）<input name="amount" type="number" min="0.01" max="999999.99" step="0.01" disabled required></label>
+        <label hidden>管理员密码<input name="password" type="password" autocomplete="current-password" maxlength="72" disabled required placeholder="更正账单前请再次验证"></label>
         <label>处理意见<textarea name="note" required maxlength="600"></textarea></label>
         <button>确认处理</button>
       </form>

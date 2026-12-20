@@ -126,7 +126,7 @@ public class WorkspaceController {
         stats.putAll(db.queryForMap("""
                 SELECT COALESCE(SUM(CASE WHEN kind='INCOME' THEN delta ELSE 0 END),0) AS gross,
                        COALESCE(SUM(CASE WHEN kind='REFUND_DEBIT' THEN -delta ELSE 0 END),0) AS refunded
-                FROM money_ledger WHERE created_at>=? AND created_at<=?
+                FROM money_ledger WHERE kind IN ('INCOME','REFUND_DEBIT') AND created_at>=? AND created_at<=?
                 """,from,end));
         var alerts=db.queryForList("""
                 SELECT id,status,origin_name,destination_name,updated_at FROM ride_orders

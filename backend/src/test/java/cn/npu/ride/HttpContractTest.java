@@ -16,6 +16,21 @@ class HttpContractTest {
     @Autowired AuthService auth;
     @Autowired OrderService orders;
     @Autowired PricingService pricing;
+    @Autowired org.springframework.context.ApplicationContext context;
+
+    @Test void healthDoesNotAdvertiseAnUnreadyService() throws Exception {
+        usingReadiness(org.springframework.boot.availability.ReadinessState.REFUSING_TRAFFIC);
+        try {
+            http.perform(get("/api/health")).andExpect(status().isServiceUnavailable())
+                    .andExpect(jsonPath("$.status").value("NOT_READY"));
+        } finally {
+            usingReadiness(org.springframework.boot.availability.ReadinessState.ACCEPTING_TRAFFIC);
+        }
+        http.perform(get("/api/health")).andExpect(status().isOk());
+    }
+    private void usingReadiness(org.springframework.boot.availability.ReadinessState state) {
+        org.springframework.boot.availability.AvailabilityChangeEvent.publish(context,state);
+    }
 
     @Test void manualAndSyntheticEndpointsCannotCreateOrdersOrBypassPayment() throws Exception {
         var user = auth.register("legacy_pax", "test-pass-123", "PASSENGER");

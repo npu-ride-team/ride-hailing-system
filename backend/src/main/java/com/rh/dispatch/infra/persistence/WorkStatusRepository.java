@@ -196,15 +196,22 @@ public class WorkStatusRepository {
                 lng, lat, Times.toDb(at), driverId);
     }
 
+    // 先剔除正在处理另一笔邀请的司机，再取前 N 名，避免占满候选窗口并漏掉可接单者。
+    private static final String NO_PENDING = """
+             AND NOT EXISTS (SELECT 1 FROM t_dispatch_task t WHERE t.driver_id=w.driver_id
+                 AND t.status='PUSHED' AND t.active_flag=1 AND t.expires_at > ?)
+            """;
+
     /** 候选复核：按 ID 批量取，避免逐个查询。 */
     public List<DriverWorkStatus> findByDriverIds(Collection<String> driverIds) {
         if (driverIds == null || driverIds.isEmpty()) {
             return List.of();
         }
         List<Object> args = new ArrayList<>(driverIds);
+        args.add(Times.toDb(Instant.now()));
         String placeholders = String.join(",", driverIds.stream().map(id -> "?").toList());
         return jdbcTemplate.query(
-                SELECT_STATUS + " WHERE driver_id IN (" + placeholders + ")",
+                SELECT_STATUS + " WHERE driver_id IN (" + placeholders + ")" + NO_PENDING,
                 mapper(), args.toArray());
     }
 
@@ -226,7 +233,7 @@ public class WorkStatusRepository {
                   AND last_lng IS NOT NULL
                   AND last_fix_at >= ?
                   AND operating_city_codes LIKE ?
-                """, mapper(), Times.toDb(freshSince), "%\"" + cityCode + "\"%");
+                """ + NO_PENDING, mapper(), Times.toDb(freshSince), "%\"" + cityCode + "\"%", Times.toDb(Instant.now()));
     }
 
 }

@@ -38,7 +38,7 @@ async function updateLocation() {
 let unmounted = false;
 let poll: number | undefined;
 async function refreshVisible(event?: Event) {
-  if (!document.hidden && session.identity && !workbench.actionPending && !workbench.loading) {
+  if (navigator.onLine && !document.hidden && session.identity && !workbench.actionPending && !workbench.loading) {
     await workbench.refresh();
     if (!integrated && workbench.isOnline) {
       await http.post('/api/driver/heartbeat').catch(() => undefined);

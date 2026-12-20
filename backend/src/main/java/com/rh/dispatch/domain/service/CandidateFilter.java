@@ -8,6 +8,7 @@ import com.rh.dispatch.domain.port.DriverQualificationPort;
 import com.rh.dispatch.domain.port.QualificationView;
 import com.rh.dispatch.infra.persistence.WorkStatusRepository;
 import com.rh.dispatch.infra.redis.DriverGeoIndex;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -40,10 +41,12 @@ public class CandidateFilter {
     private final DriverQualificationPort qualificationPort;
     private final DriverGeoIndex geoIndex;
     private final DispatchProperties properties;
+    private final MeterRegistry metrics;
 
     public CandidateFilter(WorkStatusRepository workStatusRepository,
                            DriverQualificationPort qualificationPort, DriverGeoIndex geoIndex,
-                           DispatchProperties properties) {
+                           DispatchProperties properties, MeterRegistry metrics) {
+        this.metrics = metrics;
         this.workStatusRepository = workStatusRepository;
         this.qualificationPort = qualificationPort;
         this.geoIndex = geoIndex;
@@ -86,12 +89,27 @@ public class CandidateFilter {
         if (!geoIds.isEmpty()) {
             var candidates = rank(workStatusRepository.findByDriverIds(geoIds), cityCode, freshSince,
                     pickupLng, pickupLat, vehicleType, radiusMeters, excluded);
-            if (!candidates.isEmpty()) return candidates;
+            if (!candidates.isEmpty()) {
+                count("geo");
+                return candidates;
+            }
         }
 
         // 缓存可能只命中已拒司机或错误车型，继续用数据库中的可用司机补查。
-        return rank(workStatusRepository.findOnlineByCity(cityCode, freshSince), cityCode, freshSince,
+        var online = workStatusRepository.findOnlineByCity(cityCode, freshSince);
+        var candidates = rank(online, cityCode, freshSince,
                 pickupLng, pickupLat, vehicleType, radiusMeters, excluded);
+        if (!candidates.isEmpty()) {
+            var ids = new java.util.HashSet<String>();
+            candidates.forEach(candidate -> ids.add(candidate.driverId()));
+            geoIndex.repair(cityCode, online.stream().filter(driver -> ids.contains(driver.driverId())).toList());
+        }
+        count(candidates.isEmpty() ? "none" : "database");
+        return candidates;
+    }
+
+    private void count(String source) {
+        metrics.counter("ride.dispatch.candidates", "source", source).increment();
     }
 
     private List<Candidate> rank(List<DriverWorkStatus> statuses, String cityCode, Instant freshSince,
@@ -107,7 +125,7 @@ public class CandidateFilter {
             }
             ranked.add(new Candidate(status.driverId(), distance, null));
         }
-        ranked.sort(Comparator.comparingInt(Candidate::distanceMeters));
+        ranked.sort(Comparator.comparingInt(Candidate::distanceMeters).thenComparing(Candidate::driverId));
 
         List<Candidate> approved = new ArrayList<>();
         for (Candidate candidate : ranked) {

@@ -1,44 +1,38 @@
 package com.rh.map.infra.cache;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import com.rh.common.cache.RedisGate;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
 import java.util.Optional;
 
-/**
- * Redis 缓存薄封装。
- *
- * <p>刻意做成"缓存失败不影响主流程"：Redis 抖动时退化为直接打 DB / 高德，
- * 而不是让整个地图服务不可用（地图是下单链路上的关键依赖，不能用缓存把链路拖死）。</p>
- */
+/** 地图缓存读写失败回源。仅统计实际命中和未命中，不将 Redis 故障算作缓存未命中。 */
 @Component
 public class CacheStore {
+    private final StringRedisTemplate redis;
+    private final RedisGate gate;
+    private final MeterRegistry metrics;
 
-    private static final Logger log = LoggerFactory.getLogger(CacheStore.class);
-
-    private final StringRedisTemplate redisTemplate;
-
-    public CacheStore(StringRedisTemplate redisTemplate) {
-        this.redisTemplate = redisTemplate;
+    public CacheStore(StringRedisTemplate redis, RedisGate gate, MeterRegistry metrics) {
+        this.redis = redis;
+        this.gate = gate;
+        this.metrics = metrics;
     }
 
     public Optional<String> get(String key) {
-        try {
-            return Optional.ofNullable(redisTemplate.opsForValue().get(key));
-        } catch (RuntimeException ex) {
-            log.warn("读取缓存失败 key={} error={}", key, ex.getMessage());
-            return Optional.empty();
-        }
+        return gate.execute("map.get", () -> {
+            String value = redis.opsForValue().get(key);
+            metrics.counter("ride.map.cache", "result", value == null ? "miss" : "hit").increment();
+            return Optional.ofNullable(value);
+        }, Optional.empty());
     }
 
     public void put(String key, String value, Duration ttl) {
-        try {
-            redisTemplate.opsForValue().set(key, value, ttl);
-        } catch (RuntimeException ex) {
-            log.warn("写入缓存失败 key={} error={}", key, ex.getMessage());
-        }
+        gate.execute("map.put", () -> {
+            redis.opsForValue().set(key, value, ttl);
+            return true;
+        }, false);
     }
 }

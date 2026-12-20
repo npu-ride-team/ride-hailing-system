@@ -111,9 +111,7 @@ public class DispatchEngine {
         for (int round = firstRound; round <= properties.getMaxRounds(); round++) {
             int radius = properties.radiusForRound(round);
             var candidates = candidateFilter.find(command.cityCode(), command.pickupLng(), command.pickupLat(),
-                            vehicleType, radius, tried).stream()
-                    .filter(c -> taskRepository.findPushedForDriver(c.driverId()).isEmpty())
-                    .toList();
+                    vehicleType, radius, tried);
             if (!candidates.isEmpty()) return offer(command, round, radius, vehicleType, candidates);
         }
         return Optional.empty();

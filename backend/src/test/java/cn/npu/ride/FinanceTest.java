@@ -156,6 +156,20 @@ class FinanceTest extends CachedRouteFixture {
         assertEquals(n("18.00"), balance(passenger));
     }
 
+    @Test void restoredOrderDoesNotDuplicatePaymentOrPassengerAudit() {
+        money.pay(passenger,id,"checkpoint","WECHAT","SUCCESS");
+        db.update("UPDATE ride_orders SET status='PAYMENT_REQUESTED' WHERE id=?",id);
+        recovery.recover();
+        recovery.recover();
+        assertEquals("PAID",orders.detail(passenger,id).get("status"));
+        assertEquals(n("18.00"),balance(driver));
+        assertEquals(1,db.queryForObject("SELECT COUNT(*) FROM ride_events WHERE order_id=? AND action='PAYMENT_CONFIRMED'",Integer.class,id));
+        assertEquals(1,db.queryForObject("""
+                SELECT COUNT(*) FROM ride_events e JOIN ride_audit a ON a.event_id=e.id
+                WHERE e.order_id=? AND e.action='payment-restored' AND a.actor_role='SYSTEM'
+                """,Integer.class,id));
+    }
+
     @Test void unknownPaymentEscalatesOnceAndRecoversOnlyFromMatchingLedger() {
         var pay = (Map<?,?>)money.pay(passenger,id,"missing","WECHAT","UNKNOWN");
         String payment = (String)pay.get("id");

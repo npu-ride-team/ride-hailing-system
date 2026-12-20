@@ -5,6 +5,8 @@ import com.rh.common.error.ErrorCode;
 import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
 import java.time.Instant;
+import java.time.Clock;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
@@ -24,7 +26,11 @@ import static cn.npu.ride.ApiError.require;
 @Service
 public class AuthService {
     public record User(long id, String username, String role, boolean online, boolean approved, String nickname) {}
-    private record Session(long userId, Instant expires) {}
+    private record Session(long userId, Instant expires, Instant idleUntil) {
+        boolean valid(Instant now) { return now.isBefore(expires) && now.isBefore(idleUntil); }
+    }
+    private final Clock clock;
+    private final Duration idleTimeout;
     private static final Pattern USERNAME = Pattern.compile("[a-zA-Z0-9_]{3,40}");
     private final Map<String, Session> sessions = new ConcurrentHashMap<>();
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
@@ -36,7 +42,11 @@ public class AuthService {
 
     public AuthService(JdbcTemplate db, @Value("${RIDE_ADMIN_USERNAME:admin}") String reservedAdmin,
                        @Value("${RIDE_NICKNAME_BLOCKLIST:}") String blockedTerms,
-                       ObjectProvider<DriverPresence> presence, ObjectProvider<Inbox> inbox) {
+                       ObjectProvider<DriverPresence> presence, ObjectProvider<Inbox> inbox,
+                       Clock clock,@Value("${ride.auth.idle-timeout:30m}") Duration idleTimeout) {
+        if (idleTimeout.isZero() || idleTimeout.isNegative()) throw new IllegalArgumentException("空闲时限须为正数");
+        this.clock=clock;
+        this.idleTimeout=idleTimeout;
         this.presence = presence;
         this.inbox = inbox;
         this.db = db;
@@ -177,10 +187,10 @@ public class AuthService {
 
     private Map<String,Object> issue(long id) {
         require(enabled(id), 403, "账号已停用，请联系管理员");
-        sessions.entrySet().removeIf(e -> e.getValue().expires().isBefore(Instant.now()));
+        var now=clock.instant();
         String token = UUID.randomUUID().toString() + UUID.randomUUID();
-        sessions.put(token, new Session(id, Instant.now().plusSeconds(43200)));
-        return Map.of("token", token, "user", find(id), "expiresIn", 43200);
+        sessions.put(token, new Session(id,now.plusSeconds(43200),now.plus(idleTimeout)));
+        return Map.of("token",token,"user",find(id),"expiresIn",43200,"idleSeconds",idleTimeout.toSeconds());
     }
     @Transactional
     public void changePassword(User user, String currentPassword, String newPassword, String confirmPassword) {
@@ -215,8 +225,30 @@ public class AuthService {
     public User userByToken(String token) {
         if (token == null || token.isBlank()) return null;
         Session session = sessions.get(token);
-        if (session == null || session.expires().isBefore(Instant.now()) || !enabled(session.userId())) return null;
+        if (session == null || !session.valid(clock.instant()) || !enabled(session.userId())) return null;
         return find(session.userId());
+    }
+
+    // 心跳、订单轮询和站内信刷新不代表用户在操作。明确的交互只能延长空闲期，不能突破绝对期限。
+    public void activity(String authorization) {
+        require(extendActiveSession(authorization,user(authorization).id()),401,"登录已失效，请重新登录");
+    }
+
+    public boolean extendActiveSession(String authorization,long userId) {
+        if (authorization==null || !authorization.startsWith("Bearer ")) return false;
+        var touched=sessions.computeIfPresent(authorization.substring(7),(key,existing)->{
+            var now=clock.instant();
+            if(!existing.valid(now)) return null;
+            if(existing.userId()!=userId) return existing;
+            return new Session(existing.userId(),existing.expires(),now.plus(idleTimeout));
+        });
+        return touched!=null && touched.userId()==userId;
+    }
+
+    @org.springframework.scheduling.annotation.Scheduled(fixedDelay=60000)
+    public void removeExpired() {
+        var now=clock.instant();
+        sessions.entrySet().removeIf(e->!e.getValue().valid(now));
     }
 
     void invalidate(User user) {
@@ -232,8 +264,10 @@ public class AuthService {
         if (session == null) return;
         long id = session.userId();
         db.queryForObject("SELECT id FROM ride_users WHERE id=? FOR UPDATE", Long.class, id);
+        // 先取走当前令牌。过期窗口的退出不得影响司机后来登录的会话。
+        session = sessions.remove(token);
+        if (session == null || !session.valid(clock.instant())) return;
         if ("DRIVER".equals(find(id).role())) presence.getObject().disconnect(id);
-        sessions.remove(token, session);
     }
     public void verifyPassword(long id,String password) {
         require(password!=null&&password.getBytes(StandardCharsets.UTF_8).length<=72,400,"确认密码格式错误");

@@ -263,7 +263,9 @@ function showBill(bill) {
 
 let revision = 0;
 let timer;
-let attempt;
+let paying = false;
+// 仅保留本标签页、当前用户和该笔订单的请求键。联网或刷新仅查账，不自动付款。
+const paymentKey = id => 'ride.finance.' + user.id + '.payment.' + id;
 async function checkPayment() {
   clearTimeout(timer);
   const current = ++revision;
@@ -274,10 +276,9 @@ async function checkPayment() {
   try {
     const bill = await api('/finance/orders/' + id + '/checkout');
     if (current !== revision) return;
-    if (bill.status === 'FAILED' && attempt?.orderId === id) {
-      // UNKNOWN 被后台确认为失败后，下一次支付应使用新的请求键。
-      attempt = null;
-      paymentForm.elements.outcome.value = 'SUCCESS';
+    if (['FAILED','SUCCESS'].includes(bill.status) && sessionStorage.getItem(paymentKey(id))) {
+      sessionStorage.removeItem(paymentKey(id));
+      if (bill.status === 'FAILED') paymentForm.elements.outcome.value = 'SUCCESS';
     }
     showBill(bill);
     if (bill.status === 'SUCCESS') await run(refresh);
@@ -299,11 +300,12 @@ $('checkPayment').onclick = () => {
 };
 paymentForm.onsubmit = async (e) => {
   e.preventDefault();
-  if (pay.disabled) return;
+  if (pay.disabled || paying) return;
+  if (!navigator.onLine) return ui.notice('离线时无法支付，联网后请先核对账单。',true);
   const { orderId, channel, outcome } = Object.fromEntries(new FormData(paymentForm));
-  // 未收到明确响应时保留请求键。只有明确失败后才允许以新请求键再试。
-  if (!attempt || attempt.orderId !== orderId || attempt.channel !== channel)
-    attempt = { orderId, channel, key: requestKey() };
+  const key = sessionStorage.getItem(paymentKey(orderId)) || requestKey();
+  sessionStorage.setItem(paymentKey(orderId), key);
+  paying = true;
   revision++;
   clearTimeout(timer);
   for (const control of paymentForm.elements) control.disabled = true;
@@ -311,7 +313,7 @@ paymentForm.onsubmit = async (e) => {
   ui.notice('');
   try {
     const result = await api('/finance/orders/' + orderId + '/payments', 'POST', {
-      requestKey: attempt.key,
+      requestKey: key,
       channel,
       outcome,
     });
@@ -323,6 +325,7 @@ paymentForm.onsubmit = async (e) => {
       await checkPayment();
     }
   } finally {
+    paying = false;
     for (const control of paymentForm.elements) if (control !== pay) control.disabled = false;
   }
 };
@@ -470,6 +473,7 @@ function form(id, title, fields, callback, withKey = false) {
   }
   f.onsubmit = (e) => {
     e.preventDefault();
+    if (!navigator.onLine) return ui.notice('网络已断开，表单尚未提交。请在联网后核对并提交。', true);
     run(async () => {
       next.disabled = true;
       const d = Object.fromEntries(new FormData(f));
@@ -652,4 +656,11 @@ async function identity() {
 }
 $('refresh').onclick = (e) => run(refresh, e.target);
 $('withdrawals').onclick = (e) => run(withdrawals, e.target);
+// 只恢复读取，不重建表单或再次发起资金操作。
+window.addEventListener('ride:reconnected', () => {
+  if (!user) return;
+  run(refresh);
+  if (user.role !== 'PASSENGER') run(withdrawals);
+  if (user.role === 'PASSENGER' && !paying && orderInput.validity.valid) run(checkPayment);
+});
 if (token) run(identity);

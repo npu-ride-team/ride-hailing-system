@@ -5,6 +5,7 @@ export async function verifyDesk({admin,rider,url,shot}) {
   const wait = (p,selector,hasText) => p.locator(selector).filter({hasText}).first().waitFor()
   await admin.goto(url+'/operations.html')
   await admin.waitForSelector('#metrics .metric')
+  await wait(admin,'#runtime','慢请求')
   assert.equal(await admin.locator('#metrics .metric').count(),6)
   await shot(admin,'80-operations')
   await admin.goto(url+'/guides.html')

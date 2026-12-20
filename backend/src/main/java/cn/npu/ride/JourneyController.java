@@ -22,7 +22,8 @@ public class JourneyController {
                         @NotBlank @Size(max=600) String note) {}
     public record Resolution(@NotNull @Pattern(regexp="CLOSED|REJECTED|CORRECTED") String result,
                              @NotBlank @Size(max=600) String note,
-                             @DecimalMax("999999.99") @Digits(integer=6,fraction=2) BigDecimal amount) {}
+                             @DecimalMax("999999.99") @Digits(integer=6,fraction=2) BigDecimal amount,
+                             @Size(max=72) String password) {}
     public record Stop(@NotNull @PositiveOrZero Long version,@NotBlank @Size(max=200) String reason) {}
 
     @GetMapping
@@ -52,7 +53,10 @@ public class JourneyController {
     @PostMapping("/cases/{caseId}")
     public Object resolve(@RequestHeader("Authorization") String a,@PathVariable long id,@PathVariable long caseId,
                           @Valid @RequestBody Resolution r) {
-        service.resolve(auth.user(a),id,caseId,r.result(),r.note(),r.amount());
+        var admin=auth.user(a);
+        AuthService.role(admin,"ADMIN");
+        if ("CORRECTED".equals(r.result())) auth.verifyPassword(admin.id(),r.password());
+        service.resolve(admin,id,caseId,r.result(),r.note(),r.amount());
         return Map.of("resolved",true);
     }
     @PostMapping("/interrupt")

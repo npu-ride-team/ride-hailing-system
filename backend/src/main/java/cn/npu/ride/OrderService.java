@@ -228,6 +228,7 @@ public class OrderService {
             var existing=raw(id);
             if(existing.get("driver_id")!=null&&((Number)existing.get("driver_id")).longValue()==user.id()&&existing.get("status").equals("ACCEPTED")) return existing;
             require(activeTrip("driver_id",user.id())==0,409,"请先完成当前进行中的行程");
+            require(!"CANCELLED".equals(existing.get("status")),409,"订单已取消，请刷新待接任务");
             require("WAITING".equals(existing.get("status")),409,"订单已被接走或状态已变化");
             checkCandidate(user.id(), id, existing);
             require(db.update("UPDATE ride_orders SET driver_id=?,status='ACCEPTED',version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='WAITING'",user.id(),id)==1,409,"订单已被接走或状态已变化");
@@ -338,7 +339,13 @@ public class OrderService {
         require(!paid.isEmpty(),409,"缺少成功支付事实");
         var o=raw(order);if(o.get("status").equals("PAID"))return;
         require(db.update("UPDATE ride_orders SET status='PAID',version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PAYMENT_REQUESTED'",order)==1,409,"订单不允许支付确认");
-        journal.record(order,((Number)o.get("passenger_id")).longValue(),"PAYMENT_CONFIRMED","PAYMENT_REQUESTED",null);
+        // 订单状态落后而账务已入账时，仅补齐状态，不把恢复动作记成乘客再次支付。
+        if (db.queryForObject("SELECT COUNT(*) FROM ride_events WHERE order_id=? AND action='PAYMENT_CONFIRMED'",
+                Integer.class,order)==0) {
+            journal.record(order,((Number)o.get("passenger_id")).longValue(),"PAYMENT_CONFIRMED","PAYMENT_REQUESTED",null);
+        } else {
+            journal.recoveredPayment(order);
+        }
         payments.result(order, "PAID");
     }
     @Transactional public void recordRefund(long order,String refund) {

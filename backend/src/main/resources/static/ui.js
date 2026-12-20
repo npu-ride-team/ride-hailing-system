@@ -3,7 +3,7 @@ const ui = (() => {
   const token = sessionStorage.getItem('ride.token');
   const header = document.getElementById('appHeader');
   const mode = header && token
-    ? fetch('/api/ui/manifest', { cache: 'no-store' })
+    ? fetch('/api/ui/manifest', { cache: 'no-store', signal: AbortSignal.timeout(12000) })
         .then((res) => res.json()).then((info) => info.integrated === true).catch(() => false)
     : Promise.resolve(false);
   if (header) {
@@ -67,6 +67,61 @@ const ui = (() => {
   });
   // 其他标签页可能刚改过密码。回到没有订单轮询的页面时也要复核令牌。
   if (header && token) {
+    // 恢复时只查会话和页面数据，禁止重放支付、派单等写操作。
+    const status = document.createElement('div');
+    status.id = 'networkStatus';
+    status.setAttribute('role', 'status');
+    status.hidden = true;
+    header.after(status);
+    let checkingConnection = false;
+    let retryTimer;
+    // 仅真实输入续期，后台推送和自动刷新不续期。失败时留给下一次交互重试。
+    let nextActivity=0;
+    const recordActivity = (event) => {
+      if (!event.isTrusted || document.hidden || !navigator.onLine || Date.now()<nextActivity) return;
+      nextActivity=Date.now()+30000;
+      api('/auth/activity','POST').catch(()=>{ nextActivity=Date.now()+3000; });
+    };
+    for(const name of ['pointerdown','keydown','wheel']) {
+      window.addEventListener(name,recordActivity,{passive:true});
+    }
+    function disconnected() {
+      clearTimeout(retryTimer);
+      status.hidden = false;
+      status.textContent = '网络已断开，页面信息可能已过期。请勿重复提交。';
+    }
+    async function recheck() {
+      if (checkingConnection || !navigator.onLine) return;
+      clearTimeout(retryTimer);
+      checkingConnection = true;
+      status.textContent = '正在重新连接…';
+      try {
+        const me = await api('/auth/me');
+        if (!navigator.onLine) return;
+        if (header.hidden) {
+          // 初次读取失败、还没有可编辑页面时重新加载，避免跳错入口。
+          location.reload();
+          return;
+        }
+        await identity(me);
+        status.hidden = true;
+        window.dispatchEvent(new Event('ride:reconnected'));
+      } catch (error) {
+        if (error.name === 'AbortError' || !navigator.onLine) return;
+        status.textContent = '暂时无法连接服务，稍后自动重试。请勿重复提交。';
+        retryTimer = setTimeout(recheck, 5000);
+      } finally {
+        checkingConnection = false;
+      }
+    }
+    if (!navigator.onLine) disconnected();
+    window.addEventListener('offline', disconnected);
+    window.addEventListener('online', recheck);
+    window.addEventListener('pagehide', () => {
+      clearTimeout(retryTimer);
+      window.removeEventListener('offline', disconnected);
+      window.removeEventListener('online', recheck);
+    }, { once:true });
     window.addEventListener('focus', async () => {
       if (header.hidden) return;
       try {
@@ -90,8 +145,10 @@ const ui = (() => {
       throw new DOMException('登录身份已改变', 'AbortError');
     let response, raw;
     try {
+      if (!navigator.onLine) throw Error('offline');
       response = await fetch('/api' + path, {
         method,
+        signal: AbortSignal.timeout(12000),
         cache: 'no-store',
         headers: {
           ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
@@ -100,8 +157,10 @@ const ui = (() => {
         body: body === undefined ? undefined : JSON.stringify(body),
       });
       raw = await response.text();
-    } catch {
-      throw Error('暂时无法连接服务，请检查网络后重试');
+    } catch (error) {
+      if (!navigator.onLine) throw Error('网络已断开，请在恢复后核对操作结果。');
+      const message = error.name === 'TimeoutError' ? '请求超时' : '暂时无法连接服务';
+      throw Error(message + (method === 'GET' ? '，请检查网络后重试' : '，请先核对操作结果，勿重复提交。'));
     }
     if (header && token !== sessionStorage.getItem('ride.token'))
       throw new DOMException('登录身份已改变', 'AbortError');
@@ -345,7 +404,11 @@ const ui = (() => {
     const body = table.createTBody();
     for (const cells of rows) {
       const row = body.insertRow();
-      for (const value of cells) row.insertCell().textContent = value;
+      for (const [i,value] of cells.entries()) {
+        const cell = row.insertCell();
+        cell.dataset.label = columns[i];
+        cell.textContent = value;
+      }
     }
     wrap.append(table);
     target.append(wrap);

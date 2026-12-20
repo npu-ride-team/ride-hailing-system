@@ -49,4 +49,13 @@ public class OrderJournal {
         if (LABELS.containsKey(action))
             inbox.parties(id,action.equals("request-payment") ? "账单" : "订单","行程 #"+id+" · "+LABELS.get(action));
     }
+
+    public void recoveredPayment(long id) {
+        db.update("INSERT INTO ride_events(order_id,actor_id,action) VALUES (?,0,'payment-restored')",id);
+        db.update("""
+                INSERT INTO ride_audit(event_id,previous_state,current_state,note,actor_name,actor_role)
+                SELECT MAX(id),'PAYMENT_REQUESTED','PAID','按已有流水恢复订单状态','资金补查','SYSTEM'
+                FROM ride_events WHERE order_id=? AND action='payment-restored'
+                """,id);
+    }
 }

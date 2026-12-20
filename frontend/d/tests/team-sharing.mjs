@@ -2,6 +2,7 @@
 // 只使用一体化 JAR、临时身份和进程内数据库，不接受外部服务地址。
 import assert from 'node:assert/strict'
 import { submitDocuments } from './driver-documents.mjs'
+import { waitForReady } from './backend-ready.mjs'
 import { exerciseIdentityPages } from './identity-pages.mjs'
 import { spawn } from 'node:child_process'
 import { randomBytes, randomUUID, X509Certificate } from 'node:crypto'
@@ -120,6 +121,7 @@ async function read(page, path, expected = 200) {
 let step = '启动隔离后端'
 try {
   const backendPort = await waitForBackend()
+  await waitForReady('http://' + host + ':' + backendPort)
   step = '创建临时共享入口'
   const identity = await createIdentity(host)
   share = await startShare({ host, port: 0, backendPort, passcode, ...identity })

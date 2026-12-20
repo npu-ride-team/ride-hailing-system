@@ -46,6 +46,15 @@ export class SseClient {
   private lastEventAt = 0;
   private state: SseState = 'idle';
   private closedByUser = false;
+  private generation = 0;
+  private readonly onOffline = () => {
+    if (this.closedByUser) return;
+    this.disconnect();
+    this.setState('reconnecting');
+  };
+  private readonly onOnline = () => {
+    if (!this.closedByUser && this.state === 'reconnecting') void this.start();
+  };
   private readonly seenEventIds = new Set<string>();
 
   constructor(
@@ -67,11 +76,19 @@ export class SseClient {
 
   async start(): Promise<void> {
     if (this.closedByUser) return;
-    this.clearTimer();
+    window.addEventListener('offline', this.onOffline);
+    window.addEventListener('online', this.onOnline);
+    if (!navigator.onLine) return this.onOffline();
+    if (this.state === 'ticketing' || this.state === 'connecting' || this.state === 'open') return;
+    this.disconnect();
+    // 旧请求、旧 EventSource 可能在新连接建立后才返回。仅当前连接负责补查与重试。
+    const generation = this.generation;
+    const current = () => generation === this.generation && !this.closedByUser;
 
     try {
       this.setState('ticketing');
       const ticket = await post<{ ticket: string; expiresIn: number }>('/api/sse/ticket');
+      if (!current()) return;
       this.log('info', `获取 ticket 成功（${ticket.expiresIn}s 有效）`);
 
       this.setState('connecting');
@@ -80,6 +97,7 @@ export class SseClient {
       this.source = source;
 
       source.onopen = async () => {
+        if (!current()) return;
         this.attempt = 0;
         this.lastEventAt = Date.now();
         this.setState('open');
@@ -93,16 +111,21 @@ export class SseClient {
       };
 
       source.onerror = () => {
+        if (!current()) return;
         this.log('warn', 'SSE 连接异常');
         this.scheduleReconnect('error');
       };
 
-      source.onmessage = (event) => this.dispatch(event);
+      const receive = (event: Event) => {
+        if (current()) this.dispatch(event as MessageEvent);
+      };
+      source.onmessage = receive;
 
       for (const type of SSE_EVENT_TYPES) {
-        source.addEventListener(type, (event) => this.dispatch(event as MessageEvent));
+        source.addEventListener(type, receive);
       }
     } catch (error) {
+      if (!current()) return;
       this.log('error', '获取 ticket 失败', String(error));
       this.scheduleReconnect('ticket-failed');
     }
@@ -111,10 +134,9 @@ export class SseClient {
   /** 用户主动断开（退出登录/离开页面）。 */
   close(): void {
     this.closedByUser = true;
-    this.clearTimer();
-    this.source?.close();
-    this.source = null;
-    this.stopWatchdog();
+    window.removeEventListener('offline', this.onOffline);
+    window.removeEventListener('online', this.onOnline);
+    this.disconnect();
     this.setState('closed');
     this.log('info', 'SSE 已手动关闭');
   }
@@ -131,7 +153,8 @@ export class SseClient {
       }
       this.seenEventIds.add(event.lastEventId);
       if (this.seenEventIds.size > 200) {
-        this.seenEventIds.clear();
+        const oldest = this.seenEventIds.values().next().value;
+        if (oldest !== undefined) this.seenEventIds.delete(oldest);
       }
     }
 
@@ -142,16 +165,22 @@ export class SseClient {
       data = { raw: event.data };
     }
 
-    this.log('info', `收到事件 ${type}`, data);
+    this.log('info', `收到事件 ${type}`);
     this.handlers.onEvent?.({ type, id: event.lastEventId, data });
   }
 
-  private scheduleReconnect(reason: string): void {
-    if (this.closedByUser) return;
+  private disconnect(): void {
+    ++this.generation;
     this.clearTimer();
     this.source?.close();
     this.source = null;
     this.stopWatchdog();
+  }
+
+  private scheduleReconnect(reason: string): void {
+    if (this.closedByUser) return;
+    if (!navigator.onLine) return this.onOffline();
+    this.disconnect();
 
     const delay = BACKOFF_SECONDS[Math.min(this.attempt, BACKOFF_SECONDS.length - 1)];
     this.attempt += 1;

@@ -75,3 +75,18 @@ body > #notice button { background:transparent; border:0; color:inherit; float:r
   #appHeader[data-role="ADMIN"] .topbar {gap:16px;padding-inline:2%}
 }
 @media(max-width:500px){ #appHeader #identity {max-width:78px} }
+#networkStatus:not([hidden]) {
+  position:relative; z-index:10; background:#fdf2df; color:#79451c;
+  padding:9px 14px; text-align:center; font:14px/1.55 "Microsoft YaHei UI", sans-serif;
+}
+@media (max-width:560px) {
+  #appHeader .topbar {padding-inline:12px}
+  #appHeader .profile {max-width:calc(100% - 76px); gap:9px}
+  #appHeader #identity {flex:1 1 auto; min-width:0}
+  #appHeader nav {gap:14px; height:44px; scroll-padding-inline:8px}
+  #appHeader nav a, #appHeader #logout, #appHeader .settings {min-height:44px; display:flex; align-items:center}
+  #appHeader[data-role="ADMIN"] nav {
+    gap:0; height:auto; display:grid; grid-template-columns:repeat(5,minmax(0,1fr));
+  }
+  #appHeader[data-role="ADMIN"] nav a {justify-content:center; font-size:clamp(12px,3.4vw,14px)}
+}
