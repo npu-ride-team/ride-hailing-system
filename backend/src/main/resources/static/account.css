@@ -208,6 +208,48 @@
 .account-info dd {
   overflow-wrap: anywhere;
 }
+.driver-docs { grid-column: 1 / -1; }
+.driver-docs-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.driver-docs-head h2 { margin-bottom: 0; }
+.docs-state {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: var(--tint);
+  color: var(--pressed);
+  white-space: nowrap;
+}
+.docs-state[data-state='APPROVED'],
+.docs-state[data-state='LEGACY'] { background: #e7f4ee; color: var(--green); }
+.docs-state[data-state='REJECTED'],
+.docs-state[data-state='EXPIRED'],
+.docs-state[data-state='DISABLED'] { background: #fdeceb; color: #a73020; }
+.driver-docs-hint { margin: 0 0 14px; color: var(--muted); font-size: 13px; line-height: 1.7; }
+.driver-docs-vehicle { margin: 0 0 16px; font-size: 13px; }
+.driver-docs-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 42px;
+  padding: 9px 20px;
+  border-radius: 9px;
+  background: var(--primary);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  transition: background-color 0.15s;
+}
+.driver-docs-link:hover { background: var(--pressed); }
+@media (max-width: 920px) {
+  .driver-docs { grid-column: auto; }
+}
 @media (max-width: 920px) {
   .access-page {
     padding: 18px 14px;

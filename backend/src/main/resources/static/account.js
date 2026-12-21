@@ -7,7 +7,7 @@ async function setup() {
   if (profile.phone) get('phoneTitle').textContent = '更换手机号';
   setupPhone(true);
   setupAvatar(profile.avatarId);
-  get('driverDocuments').hidden = user.role !== 'DRIVER';
+  if (user.role === 'DRIVER') await setupDriverDocs();
   if (user.role === 'ADMIN') {
     get('contacts').hidden = false;
     get('realName').value = profile.name || '';
@@ -19,9 +19,7 @@ async function setup() {
   }
   get('username').textContent = user.username;
   get('identifier').textContent = '#' + user.id;
-  get('roleName').textContent =
-    ui.roles[user.role] +
-    (user.role === 'DRIVER' ? (user.approved ? ' · 已审核' : ' · 未通过审核') : '');
+  get('roleName').textContent = ui.roles[user.role];
   const nickname = get('nickname');
   nickname.value = user.nickname || '';
   const nicknameLimit = user.role === 'ADMIN' ? 20 : 12;
@@ -76,6 +74,44 @@ async function setup() {
       get('passwordForm').reset();
       ui.endSession('changed');
     });
+}
+
+async function setupDriverDocs() {
+  get('driverDocs').hidden = false;
+  const info = await ui.api('/driver/eligibility').catch(() => null);
+  if (!info) return;
+  const labels = { DRAFT: '待提交', PENDING: '待审核', APPROVED: '已通过', REJECTED: '已驳回', LEGACY: '历史已审核', EXPIRED: '已过期' };
+  const state = info.reviewState || (info.approved ? 'APPROVED' : 'DRAFT');
+  const badge = get('driverReviewState');
+  badge.textContent = info.disabled ? '已暂停运营' : (labels[state] || state);
+  badge.dataset.state = info.disabled ? 'DISABLED' : state;
+  const hint = get('driverDocsHint');
+  const vehicle = get('driverVehicle');
+  const link = get('driverDocumentsLink');
+  if (info.disabled) {
+    hint.textContent = '运营已暂停' + (info.disabledReason ? '：' + info.disabledReason : '。') + ' 请联系管理员处理。';
+  } else if (state === 'DRAFT') {
+    hint.textContent = '尚未提交证件资料。请填写身份与车辆信息，并上传身份证、驾驶证、行驶证共六张照片。';
+  } else if (state === 'PENDING') {
+    hint.textContent = '资料已提交，正在等待管理员审核，请留意审核结果。';
+  } else if (state === 'REJECTED') {
+    hint.textContent = '审核未通过' + (info.feedback ? '：' + info.feedback : '。') + ' 请修改后重新提交。';
+  } else if (state === 'EXPIRED') {
+    hint.textContent = '证件已过期，请更新证件信息并重新提交审核。';
+  } else if (state === 'APPROVED' || state === 'LEGACY') {
+    hint.textContent = info.eligible
+      ? '资质审核已通过，可在司机工作台选择运营城市并出车。'
+      : '资质审核已通过，请联系管理员绑定车辆后再出车。';
+  }
+  const types = { ECONOMY: '经济型', STANDARD: '标准型', PREMIUM: '舒适型' };
+  if (info.plateNo) {
+    vehicle.hidden = false;
+    vehicle.textContent = '当前车辆：' + info.plateNo +
+      (info.vehicleType ? ' · ' + (types[info.vehicleType] || info.vehicleType) : '');
+  }
+  link.textContent = state === 'PENDING' ? '查看审核进度 →'
+    : (state === 'APPROVED' || state === 'LEGACY') ? '查看证件信息 →'
+    : '去提交证件资料 →';
 }
 
 async function submit(event, save) {

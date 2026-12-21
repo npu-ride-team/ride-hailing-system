@@ -4,8 +4,8 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>个人中心 · 行间</title>
-    <link rel="stylesheet" href="/app.css" />
-    <link rel="stylesheet" href="/account.css" />
+    <link rel="stylesheet" href="/app.css?v=20261221b" />
+    <link rel="stylesheet" href="/account.css?v=20261221b" />
   </head>
   <body>
     <header id="appHeader" hidden></header>
@@ -14,6 +14,15 @@
       <section id="workspace" class="account-page" hidden>
         <h1>个人中心</h1>
         <div class="account-columns">
+          <article id="driverDocs" class="driver-docs" hidden>
+            <div class="driver-docs-head">
+              <h2>证件资质与审核</h2>
+              <span class="docs-state" id="driverReviewState"></span>
+            </div>
+            <p class="driver-docs-hint" id="driverDocsHint"></p>
+            <p class="driver-docs-vehicle" id="driverVehicle" hidden></p>
+            <a class="driver-docs-link" id="driverDocumentsLink" href="/drivers-docs.html">查看证件与审核进度 →</a>
+          </article>
           <article>
             <h2>个人资料</h2>
             <div class="avatar-row">
@@ -30,7 +39,6 @@
               <dd id="roleName"></dd>
               <dt>绑定手机</dt><dd id="currentPhone"></dd>
             </dl>
-            <p><a id="driverDocuments" hidden href="/drivers-docs.html">查看证件与审核进度 →</a></p>
             <form id="profileForm" novalidate method="post">
               <div class="field">
                 <label for="nickname">昵称</label>
@@ -131,10 +139,10 @@
         </dialog>
       </section>
     </main>
-    <script src="/ui.js"></script>
-    <script src="/account-fields.js"></script>
-    <script src="/phone.js"></script>
-    <script src="/account-avatar.js"></script>
-    <script src="/account.js"></script>
+    <script src="/ui.js?v=20261221b"></script>
+    <script src="/account-fields.js?v=20261221b"></script>
+    <script src="/phone.js?v=20261221b"></script>
+    <script src="/account-avatar.js?v=20261221b"></script>
+    <script src="/account.js?v=20261221b"></script>
   </body>
 </html>

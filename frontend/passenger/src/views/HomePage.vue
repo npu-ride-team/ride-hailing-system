@@ -35,6 +35,13 @@ function storePlace() {
 }
 const lastFix = computed(() => track.value?.points.at(-1));
 const trace = computed<[number, number][]>(() => track.value?.points.map(p => [Number(p.lng), Number(p.lat)]) ?? []);
+function splitStop(text?: string): [string, string] {
+  const value = (text || '').trim();
+  const index = value.indexOf(' · ');
+  return index > 0 ? [value.slice(0, index), value.slice(index + 3)] : [value, ''];
+}
+const originParts = computed(() => splitStop(current.value?.origin_name));
+const destinationParts = computed(() => splitStop(current.value?.destination_name));
 const planned = computed(() => !current.value || current.value.status === 'WAITING');
 const mapLine = computed(() => planned.value
   ? (current.value ? waitingPlan.value : routeInfo.value)?.polyline ?? [] : trace.value);
@@ -139,16 +146,45 @@ watch([passenger, busy, current], () => {
             <b>{{ tripStates[current.status] }}</b>
             <a :href="historyUrl(current.id)">订单 #{{ current.id }}</a>
           </div>
-          <p>{{ current.origin_name }} → {{ current.destination_name }}</p>
-          <p>
-            <span v-if="current.city">{{ current.city }} · </span>
-            <span v-if="current.vehicle_type">{{ vehicleNames[current.vehicle_type] || current.vehicle_type }} · </span>
-            {{ current.distance_km }} 公里 · 预估 {{ money(current.amount) }}
-            <span v-if="current.driver_id"> · {{ current.driver_display || '司机 #'+current.driver_id }} {{ current.plate_no }} {{ current.vehicle_info }}</span>
-          </p>
+          <RhStops class="trip-stops">
+            <template #origin>
+              <span class="stop-text">
+                <b>{{ originParts[0] }}</b>
+                <small v-if="originParts[1]">{{ originParts[1] }}</small>
+              </span>
+            </template>
+            <template #destination>
+              <span class="stop-text">
+                <b>{{ destinationParts[0] }}</b>
+                <small v-if="destinationParts[1]">{{ destinationParts[1] }}</small>
+              </span>
+            </template>
+          </RhStops>
+          <dl class="trip-info">
+            <div v-if="current.city">
+              <dt>城市</dt>
+              <dd>{{ current.city }}</dd>
+            </div>
+            <div v-if="current.vehicle_type">
+              <dt>车型</dt>
+              <dd>{{ vehicleNames[current.vehicle_type] || current.vehicle_type }}</dd>
+            </div>
+            <div>
+              <dt>里程</dt>
+              <dd>{{ current.distance_km }} 公里</dd>
+            </div>
+            <div>
+              <dt>预估</dt>
+              <dd>{{ money(current.amount) }}</dd>
+            </div>
+            <div v-if="current.driver_id">
+              <dt>司机</dt>
+              <dd>{{ current.driver_display || '司机 #' + current.driver_id }}<span v-if="current.plate_no"> {{ current.plate_no }}</span><span v-if="current.vehicle_info"> {{ current.vehicle_info }}</span></dd>
+            </div>
+          </dl>
           <p v-if="current.status === 'WAITING' && dispatchHint">{{ dispatchHint }}</p>
           <LiveFare v-if="current.status==='IN_PROGRESS'" :id="current.id" />
-          <a v-if="current.driver_id" :href="'/journey.html?id='+current.id">司机资料与联系 · 上报异常 →</a>
+          <a v-if="current.driver_id" :href="'/journey.html?id='+current.id">司机资料与联系 / 上报异常 →</a>
           <p v-if="lastFix">司机最近上报 {{ new Date(lastFix.collectedAt).toLocaleTimeString('zh-CN') }}</p>
           <router-link id="track-trip" :to="'/track/' + current.id">查看进度与车辆轨迹 →</router-link>
           <div class="row" v-if="canCancel(current.status)">
@@ -468,6 +504,27 @@ small {
 [role="alert"] { font-size: 14px; color: var(--rh-danger); margin: 0; }
 #active-order { overflow-wrap: anywhere; }
 #active-order .row button { flex: 1; padding: 0 8px; }
+.trip-stops { margin: 0; }
+.stop-text { display: grid; gap: 2px; padding: 8px 0; min-width: 0; }
+.stop-text b { font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
+.stop-text small { margin-top: 0; font-size: 12px; color: var(--rh-text-2); }
+.trip-info {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 0;
+  border-top: 1px dashed var(--rh-text-4);
+  border-bottom: 1px dashed var(--rh-text-4);
+}
+.trip-info > div {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: 10px;
+  align-items: baseline;
+  font-size: 14px;
+}
+.trip-info dt { color: var(--rh-text-2); font-size: 13px; }
+.trip-info dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 footer {
   grid-area: footer;
   border-top: 1px solid var(--rh-line);

@@ -13,6 +13,26 @@ function readFile(file) {
     reader.readAsDataURL(file);
   });
 }
+// 手机原图通常有数 MB，先缩小到 2000px 内再上传，减少请求体积与等待时间。
+async function shrink(file) {
+  const original = await readFile(file);
+  if (file.size <= 600 * 1024) return original;
+  const image = await new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(Error('图片读取失败'));
+    img.src = original;
+  });
+  const scale = Math.min(1, 2000 / Math.max(image.naturalWidth, image.naturalHeight));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+  canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+  const context = canvas.getContext('2d');
+  context.fillStyle = '#fff';
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(image, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL('image/jpeg', 0.85);
+}
 openDirectory('DRIVER', async () => {
   const form = el('application');
   const [profile, driver] = await Promise.all([ui.api('/driver/documents'), ui.api('/driver/eligibility'), vehicleOptions(form)]);
@@ -81,6 +101,7 @@ openDirectory('DRIVER', async () => {
     if (button.disabled) return;
     button.disabled = true;
     try {
+      el('submitStatus').textContent = '正在处理证件照片…';
       const data = Object.fromEntries(new FormData(form));
       const vehicle = {};
       for (const key of ['plateNo','brand','model','color','cityCode','vehicleType']) {
@@ -89,10 +110,11 @@ openDirectory('DRIVER', async () => {
       }
       const photos = {};
       for (const key of Object.keys(inputs)) {
-        photos[key] = await readFile(data[key]);
+        photos[key] = await shrink(data[key]);
         delete data[key];
       }
-      await ui.api('/driver/documents','POST',{ ...data, vehicle, photos });
+      el('submitStatus').textContent = '正在提交审核…';
+      await ui.api('/driver/documents','POST',{ ...data, vehicle, photos }, { timeout: 60000 });
       location.reload();
     } catch (e) {
       el('submitStatus').textContent = e.message;
