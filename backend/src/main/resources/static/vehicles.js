@@ -4,16 +4,22 @@ openDirectory('ADMIN', async () => {
   const { areas, types } = await vehicleOptions(form);
   setOptions(el('filters').elements.city, areas);
   setOptions(el('filters').elements.type, types);
-  let editing;
-  function show(vehicle) {
+  let editing, repairPath;
+  function show(vehicle, repair) {
     editing = Boolean(vehicle);
+    repairPath = repair?.path;
     form.reset();
+    form.elements.vehicleType.disabled = Boolean(repair);
     if (editing) {
       for (const [key, value] of Object.entries(vehicle)) form.elements.namedItem(key).value = value;
+    } else if (repair) {
+      form.elements.plateNo.value = repair.plateNo;
+      form.elements.vehicleType.value = repair.vehicleType;
+      form.elements.cityCode.value = '';
     }
-    el('carTitle').textContent = editing ? '修改车辆' : '新增车辆';
+    el('carTitle').textContent = repair ? '补建车辆档案' : editing ? '修改车辆' : '新增车辆';
     el('carError').textContent = '';
-    form.elements.plateNo.readOnly = editing;
+    form.elements.plateNo.readOnly = editing || Boolean(repair);
     el('carDialog').showModal();
   }
   async function changes(plate) {
@@ -50,7 +56,8 @@ openDirectory('ADMIN', async () => {
       const data = Object.fromEntries(new FormData(form));
       if (!/^[京津沪渝冀豫云辽黑湘皖鲁新苏浙赣鄂桂甘晋蒙陕吉闽贵粤青藏川宁琼][A-HJ-NP-Z][A-HJ-NP-Z0-9]{5,6}$/.test(data.plateNo.trim().toUpperCase()))
         throw Error('请输入有效车牌号码，如陕A12345');
-      await ui.api(path, editing ? 'PUT' : 'POST', data);
+      if (repairPath) data.vehicleType = form.elements.vehicleType.value;
+      await ui.api(repairPath || path, editing ? 'PUT' : 'POST', data);
       el('carDialog').close();
       ui.notice('车辆档案已保存');
       await load(1);
@@ -61,4 +68,11 @@ openDirectory('ADMIN', async () => {
     }
   };
   await load();
+  const id = new URLSearchParams(location.search).get('driverId');
+  if (/^[1-9]\d*$/.test(id)) {
+    history.replaceState(null, '', location.pathname);
+    const archive = '/admin/drivers/' + id + '/vehicle/archive';
+    const binding = await ui.api(archive);
+    show(null, { ...binding, path: archive });
+  }
 });

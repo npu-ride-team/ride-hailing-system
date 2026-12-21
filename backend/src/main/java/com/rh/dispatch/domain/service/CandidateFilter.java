@@ -56,7 +56,7 @@ public class CandidateFilter {
     // 不同乘客可能同时命中同一位司机。先锁定该司机再复核可用性及尚未处理的派单。
     boolean lockCandidate(String driverId, String cityCode, double pickupLng, double pickupLat, String vehicleType,
                           int radiusMeters) {
-        var status = workStatusRepository.lock(driverId);
+        var status = workStatusRepository.tryLockForDispatch(driverId);
         return status != null && eligible(status, cityCode, Instant.now().minusSeconds(properties.getLocationMaxAgeSeconds()))
                 && qualified(qualificationPort.get(driverId).orElse(null), vehicleType, cityCode)
                 && GeoMath.distanceMetersRounded(pickupLng, pickupLat, status.lastLng(), status.lastLat())

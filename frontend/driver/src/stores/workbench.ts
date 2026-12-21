@@ -28,6 +28,7 @@ interface Eligibility {
   disabled: boolean;
   disabledReason?: string;
   plateNo?: string;
+  vehicleProblem?: string | null;
   vehicleType?: string;
   cityCode?: string;
   reviewState?: string;

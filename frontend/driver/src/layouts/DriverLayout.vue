@@ -25,8 +25,8 @@ let locationPoll: number | undefined;
 let reporting = false;
 async function updateLocation() {
   const orderId = workbench.order?.orderId;
-  const active = () => !unmounted && !document.hidden && Boolean(session.identity) && workbench.isOnline
-    && position.located && !workbench.actionPending && !workbench.lastError && workbench.order?.orderId === orderId;
+  const active = () => !unmounted && navigator.onLine && !document.hidden && Boolean(session.identity) && workbench.isOnline
+    && position.tracking && !workbench.actionPending && !workbench.lastError && workbench.order?.orderId === orderId;
   if (reporting || !active()) return;
   reporting = true;
   try {
@@ -43,7 +43,7 @@ async function refreshVisible(event?: Event) {
     if (!integrated && workbench.isOnline) {
       await http.post('/api/driver/heartbeat').catch(() => undefined);
     }
-    if (event?.type === 'visibilitychange') await updateLocation();
+    if (event?.type === 'visibilitychange' || event?.type === 'online') await updateLocation();
   }
 }
 
@@ -125,11 +125,11 @@ onBeforeUnmount(() => {
 });
 
 watch(
-  [() => workbench.isOnline, () => workbench.order?.orderId, () => position.located],
-  ([online, orderId, located]) => {
+  [() => workbench.isOnline, () => workbench.order?.orderId, () => position.tracking],
+  ([online, orderId, tracking]) => {
     window.clearInterval(locationPoll);
     if (!online) position.reset();
-    else if (located) {
+    else if (tracking) {
       locationPoll = window.setInterval(() => void updateLocation(), orderId ? 5000 : 15000);
     }
   },

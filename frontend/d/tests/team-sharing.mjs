@@ -32,6 +32,7 @@ const backend = spawn(
     '--server.address=' + host,
     '--server.port=0',
     '--spring.datasource.url=jdbc:h2:mem:team;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1',
+    '--spring.sql.init.data-locations=file:../../frontend/d/tests/legacy-vehicle.sql',
     '--spring.data.redis.host=127.0.0.1',
     '--spring.data.redis.port=1',
   ],
@@ -148,6 +149,28 @@ try {
   await remote.click('#appHeader #logout')
   await remote.waitForSelector('#accessForm')
   assert.deepEqual(await read(local, '/api/auth/me'), user)
+
+  step = '旧版司机保留绑定，由管理员核实缺失的车辆资料'
+  const legacy = local.locator('tr[data-driver-id]').filter({hasText:'legacy_archive'})
+  await legacy.getByRole('link', {name:'补建档案'}).click()
+  const form = local.locator('#car')
+  await form.getByText('补建车辆档案').waitFor()
+  assert.equal(await form.locator('[name=plateNo]').inputValue(), '陕A09017')
+  assert.equal(await form.locator('[name=vehicleType]').inputValue(), 'ECONOMY')
+  for (const field of ['cityCode','brand','color','model']) {
+    assert.equal(await form.locator('[name='+field+']').inputValue(), '')
+  }
+  await form.locator('[name=cityCode]').selectOption('XIAN')
+  for (const [field,value] of Object.entries({brand:'测试品牌',color:'白色',model:'车型甲'})) {
+    await form.locator('[name='+field+']').fill(value)
+  }
+  await form.getByRole('button', {name:'保存车辆'}).click()
+  await local.locator('#records tr').filter({hasText:'legacy_archive'}).waitFor()
+  await local.locator('#reviewLink').click()
+  await legacy.getByText('陕A09017', {exact:false}).waitFor()
+  assert.equal(await legacy.getByRole('link', {name:'补建档案'}).count(), 0)
+  assert.equal((await read(local,'/api/admin/drivers')).find(d => d.username==='legacy_archive').eligible, true)
+  console.log('PASS T02 历史车牌补档、核实字段留空、原绑定恢复运营资格')
 
   step = '队友注册司机，确认角色隔离'
   const applicant = await enter(client.origin, true)

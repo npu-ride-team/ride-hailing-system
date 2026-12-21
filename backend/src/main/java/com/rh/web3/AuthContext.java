@@ -7,7 +7,12 @@ package com.rh.web3;
  * @param role     PASSENGER / DRIVER / ADMIN
  * @param terminal passenger / driver / admin
  */
-public record AuthContext(String userId, String role, String terminal) {
+public record AuthContext(String userId, String role, String terminal,
+                          @com.fasterxml.jackson.annotation.JsonIgnore String sessionRef) {
+
+    public AuthContext(String userId, String role, String terminal) {
+        this(userId, role, terminal, null);
+    }
 
     public boolean isDriver() {
         return "DRIVER".equals(role);

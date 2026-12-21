@@ -134,7 +134,8 @@ public class IdentityController {
                 404, "乘客不存在");
         ensure(db,id);
         if (!request.enabled()) {
-            require(db.queryForList("SELECT id FROM ride_orders WHERE passenger_id=? AND status NOT IN ('PAID','CANCELLED','REFUNDED')",id)
+            // 使用当前读，避免 MySQL 可重复读事务漏掉等待用户锁期间刚提交的订单。
+            require(db.queryForList("SELECT id FROM ride_orders WHERE passenger_id=? AND status NOT IN ('PAID','CANCELLED','REFUNDED') FOR UPDATE",id)
                     .isEmpty(),409,"乘客还有未处理订单");
             auth.invalidate(auth.find(id));
         }

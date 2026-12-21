@@ -146,6 +146,73 @@ class DriverEligibilityTest {
         work.goOffline(id, null);
     }
 
+    @Test
+    void approvalWithMissingOrMismatchedVehicleCannotOperate() throws Exception {
+        long id=auth.register("archive_guard", PASSWORD, "DRIVER").id();
+        String plate="陕B01597", driver=token("archive_guard");
+        IdentityFixture.submit(db,id,plate,"ECONOMY");
+        eligibility.approveAndBind(id,plate,"ECONOMY");
+        cities.setOperatingCities(Long.toString(id), List.of("XIAN"), null);
+        // 升级旧数据时可能只剩绑定记录，或档案车型与绑定信息不同。
+        db.update("UPDATE ride_vehicles SET vehicle_type='PREMIUM' WHERE plate_no=?",plate);
+        assertEquals("TYPE_MISMATCH", eligibility.detail(id).get("vehicleProblem"));
+        call(driver,put("/api/driver/online"),Map.of("online",true),403);
+        db.update("DELETE FROM ride_vehicles WHERE plate_no=?",plate);
+        var state=call(driver,get("/api/driver/eligibility"),null,200);
+        assertEquals("MISSING", state.path("vehicleProblem").asText());
+        assertTrue(state.get("approved").asBoolean());
+        assertFalse(state.get("eligible").asBoolean());
+        call(driver,put("/api/driver/online"),Map.of("online",true),403);
+        auth.bootstrapAdmin("repair_admin",PASSWORD);
+        String admin=token("repair_admin");
+        call(admin,put("/api/admin/drivers/"+id+"/vehicle"),Map.of("plateNo",plate,"vehicleType","ECONOMY"),409);
+        String archive="/api/admin/drivers/"+id+"/vehicle/archive";
+        var car=Map.of("plateNo",plate,"vehicleType","ECONOMY","cityCode","XIAN",
+                "brand","测试品牌","model","车型甲","color","白色");
+        call(driver,get(archive),null,403);
+        call(driver,post(archive),car,403);
+        assertEquals(plate,call(admin,get(archive),null,200).path("plateNo").asText());
+        var changed=new java.util.HashMap<>(car);
+        changed.put("vehicleType","PREMIUM");
+        call(admin,post(archive),changed,409);
+        call(admin,post(archive),car,200);
+        call(admin,post(archive),car,409);
+        assertNull(eligibility.detail(id).get("vehicleProblem"));
+        locations.upload(Long.toString(id), new LocationService.UploadCommand(null, 108.94, 34.341, 10, null, 1));
+        call(driver,put("/api/driver/online"),Map.of("online",true),200);
+        assertTrue(candidates.find("XIAN",108.94,34.341,"ECONOMY").stream()
+                .anyMatch(c -> c.driverId().equals(Long.toString(id))));
+        call(driver,put("/api/driver/online"),Map.of("online",false),200);
+    }
+
+    @Test
+    void activeTripKeepsBindingAndUnpaidTripProtectsVehicleArchive() throws Exception {
+        auth.bootstrapAdmin("trip_guard",PASSWORD);
+        String admin=token("trip_guard"), plate="陕B13659", cars="/api/admin/vehicles";
+        long driver=auth.register("busy_driver", PASSWORD,"DRIVER").id();
+        long rider=auth.register("busy_rider", PASSWORD,"PASSENGER").id();
+        String root="/api/admin/drivers/"+driver;
+        IdentityFixture.submit(db,driver,plate,"ECONOMY");
+        eligibility.approveAndBind(driver,plate,"ECONOMY");
+        db.update("""
+                INSERT INTO ride_orders(passenger_id,driver_id,city,origin_name,destination_name,distance_km,amount,status)
+                VALUES(?,?,'西安','东门','西门',2,10,'IN_PROGRESS')
+                """,rider,driver);
+        long order=db.queryForObject("SELECT id FROM ride_orders WHERE driver_id=?",Long.class,driver);
+        db.update("INSERT INTO ride_parties(order_id,party,display_name,plate_no) VALUES(?,'DRIVER','司机',?)",order,plate);
+        call(admin,put(root+"/disabled"),Map.of("disabled",true),200);
+        call(admin,delete(root+"/vehicle"),null,409);
+        call(admin,delete(cars).param("plate",plate).param("confirm",plate),null,409);
+        assertEquals(plate,eligibility.detail(driver).get("plateNo"));
+        assertEquals("IN_PROGRESS",db.queryForObject("SELECT status FROM ride_orders WHERE id=?",String.class,order));
+        db.update("UPDATE ride_orders SET status='PAYMENT_REQUESTED' WHERE id=?",order);
+        call(admin,delete(root+"/vehicle"),null,200);
+        call(admin,delete(cars).param("plate",plate).param("confirm",plate),null,409);
+        db.update("UPDATE ride_orders SET status='PAID' WHERE id=?",order);
+        call(admin,delete(cars).param("plate",plate).param("confirm",plate),null,200);
+        assertEquals(plate,db.queryForObject("SELECT plate_no FROM ride_parties WHERE order_id=?",String.class,order));
+    }
+
     private String token(String name) {
         return "Bearer " + auth.login(name, PASSWORD).get("token");
     }

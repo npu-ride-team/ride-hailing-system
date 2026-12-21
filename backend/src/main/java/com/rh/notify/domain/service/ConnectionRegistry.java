@@ -2,6 +2,7 @@ package com.rh.notify.domain.service;
 
 import com.rh.common.id.Ulid;
 import com.rh.common.time.Times;
+import com.rh.notify.domain.model.TicketClaims;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
@@ -11,6 +12,8 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import java.io.IOException;
 import java.time.Instant;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArraySet;
@@ -32,17 +35,44 @@ public class ConnectionRegistry {
     public record ConnectionKey(String userId, String role) {
     }
 
-    private final Map<ConnectionKey, Set<SseEmitter>> connections = new ConcurrentHashMap<>();
+    @FunctionalInterface
+    public interface SessionCheck {
+        boolean active(String sessionRef, String userId);
+    }
+
+    private static final class Stream extends SseEmitter {
+        final String sessionRef;
+        Stream(String sessionRef) {
+            super(0L);
+            this.sessionRef = sessionRef;
+        }
+    }
+
+    private final SessionCheck sessionCheck;
+    private final Map<ConnectionKey, Set<Stream>> connections = new ConcurrentHashMap<>();
     private final AtomicInteger totalConnections = new AtomicInteger();
 
-    public SseEmitter register(ConnectionKey key) {
+    public ConnectionRegistry(Optional<SessionCheck> sessionCheck) {
+        // 只有独立的网关身份模式不引用本机会话。单体拒绝升级前未绑定会话的旧票据。
+        this.sessionCheck = sessionCheck.orElse((ref, user) -> ref == null);
+    }
+
+    public boolean accepts(TicketClaims claims) {
+        return sessionCheck.active(claims.sessionRef(), claims.userId());
+    }
+
+    public SseEmitter register(TicketClaims claims) {
+        var key = new ConnectionKey(claims.userId(), claims.role());
         // 0 = 不超时：SSE 由心跳保活，不靠容器超时断开
-        SseEmitter emitter = new SseEmitter(0L);
+        Stream emitter = new Stream(claims.sessionRef());
         String connectionId = Ulid.newId("conn");
 
-        Set<SseEmitter> set = connections.computeIfAbsent(key, k -> new CopyOnWriteArraySet<>());
-        set.add(emitter);
-        totalConnections.incrementAndGet();
+        connections.compute(key, (k, current) -> {
+            var set = current == null ? new CopyOnWriteArraySet<Stream>() : current;
+            set.add(emitter);
+            totalConnections.incrementAndGet();
+            return set;
+        });
 
         emitter.onCompletion(() -> remove(key, emitter));
         emitter.onTimeout(() -> remove(key, emitter));
@@ -61,12 +91,12 @@ public class ConnectionRegistry {
     /** @return 送达的连接数（0 表示终端离线） */
     public int sendToUser(String userId, String role, String eventId, String eventType, Object payload) {
         ConnectionKey key = new ConnectionKey(userId, role);
-        Set<SseEmitter> set = connections.get(key);
+        Set<Stream> set = connections.get(key);
         if (set == null || set.isEmpty()) {
             return 0;
         }
         int delivered = 0;
-        for (SseEmitter emitter : set) {
+        for (Stream emitter : set) {
             if (sendTo(key, emitter, eventType, eventId, payload)) {
                 delivered++;
             }
@@ -77,8 +107,8 @@ public class ConnectionRegistry {
     public void heartbeat() {
         String serverTime = Times.rfc3339(Instant.now());
         int sent = 0;
-        for (Map.Entry<ConnectionKey, Set<SseEmitter>> entry : connections.entrySet()) {
-            for (SseEmitter emitter : entry.getValue()) {
+        for (Map.Entry<ConnectionKey, Set<Stream>> entry : connections.entrySet()) {
+            for (Stream emitter : entry.getValue()) {
                 if (sendTo(entry.getKey(), emitter, "HEARTBEAT", null, Map.of("serverTime", serverTime))) {
                     sent++;
                 }
@@ -89,19 +119,23 @@ public class ConnectionRegistry {
         }
     }
 
-    public void closeUser(String userId, String role) {
+    public void closeSession(String userId, String role, String sessionRef) {
         ConnectionKey key = new ConnectionKey(userId, role);
-        Set<SseEmitter> set = connections.get(key);
+        Set<Stream> set = connections.get(key);
         if (set == null) {
             return;
         }
-        for (SseEmitter emitter : set) {
-            try {
-                emitter.complete();
-            } catch (RuntimeException ignored) {
-                // 已断开
-            }
-            remove(key, emitter);
+        for (Stream emitter : set) {
+            if (Objects.equals(sessionRef, emitter.sessionRef)) close(key, emitter);
+        }
+    }
+
+    private void close(ConnectionKey key, Stream emitter) {
+        remove(key, emitter);
+        try {
+            emitter.complete();
+        } catch (IllegalStateException ignored) {
+            // 客户端已关闭。
         }
     }
 
@@ -113,8 +147,13 @@ public class ConnectionRegistry {
         return connections.size();
     }
 
-    private boolean sendTo(ConnectionKey key, SseEmitter emitter, String eventType, String eventId,
+    private boolean sendTo(ConnectionKey key, Stream emitter, String eventType, String eventId,
                            Object payload) {
+        // 每条业务事件发送前复核，空闲连接最晚下个心跳关闭，其他会话不受影响。
+        if (!sessionCheck.active(emitter.sessionRef, key.userId())) {
+            close(key, emitter);
+            return false;
+        }
         try {
             SseEmitter.SseEventBuilder builder = SseEmitter.event().name(eventType);
             if (eventId != null) {
@@ -131,16 +170,10 @@ public class ConnectionRegistry {
         }
     }
 
-    private void remove(ConnectionKey key, SseEmitter emitter) {
-        Set<SseEmitter> set = connections.get(key);
-        if (set == null) {
-            return;
-        }
-        if (set.remove(emitter)) {
-            totalConnections.decrementAndGet();
-        }
-        if (set.isEmpty()) {
-            connections.remove(key, set);
-        }
+    private void remove(ConnectionKey key, Stream emitter) {
+        connections.computeIfPresent(key, (k, set) -> {
+            if (set.remove(emitter)) totalConnections.decrementAndGet();
+            return set.isEmpty() ? null : set;
+        });
     }
 }

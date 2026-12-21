@@ -62,6 +62,9 @@ public class OrderService {
         role(user,"PASSENGER");
         require(key != null && !key.isBlank() && key.length() <= 80, 400, "请提供有效的 Idempotency-Key");
         lockUser(user.id());
+        // 管理员可能在请求通过鉴权后先获得用户行锁。等待结束后只接受当前可用的账号。
+        require(db.queryForList("SELECT user_id FROM ride_identity WHERE user_id=? AND enabled=FALSE FOR UPDATE",
+                user.id()).isEmpty(),403,"账号已停用，请联系管理员");
         var qs=db.queryForList("SELECT q.*,c.code,c.name,c.enabled FROM fare_quotes q JOIN fare_rules r ON q.rule_id=r.id JOIN fare_cities c ON r.city_code=c.code WHERE q.id=?",quoteId);
         require(!qs.isEmpty(),404,"报价不存在");var q=qs.get(0);
         require(((Number)q.get("owner_id")).longValue()==user.id(),403,"报价不属于当前乘客");

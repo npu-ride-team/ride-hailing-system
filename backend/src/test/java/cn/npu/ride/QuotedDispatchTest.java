@@ -65,6 +65,9 @@ class QuotedDispatchTest extends CachedRouteTestSupport {
         // 仅回拨任务截止时间，实际扫描、关闭、重派与线上走相同代码。
         db.update("UPDATE t_dispatch_task SET expires_at=? WHERE attempt_id=?",
                 Times.toDb(Instant.now().minusSeconds(1)), secondTask.get("attemptId").asText());
+        // 即使后台扫描尚未触发，过期候选也无权读取、承接该订单。
+        call(second, get("/api/order/" + id), null, 403);
+        call(second, put("/api/order"), Map.of("orderId", id, "action", "ACCEPT"), 403);
         timeouts.expireOverdueTasks();
         assertEquals(id, currentTask(driver).get("orderId").asText());
         call(pax, post(retry), null, 200);
@@ -73,6 +76,7 @@ class QuotedDispatchTest extends CachedRouteTestSupport {
         int version = detail.get("version").asInt();
         for (String action : new String[]{"ACCEPT", "DEPART_PICKUP", "ARRIVE_PICKUP"}) {
             version = act(driver, id, version, action, 200).at("/data/version").asInt();
+            assertSameActiveOrder(pax, driver, id, version);
         }
         call(pax, post(retry), null, 409);
         var dest = Map.of("orderId", id, "seq", 2, "lng", 108.948874, "lat", 34.351068);
@@ -82,6 +86,7 @@ class QuotedDispatchTest extends CachedRouteTestSupport {
         var pickup = Map.of("orderId", id, "seq", 3, "lng", 108.940174, "lat", 34.341568);
         call(driver, post("/api/point/upload"), pickup, 200);
         version = act(driver, id, version, "BOARD", 200).at("/data/version").asInt();
+        assertSameActiveOrder(pax, driver, id, version);
         assertFalse(call(driver, post("/api/point/upload"), dest, 200).at("/data/accepted").asBoolean());
         act(driver, id, version, "ARRIVE_DEST", 422);
         call(driver, post("/api/point/upload"),
@@ -105,6 +110,14 @@ class QuotedDispatchTest extends CachedRouteTestSupport {
         assertEquals(1, db.queryForObject("SELECT COUNT(*) FROM fare_bills", Integer.class));
         assertEquals(7, call(driver, get("/api/order/" + id), null, 200).at("/data/status").asInt());
         assertEquals(10, call(pax, get("/api/orders/" + id), null, 200).get("amount").asInt());
+    }
+
+    private void assertSameActiveOrder(String passenger, String driver, String id, int version) throws Exception {
+        var riderView = call(passenger, get("/api/order/current"), null, 200).path("data");
+        var driverView = call(driver, get("/api/order/current-order-detail"), null, 200).path("data");
+        assertEquals(id, riderView.path("orderId").asText());
+        assertEquals(version, riderView.path("version").asInt());
+        assertEquals(riderView, driverView);
     }
 
     private JsonNode currentTask(String driver) throws Exception {

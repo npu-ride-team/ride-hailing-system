@@ -20,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -104,7 +105,7 @@ public class DispatchEngine {
 
     private Optional<CreateResult> nextRound(CreateCommand command, int firstRound) {
         if (firstRound > properties.getMaxRounds() || taskRepository.windowExpired(command.orderId())) return Optional.empty();
-        Set<String> tried = Set.copyOf(taskRepository.triedDrivers(command.orderId()));
+        Set<String> tried = new HashSet<>(taskRepository.triedDrivers(command.orderId()));
         String vehicleType = taskRepository.requiredVehicleType(command.orderId());
         if (taskRepository.isLegacyPlaceholder(command.passengerId())) return Optional.empty();
         // 跳过空档时也要保存实际轮次。手动重新匹配会从首轮开始，历史拒单和漏接冷却继续生效。
@@ -112,19 +113,21 @@ public class DispatchEngine {
             int radius = properties.radiusForRound(round);
             var candidates = candidateFilter.find(command.cityCode(), command.pickupLng(), command.pickupLat(),
                     vehicleType, radius, tried);
-            if (!candidates.isEmpty()) return offer(command, round, radius, vehicleType, candidates);
+            for (var candidate : candidates) {
+                // 候选排序与占用之间可能有另一单先行。只在本次匹配跳过，不能记为司机拒单。
+                if (candidateFilter.lockCandidate(candidate.driverId(), command.cityCode(), command.pickupLng(),
+                        command.pickupLat(), vehicleType, radius)
+                        && taskRepository.findPushedForDriver(candidate.driverId()).isEmpty()) {
+                    return offer(command, round, candidate, candidates.size());
+                }
+                tried.add(candidate.driverId());
+            }
         }
         return Optional.empty();
     }
 
-    private Optional<CreateResult> offer(CreateCommand command, int round, int radius, String vehicleType,
-                                         List<CandidateFilter.Candidate> candidates) {
-        CandidateFilter.Candidate chosen = candidates.get(0);
-        if (!candidateFilter.lockCandidate(chosen.driverId(), command.cityCode(), command.pickupLng(),
-                command.pickupLat(), vehicleType, radius)
-                || taskRepository.findPushedForDriver(chosen.driverId()).isPresent()) {
-            return Optional.empty();
-        }
+    private Optional<CreateResult> offer(CreateCommand command, int round, CandidateFilter.Candidate chosen,
+                                         int candidateCount) {
         int ttl = command.ttlSeconds() == null || command.ttlSeconds() <= 0
                 ? properties.getTaskTtlSeconds() : command.ttlSeconds();
         Instant now = Instant.now();
@@ -177,7 +180,7 @@ public class DispatchEngine {
 
         log.info("派单任务创建 orderId={} attemptId={} driverId={} distance={} expiresAt={}",
                 command.orderId(), task.attemptId(), chosen.driverId(), chosen.distanceMeters(), expiresAt);
-        return Optional.of(new CreateResult(task, candidates.size(), false));
+        return Optional.of(new CreateResult(task, candidateCount, false));
     }
 
     private Map<String, Object> orderPushPayload(DispatchTask task, int distanceToPickup) {

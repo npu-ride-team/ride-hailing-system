@@ -145,6 +145,36 @@ class WaitingOrderMatcherTest extends CachedRouteTestSupport {
     }
 
     @Test
+    void competingDispatchSkipsLockedDriverWithoutAbandoningOtherReadyCandidates() throws Exception {
+        String city = city("CONTEND");
+        String passenger = register("contend_passenger", "PASSENGER");
+        String nearest = driver("contend_near", city, "ECONOMY");
+        String next = driver("contend_next", city, "ECONOMY");
+        online(nearest);
+        online(next);
+        upload(nearest, 1, 10, true);
+        call(next, post("/api/point/upload"),
+                Map.of("lng", LNG + 0.001, "lat", LAT, "seq", 1, "accuracyM", 10), 200);
+        // 另一个乘客正在占用最近司机的工作行。当前订单仍有同一搜索半径内的第二位司机可选。
+        try (var connection = db.getDataSource().getConnection();
+             var hold = connection.prepareStatement(
+                     "SELECT driver_id FROM t_driver_work_status WHERE driver_id=? FOR UPDATE")) {
+            connection.setAutoCommit(false);
+            hold.setString(1, uid(nearest));
+            try (var rs = hold.executeQuery()) {
+                assertTrue(rs.next());
+                String id = placeOrder(passenger, city, LNG, LAT).path("orderId").asText();
+                assertEquals(uid(next), active(id).driverId());
+                assertEquals(1, active(id).round());
+                assertTrue(tasks.findActiveByDriver(uid(nearest)).isEmpty());
+                assertEquals(1, tasks.findActiveByDriver(uid(next)).size());
+            } finally {
+                connection.rollback();
+            }
+        }
+    }
+
+    @Test
     void rejectsCoarseFixIncludingOldRowsAndMatchesOnlyAfterAccurateUpload() throws Exception {
         String city = city("FIX");
         String pax = register("fix_passenger", "PASSENGER");

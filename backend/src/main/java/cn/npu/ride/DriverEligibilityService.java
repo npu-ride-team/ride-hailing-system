@@ -20,7 +20,8 @@ import static cn.npu.ride.ApiError.require;
 public class DriverEligibilityService {
     private static final String SELECT = """
             SELECT u.id,u.username,u.approved,u.online,e.plate_no,e.vehicle_type,e.disabled,e.disabled_reason,
-                   v.city_code,v.brand,v.model,v.color,v.archived,a.state,a.feedback,a.licence_expiry,a.identity_expiry,
+                   v.city_code,v.brand,v.model,v.color,v.archived,v.vehicle_type AS registered_type,
+                   a.state,a.feedback,a.licence_expiry,a.identity_expiry,
                    a.registration_expiry,i.phone,i.registered_at,i.real_name,i.enabled,a.submitted_at,
                    EXISTS(SELECT 1 FROM ride_orders o WHERE o.driver_id=u.id AND o.status IN ('ACCEPTED','PICKING_UP','ARRIVED','IN_PROGRESS')) AS busy
             FROM ride_users u LEFT JOIN driver_eligibility e ON e.driver_id=u.id
@@ -58,7 +59,16 @@ public class DriverEligibilityService {
         String type = row.getString("vehicle_type");
         data.put("plateNo", plate);
         data.put("vehicleType", type);
-        data.put("eligible", approved && !disabled && !expired && !row.getBoolean("archived") && validVehicle(plate, type));
+        // 历史审核结果保留。左连接未匹配时 getBoolean 会把 NULL 当作 false，不能据此确认车辆有效。
+        String problem = null;
+        if (plate != null) {
+            if (!validVehicle(plate,type)) problem = "INVALID";
+            else if (row.getString("registered_type") == null) problem = "MISSING";
+            else if (!Boolean.FALSE.equals(row.getObject("archived",Boolean.class))) problem = "ARCHIVED";
+            else if (!type.equals(row.getString("registered_type"))) problem = "TYPE_MISMATCH";
+        }
+        data.put("vehicleProblem", problem);
+        data.put("eligible", approved && !disabled && !expired && plate != null && problem == null);
         return data;
     };
     private final JdbcTemplate db;
@@ -134,6 +144,7 @@ public class DriverEligibilityService {
                 403, "车辆不在此城市运营");
         require(!Boolean.TRUE.equals(driver.get("disabled")), 403, "该司机已被禁止运营");
         require(Boolean.TRUE.equals(driver.get("approved")), 403, "司机尚未审核通过");
+        require(!"MISSING".equals(driver.get("vehicleProblem")), 403, "请联系管理员补建车辆档案");
         require(Boolean.TRUE.equals(driver.get("eligible")), 403, "请先由管理员绑定有效车辆");
         require(vehicleType == null || vehicleType.equals(driver.get("vehicleType")), 403, "车辆类型与订单要求不符");
     }
@@ -205,6 +216,23 @@ public class DriverEligibilityService {
         return detail(driverId);
     }
 
+    public record MissingVehicle(String plateNo, String vehicleType) {}
+
+    public MissingVehicle missingVehicle(long id) {
+        var driver = detail(id);
+        require("MISSING".equals(driver.get("vehicleProblem")), 409, "车辆绑定或档案已变化，请刷新司机列表");
+        return new MissingVehicle((String) driver.get("plateNo"), (String) driver.get("vehicleType"));
+    }
+
+    @Transactional
+    public VehicleArchive.Vehicle restoreVehicle(long id, VehicleArchive.Vehicle vehicle, long actor) {
+        lockDriver(id);
+        var binding = missingVehicle(id);
+        require(binding.plateNo().equals(vehicle.plateNo()) && binding.vehicleType().equals(vehicle.vehicleType()),
+                409, "车牌或类型与当前绑定不符，请重新核对");
+        return vehicles.save(actor, vehicle, false);
+    }
+
     private static boolean validVehicle(String plate, String type) {
         return plate != null && VehicleArchive.PLATE.matcher(plate).matches() && type != null && VehicleTypes.ALL.containsKey(type);
     }
@@ -215,11 +243,12 @@ public class DriverEligibilityService {
         require(VehicleArchive.PLATE.matcher(plate).matches(), 400, "请输入有效车牌，例如陕A12345");
         require(VehicleTypes.ALL.containsKey(type), 400, "请选择有效的车辆类型");
         var driver = detail(id);
-        if (plate.equals(driver.get("plateNo")) && type.equals(driver.get("vehicleType"))) return;
-        requireIdle(id);
+        boolean sameBinding = plate.equals(driver.get("plateNo")) && type.equals(driver.get("vehicleType"));
+        if (!sameBinding) requireIdle(id);
         var vehicle=vehicles.findForUpdate(plate);
         require(vehicle!=null && vehicle.vehicleType().equals(type),409,"请先核对现有车辆档案和车型");
         vehicles.validateCity(vehicle);
+        if (sameBinding) return;
         if (driver.get("plateNo")!=null) vehicles.log((String)driver.get("plateNo"),reviewer,"UNBIND","换车解绑司机 #"+id);
         ensureRecord(id);
         try {

@@ -53,6 +53,12 @@ public class WorkStatusRepository {
                 mapper(), driverId).stream().findFirst().orElse(null);
     }
 
+    /** 选派允许跳过正在更新的候选；接单、位置上报等确定性业务操作仍使用 lock。 */
+    public DriverWorkStatus tryLockForDispatch(String driverId) {
+        return jdbcTemplate.query(SELECT_STATUS + " WHERE w.driver_id=? FOR UPDATE SKIP LOCKED",
+                mapper(), driverId).stream().findFirst().orElse(null);
+    }
+
     private RowMapper<DriverWorkStatus> mapper() {
         return (rs, rowNum) -> {
             boolean usable = LocationFix.usable(rs.getObject("last_accuracy", Integer.class));

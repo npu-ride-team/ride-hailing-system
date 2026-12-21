@@ -33,6 +33,8 @@ const driverNote = computed(() => {
   if (d.reviewState === 'EXPIRED') return '驾驶证已到期，请更新证件';
   if (d.reviewState === 'PENDING') return '证件已提交，等待管理员审核';
   if (!d.approved) return '请先提交驾驶资质与车辆资料';
+  if (d.vehicleProblem === 'MISSING') return '车牌已绑定，缺少车辆档案，请联系管理员补建档案';
+  if (d.vehicleProblem) return '车辆档案与绑定信息不符或已归档，请联系管理员核对';
   if (!d.eligible) return '审核已通过，请联系管理员绑定车辆';
   const names: Record<string, string> = { ECONOMY: '经济型', STANDARD: '舒适型', PREMIUM: '豪华型' };
   return [d.plateNo, names[d.vehicleType || '']].filter(Boolean).join(' · ');

@@ -32,6 +32,11 @@ public class IntegrationConfiguration {
     }
 
     @Bean
+    public com.rh.notify.domain.service.ConnectionRegistry.SessionCheck streamSessions(AuthService auth) {
+        return auth::activeSession;
+    }
+
+    @Bean
     public IdentityTokenResolver identityTokenResolver(AuthService auth) {
         return token -> {
             AuthService.User user = auth.userByToken(token);
@@ -43,7 +48,7 @@ public class IntegrationConfiguration {
                 case "ADMIN" -> "admin";
                 default -> "passenger";
             };
-            return new AuthContext(Long.toString(user.id()), user.role(), terminal);
+            return new AuthContext(Long.toString(user.id()), user.role(), terminal, AuthService.sessionRef(token));
         };
     }
 }

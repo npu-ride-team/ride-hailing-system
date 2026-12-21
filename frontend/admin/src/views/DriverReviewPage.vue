@@ -10,6 +10,7 @@ interface Vehicle {
   plateNo:string; vehicleType:string; cityCode:string; color:string; brand:string; model:string;
 }
 interface Driver {
+  vehicleProblem?: string | null;
   id:number; username:string; realName?:string; phone?:string; reviewState:string; approved:boolean;
   online:boolean; busy:boolean; disabled:boolean; disabledReason?:string; registeredAt?:string;
   plateNo?:string; vehicleType?:string; cityCode?:string; brand?:string; color?:string; model?:string;
@@ -165,7 +166,11 @@ onBeforeUnmount(()=>{cleanup();document.removeEventListener('visibilitychange',r
         <tbody><tr v-for="driver in drivers" :key="driver.id" :data-driver-id="driver.id">
           <th scope="row">{{ driver.username }}<small>#{{ driver.id }} · {{ date(driver.registeredAt) }}</small></th>
           <td :class="driver.approved?'approved':'waiting'">{{ names[driver.reviewState] }}</td>
-          <td>{{ driver.plateNo || '未绑定' }}<small v-if="driver.vehicleType">{{ types[driver.vehicleType] }} · {{ driver.cityCode || '历史车辆' }}</small></td>
+          <td>{{ driver.plateNo || '未绑定' }}
+            <small v-if="driver.vehicleType">{{ types[driver.vehicleType] }} {{ areas[driver.cityCode || ''] || driver.cityCode }}</small>
+            <small v-if="driver.vehicleProblem==='MISSING'" class="danger">缺少车辆档案 · <a :href="'/vehicles.html?driverId='+driver.id">补建档案</a></small>
+            <small v-else-if="driver.vehicleProblem" class="danger">{{ driver.vehicleProblem==='ARCHIVED'?'车辆已归档':'请核对车牌和车型' }}</small>
+          </td>
           <td><span v-if="driver.disabled" class="danger">禁止运营</span><small>{{ driver.busy ? '行程中' : driver.online ? '在线空闲' : '已收车' }}</small></td>
           <td><div class="actions">
             <button :disabled="busy" @click="open(driver,'details')">详情</button>

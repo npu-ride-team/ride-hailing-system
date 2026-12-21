@@ -531,6 +531,17 @@ public class FinanceService {
     /** 订单锁内占用可退额。余额不足时留在待处理队列，两端均不记成功流水。 */
     private void settleRefund(Map<String,Object> payment, String id, BigDecimal value, boolean first,
                               Long reviewer, String note) {
+        // 新申请、人工重试和自动补查共用此入口。原支付与账单、双方流水不符时不能退款。
+        if (evidence(payment) != Evidence.COMPLETE) {
+            String reason = "原支付账单或流水不符，请先核对账务";
+            require(!first && reviewer == null, 409, reason);
+            // 自动补查不放款，仍更新轮转时间，避免坏账长期占满每批的 50 个名额。
+            db.update("""
+                    UPDATE money_refund_reviews SET attempts=attempts+1,last_checked=CURRENT_TIMESTAMP,note=?
+                    WHERE refund_id=?
+                    """, reason,id);
+            return;
+        }
         long passenger = number(payment, "passenger_id"), driver = number(payment, "driver_id");
         long orderId = number(payment, "order_id");
         lockWallet(Math.min(passenger, driver));

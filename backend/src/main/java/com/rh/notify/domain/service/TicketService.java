@@ -24,7 +24,7 @@ public class TicketService {
     }
 
     public Ticket issue(AuthContext auth) {
-        String ticket = ticketStore.issue(new TicketClaims(auth.userId(), auth.role(), auth.terminal()));
+        String ticket = ticketStore.issue(new TicketClaims(auth.userId(), auth.role(), auth.terminal(), auth.sessionRef()));
         return new Ticket(ticket, properties.getTicketTtlSeconds());
     }
 

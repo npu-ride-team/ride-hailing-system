@@ -6,7 +6,7 @@ import { planRoute, setTestDevice } from './unified-amap.mjs'
 import { moneyFlow } from './ride-flow.mjs'
 
 // 同一浏览器的三个独立标签页。所有业务操作均经过统一入口和实际页面，不注入会话或派单数据。
-export async function unifiedRide({ rider, driver, admin, password, adminPassword, url, shot, checkMap }) {
+export async function unifiedRide({ rider, driver, admin, password, adminPassword, url, shot, checkMap, afterAcceptance, afterBoarding }) {
   const at = (p, path) => p.waitForURL(new URL(path, url).href)
   const button = (root, name) => root.getByRole('button', { name, exact: true })
   async function goOffline() {
@@ -113,6 +113,7 @@ export async function unifiedRide({ rider, driver, admin, password, adminPasswor
   assert.match(path.pathname, /^\/passenger\/track\/[1-9]\d*$/)
   const id = path.pathname.split('/').at(-1)
   await waitText(driver, '.dock__order', '订单 #' + id)
+  await afterAcceptance?.({driver, rider, id})
   await driver.click('a[href="/driver/trip/pickup"]')
   await at(driver, '/driver/trip/pickup')
   await button(driver, '出发接乘客').click()
@@ -123,6 +124,7 @@ export async function unifiedRide({ rider, driver, admin, password, adminPasswor
   await button(driver, '接到乘客').click()
   await at(driver, '/driver/trip/onboard')
   await waitText(driver, '.meter', '累计 ¥')
+  await afterBoarding?.({ driver, id, origin })
   await setTestDevice(driver.context(), destination)
   await driver.click('#use-gps')
   await waitText(rider, '#track-status', '行程中')
@@ -178,13 +180,24 @@ export async function unifiedRide({ rider, driver, admin, password, adminPasswor
   // 司机未出车时下单，随后完成定位，验证等待中的真实订单能补派并取消。
   await rider.click('#appHeader a[href="/passenger/"]')
   const waiting = await planRoute(rider, shot)
-  await rider.click('#book-trip')
+  const [created] = await Promise.all([
+    rider.waitForResponse(r => new URL(r.url()).pathname === '/api/order/add' && r.ok()),
+    rider.click('#book-trip'),
+  ])
+  const waitingId = String((await created.json()).data.orderId)
+  assert.match(waitingId, /^[1-9]\d*$/)
   await rider.waitForSelector('#cancel-trip:enabled')
-  await button(driver, '出车接单').click()
   await setTestDevice(driver.context(), waiting.origin)
-  await driver.click('#use-gps')
-  await button(driver, '立即接单').click()
+  await button(driver, '出车接单').click()
+  // 仍在有效期内的司机位置可在出车时直接触发补派，收到邀请后定位按钮会被隐藏。
+  const accept = button(driver, '立即接单')
+  await driver.locator('#use-gps').or(accept).first().waitFor()
+  if (!(await accept.isVisible())) {
+    await driver.evaluate(() => document.querySelector('#use-gps')?.click())
+  }
+  await accept.click()
   await button(driver, '出发接乘客').waitFor()
+  await waitText(driver, '.dock__order', '订单 #' + waitingId)
   await waitText(rider, '#active-order', '已接单')
   await rider.click('#cancel-trip')
   await rider.waitForSelector('#cancel-trip', { state: 'hidden' })

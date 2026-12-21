@@ -4,6 +4,7 @@ import com.rh.common.time.Times;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -75,16 +76,18 @@ public class OnlineDurationRepository {
                 driverId, Times.toDb(to), Times.toDb(from));
     }
 
-    /** 今日在线秒数：区间与 [dayStart, now] 的交集之和。 */
+    /** 区间按起始时间升序，重连产生的重叠区间只计一次。合并后再取整秒。 */
     public long onlineSecondsToday(String driverId, Instant dayStart, Instant now) {
-        long total = 0L;
+        Duration total = Duration.ZERO;
+        Instant countedUntil = dayStart;
         for (Session session : findOverlapping(driverId, dayStart, now)) {
-            Instant start = session.startedAt().isBefore(dayStart) ? dayStart : session.startedAt();
+            Instant start = session.startedAt().isBefore(countedUntil) ? countedUntil : session.startedAt();
             Instant end = session.endedAt() == null || session.endedAt().isAfter(now) ? now : session.endedAt();
             if (end.isAfter(start)) {
-                total += Times.secondsBetween(start, end);
+                total = total.plus(Duration.between(start, end));
+                countedUntil = end;
             }
         }
-        return total;
+        return total.getSeconds();
     }
 }

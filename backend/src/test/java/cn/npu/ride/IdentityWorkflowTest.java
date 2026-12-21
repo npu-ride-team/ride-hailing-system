@@ -31,12 +31,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "spring.datasource.url=jdbc:h2:mem:identity_flow;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
         "spring.data.redis.port=1"})
 @AutoConfigureMockMvc
-class IdentityWorkflowTest {
+class IdentityWorkflowTest extends CachedRouteTestSupport {
     @Autowired AuthService auth;
     @Autowired MockMvc http;
     @Autowired ObjectMapper mapper;
     @Autowired JdbcTemplate db;
     @Autowired DriverEligibilityService eligibility;
+    @Autowired OrderService orders;
+    @Autowired com.rh.notify.domain.service.ConnectionRegistry streams;
     private static final String PASSWORD = "Test-only-2026!";
     private static final Map<String,String> delivered = new HashMap<>();
 
@@ -111,6 +113,64 @@ class IdentityWorkflowTest {
         request(admin,put(access),Map.of("enabled",true),200);
         request(passenger,get("/api/auth/me"),null,401);
         assertNotNull(auth.login("read_only",PASSWORD).get("token"));
+    }
+
+    private String ticket(String bearer) throws Exception {
+        return request(bearer,post("/api/sse/ticket"),null,200).at("/data/ticket").asText();
+    }
+
+    @Test
+    void sseLogoutInvalidatesOnlyTheIssuingSessionAndItsUnusedTicket() throws Exception {
+        String first=token("sse_passenger","PASSENGER");
+        String second="Bearer "+auth.login("sse_passenger",PASSWORD).get("token");
+        String id=Long.toString(auth.user(first).id());
+        request(null,post("/api/sse/ticket"),null,401);
+        String used=ticket(first), unused=ticket(first);
+        http.perform(get("/api/connect").param("ticket",used)).andExpect(status().isOk());
+        request(null,get("/api/connect").param("ticket",used),null,401);
+        http.perform(get("/api/connect").param("ticket",ticket(second))).andExpect(status().isOk());
+        assertEquals(2,streams.sendToUser(id,"PASSENGER","one","NOTICE",Map.of()));
+        request(first,get("/api/close"),null,200);
+        assertEquals(1,streams.sendToUser(id,"PASSENGER","separate","NOTICE",Map.of()));
+        http.perform(get("/api/connect").param("ticket",ticket(first))).andExpect(status().isOk());
+        auth.logout(first);
+        request(null,get("/api/connect").param("ticket",unused),null,401);
+        assertEquals(1,streams.sendToUser(id,"PASSENGER","two","NOTICE",Map.of()));
+        String admin=token("sse_manager","ADMIN");
+        request(admin,put("/api/admin/passengers/"+id+"/access"),Map.of("enabled",false),200);
+        streams.heartbeat();
+        assertEquals(0,streams.sendToUser(id,"PASSENGER","three","NOTICE",Map.of()));
+    }
+
+    @Test
+    void storedStreamClaimsDoNotContainLoginTokensAndLegacyTicketsAreInvalid() throws Exception {
+        String login=token("stream_claims","PASSENGER");
+        String id=Long.toString(auth.user(login).id());
+        String bearer=login.substring(7);
+        var claims=new com.rh.notify.domain.model.TicketClaims(id,"PASSENGER","passenger",AuthService.sessionRef(bearer));
+        assertFalse(claims.encode().contains(bearer));
+        assertTrue(streams.accepts(com.rh.notify.domain.model.TicketClaims.decode(claims.encode())));
+        assertFalse(streams.accepts(com.rh.notify.domain.model.TicketClaims.decode(id+"|PASSENGER|passenger")));
+        auth.logout(login);
+        assertFalse(streams.accepts(claims));
+    }
+
+    @Test
+    void passengerDisableAndOrderCreationCannotBothSucceed() throws Exception {
+        String passenger=token("blocked_rider","PASSENGER"),admin=token("order_guard","ADMIN");
+        var admitted=auth.user(passenger);
+        var booking=quoteRoute(passenger,"XIAN",cacheRoute(5000,600));
+        String url="/api/admin/passengers/"+admitted.id()+"/access";
+        request(admin,put(url),Map.of("enabled",false),200);
+        // 业务开始前已通过身份校验，取得用户行锁时管理员已经完成停用。
+        assertEquals(403,assertThrows(ApiError.Failure.class,()->
+            orders.createQuoted(admitted,booking.get("quoteId"),"甲站","乙站","blocked")).status());
+        assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM ride_orders WHERE passenger_id=?",Integer.class,admitted.id()));
+        request(admin,put(url),Map.of("enabled",true),200);
+        String fresh="Bearer "+auth.login(admitted.username(),PASSWORD).get("token");
+        placeOrder(fresh,booking);
+        request(admin,put(url),Map.of("enabled",false),409);
+        request(fresh,get("/api/auth/me"),null,200);
     }
 
     private String image(int width) throws Exception {

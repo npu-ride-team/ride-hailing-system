@@ -1,6 +1,7 @@
 package cn.npu.ride;
 
 import com.rh.common.time.Times;
+import com.rh.dispatch.infra.persistence.OnlineDurationRepository;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
@@ -17,6 +18,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 
 import static org.hamcrest.Matchers.hasSize;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -30,6 +32,7 @@ class OrderHistoryTest {
     @Autowired MockMvc http;
     @Autowired AuthService auth;
     @Autowired JdbcTemplate db;
+    @Autowired OnlineDurationRepository durations;
     private long rider, other, driver;
     private String riderToken, adminToken, driverToken;
 
@@ -146,6 +149,23 @@ class OrderHistoryTest {
     }
 
     @Test
+    void onlineTimeCountsEachSecondOnceAcrossMidnightAndReconnect() {
+        var day=Times.startOfDay(LocalDate.of(2026,12,21));
+        String subject=Long.toString(driver);
+        // 跨日、断线重连重叠、完全落在重叠区间内的短连接、尚未结束的区间。
+        String insert="""
+                INSERT INTO t_driver_online_duration(driver_id,session_id,started_at,ended_at,created_at)
+                VALUES (?,?,?,?,CURRENT_TIMESTAMP)
+                """;
+        db.update(insert,subject,"night",Times.toDb(day.minusSeconds(80)),Times.toDb(day.plusSeconds(60)));
+        db.update(insert,subject,"overlap",Times.toDb(day.plusSeconds(40)),Times.toDb(day.plusSeconds(100)));
+        db.update(insert,subject,"nested",Times.toDb(day.plusSeconds(50)),Times.toDb(day.plusSeconds(70)));
+        db.update(insert,subject,"open",Times.toDb(day.plusSeconds(120)),null);
+        db.update(insert,"other","foreign",Times.toDb(day.minusSeconds(30)),null);
+        assertEquals(130,durations.onlineSecondsToday(subject,day,day.plusSeconds(150)));
+    }
+
+    @Test
     void driverTodayUsesAcceptanceAndLedgerRatherThanCompletedFareTotals() throws Exception {
         Instant day = Times.startOfDay(Times.today());
         order(1, rider, driver, "ACCEPTED", day);
@@ -158,6 +178,13 @@ class OrderHistoryTest {
                 """, driver, Timestamp.from(day), driver, Timestamp.from(day),
                 driver, Timestamp.from(day), driver, Timestamp.from(day.minusSeconds(1)));
         query(riderToken, "/today").andExpect(status().isForbidden());
+        http.perform(get("/api/bill/statistics").header("Authorization",driverToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.todayOrderCount").value(1))
+                .andExpect(jsonPath("$.data.todayIncomeFen").value(2000))
+                .andExpect(jsonPath("$.data.todayRefundFen").value(300))
+                .andExpect(jsonPath("$.data.todayNetFen").value(1700))
+                .andExpect(jsonPath("$.data.onlineSeconds").value(0));
         query(driverToken, "/today").andExpect(status().isOk())
                 .andExpect(jsonPath("$.acceptedCount").value(1))
                 .andExpect(jsonPath("$.income").value(20.0))

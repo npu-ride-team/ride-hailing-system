@@ -62,7 +62,7 @@ public class SseController {
     @GetMapping("/api/connect")
     public SseEmitter connect(@RequestParam(required = false) String ticket,
                               HttpServletResponse response) throws IOException {
-        Optional<TicketClaims> claims = ticketService.consume(ticket);
+        Optional<TicketClaims> claims = ticketService.consume(ticket).filter(registry::accepts);
         if (claims.isEmpty()) {
             response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
             response.setContentType(MediaType.APPLICATION_JSON_VALUE);
@@ -75,17 +75,17 @@ public class SseController {
         TicketClaims identity = claims.get();
         response.setContentType(MediaType.TEXT_EVENT_STREAM_VALUE);
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());
-        response.setHeader(HttpHeaders.CACHE_CONTROL, "no-cache");
+        response.setHeader(HttpHeaders.CACHE_CONTROL, "no-cache, no-store");
         // 关键：告诉 Nginx 等反代不要缓冲，否则"连上了但收不到事件"
         response.setHeader("X-Accel-Buffering", "no");
         response.setHeader(HttpHeaders.CONNECTION, "keep-alive");
 
-        return registry.register(new ConnectionRegistry.ConnectionKey(identity.userId(), identity.role()));
+        return registry.register(identity);
     }
 
     @GetMapping("/api/close")
     public ApiResponse<Void> close(AuthContext auth) {
-        registry.closeUser(auth.userId(), auth.role());
+        registry.closeSession(auth.userId(), auth.role(), auth.sessionRef());
         return ApiResponse.ok();
     }
 

@@ -1,6 +1,6 @@
 import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
-import { humanize } from '@rh/api';
+import { ApiError, humanize } from '@rh/api';
 import { locate } from '@rh/map';
 import { uploadPosition } from '../services/locationReporter';
 import { describeLocateFailure } from '../utils/locate';
@@ -14,6 +14,8 @@ export interface LngLat {
 export const usePosition = defineStore('position', () => {
   const current = ref<LngLat | null>(null);
   const located = computed(() => current.value !== null);
+  // 有过成功上报才启动采样。临时丢包时清掉旧坐标，但让下一轮重新采集。
+  const tracking = ref(false);
   const issue = ref('');
   const sending = ref(false);
   const accuracy = ref<number | null>(null);
@@ -21,6 +23,7 @@ export const usePosition = defineStore('position', () => {
 
   function reset() {
     ++revision;
+    tracking.value = false;
     current.value = null;
     accuracy.value = null;
     sending.value = false;
@@ -36,6 +39,7 @@ export const usePosition = defineStore('position', () => {
       const result = await locate();
       if (request !== revision || !stillCurrent()) return false;
       if (!result.ok) {
+        if (!['timeout', 'unavailable', 'stale', 'inaccurate'].includes(result.reason)) tracking.value = false;
         current.value = null;
         accuracy.value = null;
         issue.value = describeLocateFailure(result.reason);
@@ -52,11 +56,15 @@ export const usePosition = defineStore('position', () => {
         throw Error('位置未被接受，请重新获取设备定位。');
       }
       current.value = { lng, lat };
+      tracking.value = true;
       accuracy.value = accuracyM;
       issue.value = '';
       return true;
     } catch (error) {
       if (request === revision && stillCurrent()) {
+        if (!(error instanceof ApiError && (error.httpStatus === 0 || error.httpStatus >= 500))) {
+          tracking.value = false;
+        }
         issue.value = humanize(error);
         current.value = null;
         accuracy.value = null;
@@ -67,5 +75,5 @@ export const usePosition = defineStore('position', () => {
     }
   }
 
-  return { current, located, issue, sending, accuracy, reset, report };
+  return { current, located, tracking, issue, sending, accuracy, reset, report };
 });

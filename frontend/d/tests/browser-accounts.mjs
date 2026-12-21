@@ -9,6 +9,7 @@ import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { chromium } from 'playwright-core'
 import { unifiedRide } from './unified-ride.mjs'
+import { teamRide } from './team-ride.mjs'
 import { contractFixture } from './map-contract.mjs'
 
 const [jar, output] = process.argv.slice(2)
@@ -16,6 +17,8 @@ if (!jar) throw Error('请指定刚构建的后端 JAR 文件')
 const password = randomUUID()
 const adminPassword = randomUUID()
 const offline = process.argv.includes('--map-contract')
+const throughTeam = process.argv.includes('--team')
+if (throughTeam && !offline) throw Error('--team 需要同时指定 --map-contract，仅测试本机隔离服务')
 if (offline && process.argv.includes('--amap')) throw Error('请选择高德实测或隔离契约测试之一')
 const fixture = offline ? await contractFixture() : null
 const backend = spawn(
@@ -119,7 +122,7 @@ try {
       : { channel: 'msedge' }),
   })
   const { integrated } = await (await fetch(url + '/api/ui/manifest')).json()
-  if (process.argv.includes('--require-unified')) assert.equal(integrated, true, '缺少一体化前端')
+  if (throughTeam || process.argv.includes('--require-unified')) assert.equal(integrated, true, '缺少一体化前端')
   const rider = await page(url)
   await rider.goto(url + '/orders.html')
   await anonymous(rider)
@@ -211,7 +214,9 @@ try {
   await login(rider, 'admin', adminPassword)
   await rider.waitForSelector('#admin')
   console.log('PASS nickname, password, logout, back, deep links, role change')
-  if (integrated) {
+  if (throughTeam) {
+    await teamRide({browser, backendPort: Number(new URL(url).port), password, adminPassword, shot})
+  } else if (integrated) {
     // 同一浏览器上下文的三个标签页。设备只返回 500 公里精度的位置，不能让它参加派单。
     const context = await browser.newContext({
       locale: 'zh-CN', permissions: ['geolocation'],

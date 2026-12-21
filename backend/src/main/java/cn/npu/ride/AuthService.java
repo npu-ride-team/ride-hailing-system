@@ -189,7 +189,7 @@ public class AuthService {
         require(enabled(id), 403, "账号已停用，请联系管理员");
         var now=clock.instant();
         String token = UUID.randomUUID().toString() + UUID.randomUUID();
-        sessions.put(token, new Session(id,now.plusSeconds(43200),now.plus(idleTimeout)));
+        sessions.put(sessionRef(token), new Session(id,now.plusSeconds(43200),now.plus(idleTimeout)));
         return Map.of("token",token,"user",find(id),"expiresIn",43200,"idleSeconds",idleTimeout.toSeconds());
     }
     @Transactional
@@ -221,10 +221,26 @@ public class AuthService {
         return user;
     }
 
+    /** 票据只引用会话摘要，原始 Bearer 不进入推送缓存。 */
+    public static String sessionRef(String token) {
+        try {
+            var sha = java.security.MessageDigest.getInstance("SHA-256");
+            return java.util.HexFormat.of().formatHex(sha.digest(token.getBytes(StandardCharsets.UTF_8)));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** 推送不延长会话。停用、改密、退出都从同一映射移除令牌。 */
+    public boolean activeSession(String ref, String userId) {
+        Session session = ref == null ? null : sessions.get(ref);
+        return session != null && Long.toString(session.userId()).equals(userId) && session.valid(clock.instant());
+    }
+
     /** 供统一身份过滤器使用：令牌无效时不抛业务异常，返回 {@code null}。 */
     public User userByToken(String token) {
         if (token == null || token.isBlank()) return null;
-        Session session = sessions.get(token);
+        Session session = sessions.get(sessionRef(token));
         if (session == null || !session.valid(clock.instant()) || !enabled(session.userId())) return null;
         return find(session.userId());
     }
@@ -236,7 +252,7 @@ public class AuthService {
 
     public boolean extendActiveSession(String authorization,long userId) {
         if (authorization==null || !authorization.startsWith("Bearer ")) return false;
-        var touched=sessions.computeIfPresent(authorization.substring(7),(key,existing)->{
+        var touched=sessions.computeIfPresent(sessionRef(authorization.substring(7)),(key,existing)->{
             var now=clock.instant();
             if(!existing.valid(now)) return null;
             if(existing.userId()!=userId) return existing;
@@ -259,7 +275,7 @@ public class AuthService {
     @Transactional
     public void logout(String authorization) {
         if (authorization == null || !authorization.startsWith("Bearer ")) return;
-        String token = authorization.substring(7);
+        String token = sessionRef(authorization.substring(7));
         Session session = sessions.get(token);
         if (session == null) return;
         long id = session.userId();

@@ -156,6 +156,63 @@ class FinanceTest extends CachedRouteFixture {
         assertEquals(n("18.00"), balance(passenger));
     }
 
+    @Test void neitherPartyMayReviewFundsAndAdminNeedsFreshPassword() throws Exception {
+        money.bindPayoutAccount(driver,"DEMO",password);
+        money.pay(passenger,id,"pay","WECHAT","SUCCESS");
+        var hold=(Map<?,?>)money.withdraw(driver,n("4"),"DEMO","funds",password);
+        String reviewPath="/api/finance/withdrawals/"+hold.get("id")+"/review";
+        String refundPath="/api/finance/orders/"+id+"/refunds";
+        for (var actor:List.of(passenger,driver,admin)) {
+            String bearer="Bearer "+auth.login(actor.username(),password).get("token");
+            String secret=actor==admin?"incorrect":password;
+            http.perform(post(reviewPath).header("Authorization",bearer).contentType("application/json")
+                            .content("""
+                            {"approved":true,"password":"%s"}
+                            """.formatted(secret)))
+                    .andExpect(status().isForbidden());
+            http.perform(post(refundPath).header("Authorization",bearer).contentType("application/json")
+                            .content("""
+                            {"amount":3,"reason":"核对金额","requestKey":"unauthorized","password":"%s"}
+                            """.formatted(secret)))
+                    .andExpect(status().isForbidden());
+        }
+        assertEquals(n("14.00"),balance(driver));
+        assertEquals("PENDING",db.queryForObject("SELECT status FROM money_withdrawals WHERE id=?",String.class,hold.get("id")));
+        assertEquals(0,db.queryForObject("SELECT COUNT(*) FROM money_refunds WHERE order_id=?",Integer.class,id));
+    }
+
+    @Test void refundRequiresOriginalPaymentEvidenceIncludingWhenRetrying() {
+        money.bindPayoutAccount(driver, "DEMO", password);
+        money.topup(admin,passenger.id(),n("18"),"seed",password);
+        var paid=(Map<?,?>)money.pay(passenger,id,"pay","BALANCE","SUCCESS");
+        var hold=(Map<?,?>)money.withdraw(driver,n("18"),"DEMO","hold",password);
+        var queued=(Map<?,?>)money.refund(admin,id,n("4"),"r1","延迟退款",password);
+        assertEquals("PENDING",queued.get("status"));
+        money.reviewWithdrawal(admin,hold.get("id").toString(),false,password,"释放额度");
+        // 隔离库中构造原扣款与支付记录不符。即使已登记退款、司机余额充足，也不能放款。
+        String change="UPDATE money_ledger SET delta=? WHERE reference_id=? AND kind='PAYMENT'";
+        assertEquals(1,db.update(change,n("-17"),paid.get("id")));
+        String refundId=queued.get("id").toString();
+        assertEquals(409,assertThrows(ApiError.Failure.class,
+                ()->money.refund(admin,id,n("5"),"r2","另一笔",password)).status());
+        assertEquals(409,assertThrows(ApiError.Failure.class,
+                ()->money.reviewRefund(admin,refundId,true,password,"重试")).status());
+        recovery.recover();
+        assertEquals(1,db.queryForObject("""
+                SELECT COUNT(*) FROM money_refund_reviews WHERE refund_id=? AND last_checked IS NOT NULL
+                AND attempts>=2 AND note LIKE '%流水不符%'
+                """, Integer.class,refundId));
+        assertEquals("PENDING",money.checkout(passenger,id).refundStatus());
+        assertEquals(n("0.00"),balance(passenger));
+        assertEquals(n("18.00"),balance(driver));
+        assertEquals(1,db.update(change,n("-18"),paid.get("id")));
+        recovery.recover();
+        recovery.recover();
+        assertEquals(n("4.00"),balance(passenger));
+        assertEquals(n("14.00"),balance(driver));
+        assertEquals(1,db.queryForObject("SELECT COUNT(*) FROM money_refunds WHERE order_id=?",Integer.class,id));
+    }
+
     @Test void restoredOrderDoesNotDuplicatePaymentOrPassengerAudit() {
         money.pay(passenger,id,"checkpoint","WECHAT","SUCCESS");
         db.update("UPDATE ride_orders SET status='PAYMENT_REQUESTED' WHERE id=?",id);

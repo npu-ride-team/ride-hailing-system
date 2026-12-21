@@ -31,6 +31,21 @@ public class DriverEligibilityController {
         return eligibility.detail(user.id());
     }
 
+    @GetMapping("/admin/drivers/{id}/vehicle/archive")
+    public DriverEligibilityService.MissingVehicle missing(@RequestHeader(value = "Authorization", required = false) String bearer,
+                                                          @PathVariable long id) {
+        role(auth.user(bearer), "ADMIN");
+        return eligibility.missingVehicle(id);
+    }
+
+    @PostMapping("/admin/drivers/{id}/vehicle/archive")
+    public VehicleArchive.Vehicle restore(@RequestHeader(value = "Authorization", required = false) String bearer,
+                                          @PathVariable long id, @RequestBody VehicleArchive.Vehicle vehicle) {
+        var admin = auth.user(bearer);
+        role(admin, "ADMIN");
+        return eligibility.restoreVehicle(id, vehicle, admin.id());
+    }
+
     @PutMapping("/admin/drivers/{id}/vehicle")
     public Map<String, Object> bind(@RequestHeader(value = "Authorization", required = false) String bearer,
                                     @PathVariable long id, @Valid @RequestBody Vehicle vehicle) {
