@@ -36,6 +36,12 @@ spring:
     async:
       # SSE 由心跳保活，不能被 MVC 默认异步超时切断
       request-timeout: 0
+  web:
+    resources:
+      cache:
+        # 本地统一入口每次构建都会更新静态文件；禁用浏览器缓存，避免旧 JS 长期生效
+        cachecontrol:
+          no-store: true
   jackson:
     time-zone: Asia/Shanghai
   h2:
