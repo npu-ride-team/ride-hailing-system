@@ -36,7 +36,7 @@ const driverNote = computed(() => {
   if (d.vehicleProblem === 'MISSING') return '车牌已绑定，缺少车辆档案，请联系管理员补建档案';
   if (d.vehicleProblem) return '车辆档案与绑定信息不符或已归档，请联系管理员核对';
   if (!d.eligible) return '审核已通过，请联系管理员绑定车辆';
-  const names: Record<string, string> = { ECONOMY: '经济型', STANDARD: '舒适型', PREMIUM: '豪华型' };
+  const names: Record<string, string> = { ECONOMY: '经济型', STANDARD: '标准型', PREMIUM: '舒适型' };
   return [d.plateNo, names[d.vehicleType || '']].filter(Boolean).join(' · ');
 });
 const showBackground = ref(false);
@@ -114,6 +114,39 @@ const targetPoint = computed(() => {
 
 const onlineLabel = computed(() => formatOnlineDuration(workbench.statistics?.onlineSeconds ?? workbench.workStatus?.onlineSecondsToday));
 const orderAmount = computed(() => workbench.order?.estimatedAmountFen ?? workbench.task?.estimatedAmountFen ?? null);
+const orderSteps = ['已接单', '前往上车点', '到达上车点', '行程中', '到达目的地'];
+const orderStepIndex = computed(() => {
+  const status = workbench.order?.status ?? 0;
+  if (status <= 2) return 0;
+  if (status === 3) return 1;
+  if (status === 4) return 2;
+  if (status === 5) return 3;
+  return 4;
+});
+const orderTips = computed(() => {
+  switch (workbench.phase) {
+    case 'TRIP':
+      return [
+        '请按实际路线把乘客送达目的地，到达后点击「到达目的地」。',
+        '确认到达前系统会校验定位与终点的距离，请到终点附近再确认。',
+      ];
+    case 'SETTLE':
+      return [
+        '已到达终点，请发起收款并等待乘客核对账单支付。',
+        '支付结果会自动刷新，等待收款不影响接单。',
+      ];
+    case 'ARRIVED':
+      return [
+        '已到达上车点，请核对乘客后点击「接到乘客」开始行程。',
+        '行程全程将记录行驶轨迹。',
+      ];
+    default:
+      return [
+        '请驶往乘客上车点，到达后点击「到达上车点」。',
+        '确认到达时系统会校验定位与上车点的距离，请到上车点附近再确认。',
+      ];
+  }
+});
 let routeVersion = 0;
 async function loadRoute() {
   const version = ++routeVersion;
@@ -227,7 +260,7 @@ async function onPrimary() {
         更新失败，暂时保留上次数据。{{ workbench.lastError }}
         <button class="locate" @click="workbench.refresh()">重新加载</button>
       </p>
-      <section class="dock">
+      <section class="dock" :class="{ 'dock--active': !!workbench.order }">
         <template v-if="workbench.phase === 'BOOT'">
           <span role="status" class="muted">{{ workbench.lastError || '正在加载出车信息…' }}</span>
           <RhButton v-if="workbench.lastError" :loading="workbench.loading" @click="workbench.refresh()">重新加载</RhButton>
@@ -278,6 +311,20 @@ async function onPrimary() {
               <p v-else-if="workbench.order.originLng == null" class="muted">订单缺少路线坐标，请联系管理员核对。</p>
               <button v-if="workbench.order.status < 5" class="cancel" :disabled="workbench.actionPending || position.sending" @click="workbench.cancelCurrent()">取消订单</button>
             </div>
+          </div>
+
+          <div class="order-progress">
+            <p class="block-title">行程进度</p>
+            <ol>
+              <li v-for="(step, i) in orderSteps" :key="step" :class="{ done: i < orderStepIndex, current: i === orderStepIndex }">
+                <span class="dot"><RhIcon v-if="i < orderStepIndex" name="check" :size="12" /></span>
+                <span>{{ step }}</span>
+              </li>
+            </ol>
+          </div>
+          <div class="order-tips">
+            <p class="block-title"><RhIcon name="shield" :size="15" /> {{ workbench.phase === 'TRIP' ? '行程提示' : '接驾提示' }}</p>
+            <ul><li v-for="tip in orderTips" :key="tip">{{ tip }}</li></ul>
           </div>
 
           <DevicePosition @update="loadRoute" />
@@ -349,7 +396,54 @@ async function onPrimary() {
   flex-direction: column;
   gap: 14px;
 }
-.dock { margin-top: auto; }
+.dock {
+  margin-top: auto;
+}
+.dock--active { margin-top: 0; }
+.dock--active .dock__order {
+  padding: 14px;
+  border: 1px solid var(--rh-line);
+  border-radius: var(--rh-radius-m);
+}
+.block-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--rh-text-2);
+}
+.order-progress, .order-tips {
+  padding: 12px 14px;
+  background: var(--rh-bg-page);
+  border: 1px solid var(--rh-line);
+  border-radius: var(--rh-radius-m);
+  font-size: 13px;
+}
+.order-progress ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+.order-progress li { display: flex; align-items: center; gap: 5px; color: var(--rh-text-2); }
+.order-progress .dot {
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid var(--rh-line);
+  background: #fff;
+}
+.order-progress li.done { color: var(--rh-text-1); }
+.order-progress li.done .dot { background: var(--rh-success); border-color: var(--rh-success); color: #fff; }
+.order-progress li.current { color: var(--rh-primary-press); font-weight: 600; }
+.order-progress li.current .dot { background: var(--rh-primary-weak); border-color: var(--rh-primary); }
+.order-tips ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; color: var(--rh-text-2); line-height: 1.6; }
 .dock__order-head {
   display: flex;
   align-items: center;
