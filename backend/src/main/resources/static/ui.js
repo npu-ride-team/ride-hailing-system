@@ -140,7 +140,7 @@ const ui = (() => {
     location.replace('/login.html?reason=' + reason);
   }
 
-  async function api(path, method = 'GET', body) {
+  async function api(path, method = 'GET', body, options = {}) {
     if (header && (!token || token !== sessionStorage.getItem('ride.token')))
       throw new DOMException('登录身份已改变', 'AbortError');
     let response, raw;
@@ -148,7 +148,7 @@ const ui = (() => {
       if (!navigator.onLine) throw Error('offline');
       response = await fetch('/api' + path, {
         method,
-        signal: AbortSignal.timeout(12000),
+        signal: AbortSignal.timeout(options.timeout ?? 12000),
         cache: 'no-store',
         headers: {
           ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
@@ -159,7 +159,8 @@ const ui = (() => {
       raw = await response.text();
     } catch (error) {
       if (!navigator.onLine) throw Error('网络已断开，请在恢复后核对操作结果。');
-      const message = error.name === 'TimeoutError' ? '请求超时' : '暂时无法连接服务';
+      const timedOut = error.name === 'TimeoutError' || error.name === 'AbortError';
+      const message = timedOut ? '请求超时' : '暂时无法连接服务';
       throw Error(message + (method === 'GET' ? '，请检查网络后重试' : '，请先核对操作结果，勿重复提交。'));
     }
     if (header && token !== sessionStorage.getItem('ride.token'))
