@@ -1,6 +1,7 @@
 package cn.npu.ride.integration;
 
 import cn.npu.ride.AuthService;
+import cn.npu.ride.DriverStep;
 import cn.npu.ride.AuthService.User;
 import com.rh.common.api.ApiResponse;
 import com.rh.common.error.BizException;
@@ -93,14 +94,9 @@ public class BookingController {
         var order=queries.detail(user,id);
         var result=new ArrayList<Map<String,Object>>();
         if ("DRIVER".equals(user.role())) {
-            String next=switch ((int)order.get("status")) {
-                case 2 -> "DEPART_PICKUP";
-                case 3 -> "ARRIVE_PICKUP";
-                case 4 -> "BOARD";
-                case 5 -> "ARRIVE_DEST";
-                case 6 -> "REQUEST_PAY";
-                default -> "";
-            };
+            String next = Arrays.stream(DriverStep.values())
+                    .filter(step -> LocalOrderPort.statusNumber(step.from) == (int) order.get("status"))
+                    .map(DriverStep::name).findFirst().orElse("");
             if ("REQUEST_PAY".equals(next) && order.containsKey("estimatedAmountFen") && !booking.billed(id)) {
                 result.add(Map.of("action",next,"allowed",false,"reason","账单待核对，请联系管理员"));
             } else if (!next.isEmpty()) {

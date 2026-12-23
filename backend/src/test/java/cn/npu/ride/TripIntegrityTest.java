@@ -192,6 +192,37 @@ class TripIntegrityTest extends CachedRouteFixture {
     }
 
     @Test
+    void staleDriverCommandCannotBecomeValidAfterAnotherRequestAdvancesTheTrip() {
+        online();
+        long id = create(quote(ROUTE));
+        orders.action(driver, id, "accept", 1L);
+        orders.action(driver, id, "depart", 2L);
+        // 司机在版本 2 时提交的“到达”在版本 3 才进入事务，此时状态合法，但版本已旧。
+        rejected(409, () -> orders.action(driver, id, "arrive", 2L));
+        var current = orders.detail(driver, id);
+        assertEquals("PICKING_UP", current.get("status"));
+        assertEquals(3, ((Number) current.get("version")).longValue());
+        assertEquals(List.of("CREATE", "accept", "depart"),
+                orders.events(driver, id).stream().map(event -> event.get("action")).toList());
+        assertEquals("ARRIVED", orders.action(driver, id, "arrive", 3L).get("status"));
+    }
+
+    @Test
+    void legacyCancelRecordsExactlyOneSnapshotAndCannotCancelAfterAcceptance() {
+        long first = create(quote(ROUTE));
+        orders.action(passenger, first, "cancel");
+        orders.action(passenger, first, "cancel");
+        assertEquals(List.of("PASSENGER:WAITING"), db.queryForList("""
+                SELECT CONCAT(actor_role, ':', prior_status) FROM ride_cancellation WHERE order_id=?
+                """, String.class, first));
+        online();
+        long second = create(quote(ROUTE));
+        orders.action(driver, second, "accept");
+        rejected(409, () -> orders.action(passenger, second, "cancel"));
+        assertEquals("ACCEPTED", orders.detail(passenger, second).get("status"));
+    }
+
+    @Test
     void cancellationAndAcceptanceCommitExactlyOneOutcome() throws Exception {
         online();
         String quote = quote(ROUTE);

@@ -71,11 +71,18 @@ class BookingFlowTest extends CachedRouteTestSupport {
         call(other,get("/api/order/"+id),null,403);
         action(other,id,"ACCEPT",1,403);
         action(d,id,"ACCEPT",1,200);
+        action(d,id,"DEPART_PICKUP",-1,400);
         action(d,id,"DEPART_PICKUP",1,409);
         action(d,id,"ARRIVE_PICKUP",2,409);
-        action(d,id,"DEPART_PICKUP",2,200);
-        action(d,id,"ARRIVE_PICKUP",3,200);
-        action(d,id,"BOARD",4,200);
+        int version = 2;
+        for (String step : java.util.List.of("DEPART_PICKUP", "ARRIVE_PICKUP", "BOARD")) {
+            var next = call(d, get("/api/order/"+id+"/actions"), null, 200).get(0);
+            assertEquals(step, next.path("action").asText());
+            assertTrue(next.path("allowed").asBoolean());
+            action(d, id, step, version++, 200);
+        }
+        assertEquals("ARRIVE_DEST", call(d, get("/api/order/"+id+"/actions"), null, 200)
+                .get(0).path("action").asText());
         call(p,post("/api/order/"+id+"/cancel"),Map.of("expectedVersion",5),409);
         action(d,id,"ARRIVE_DEST",5,422);
         call(d,post("/api/point/upload"),Map.of("lng",108.948,"lat",34.334,"seq",2,"accuracyM",20,"orderId",id),200);
@@ -207,6 +214,36 @@ class BookingFlowTest extends CachedRouteTestSupport {
         call(passenger,post("/api/order/"+id+"/cancel"),Map.of("expectedVersion",1),200);
         http.perform(get("/api/order/current").header("X-Dev-User-Id","1").header("X-Dev-Role","PASSENGER"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test void historyCancellationValidatesJsonAndPreservesTheAuditNote() throws Exception {
+        String passenger = user("PASSENGER"), admin = user("ADMIN");
+        String id = create(passenger, booking(passenger), 200).path("orderId").asText();
+        String path = "/api/orders/" + id + "/cancel";
+        var input = Map.of("reason", "临时封路 & 乘客改期", "expectedVersion", 1);
+        call(admin, post(path).param("expectedVersion", "2"), input, 400);
+        call(admin, post(path), Map.of("reason", "缺少版本"), 400);
+        call(admin, post(path), Map.of("expectedVersion", 1, "reason", "  "), 400);
+        call(admin, post(path), Map.of("expectedVersion", 0, "reason", "过期指令"), 409);
+        call(admin, post(path), input, 200);
+        var detail = call(admin, get("/dev-api/order/detail?orderId=" + id), null, 200);
+        assertEquals("ADMIN", detail.path("cancellation").path("actor_role").asText());
+        assertEquals(input.get("reason"), detail.path("cancellation").path("reason").asText());
+        assertEquals(2, detail.path("version").asInt());
+    }
+
+    @Test void unversionedCancellationKeepsTheFirstReasonAndRequiresAPassenger() throws Exception {
+        String passenger = user("PASSENGER");
+        String admin = user("ADMIN");
+        String id = create(passenger, booking(passenger), 200).path("orderId").asText();
+        String path = "/api/orders/" + id + "/cancel";
+        call(admin, post(path).param("reason", "版本缺失"), null, 409);
+        call(passenger, post(path).param("reason", "改乘地铁"), null, 200);
+        call(passenger, post(path).param("reason", "迟到的重试"), null, 200);
+        var detail = call(admin, get("/dev-api/order/detail?orderId=" + id), null, 200);
+        assertEquals(9, detail.path("status").asInt());
+        assertEquals(2, detail.path("version").asInt());
+        assertEquals("改乘地铁", detail.path("cancellation").path("reason").asText());
     }
 
     @Test void visibilityAndCancellation() throws Exception {

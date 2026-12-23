@@ -2,6 +2,7 @@ package cn.npu.ride.integration;
 
 import cn.npu.ride.AuthService.User;
 import cn.npu.ride.OrderService;
+import cn.npu.ride.OrderHistoryService;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.rh.common.api.PageResult;
@@ -45,6 +46,7 @@ public class OrderQueries {
         boolean admin="ADMIN".equals(user.role());
         int page=f.page()==null?1:f.page(), size=f.size()==null?20:f.size();
         require(page>=1 && size>=1 && size<=100,400,"页码从1开始，每页最多100条");
+        OrderHistoryService.validateFilters(f.orderNo(), f.startDate(), f.endDate());
         String where=" WHERE 1=1";
         var args=new ArrayList<Object>();
         if (!admin) {
@@ -54,14 +56,13 @@ public class OrderQueries {
         LocalDate start=f.startDate();
         if (!admin) {
             where+=" AND (o.created_at>=? OR o.status NOT IN ('PAID','CANCELLED'))";
-            args.add(Timestamp.from(java.time.ZonedDateTime.now(Times.ZONE).minusMonths(12).toInstant()));
+            args.add(Timestamp.from(orders.historyStart()));
         }
         if (start!=null) {
             where+=" AND o.created_at>=?";
             args.add(Timestamp.from(start.atStartOfDay(Times.ZONE).toInstant()));
         }
         if (f.endDate()!=null) {
-            require(start==null || !start.isAfter(f.endDate()),400,"结束日期不能早于开始日期");
             where+=" AND o.created_at<?";
             args.add(Timestamp.from(f.endDate().plusDays(1).atStartOfDay(Times.ZONE).toInstant()));
         }
