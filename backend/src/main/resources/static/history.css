@@ -107,6 +107,50 @@
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
+#historyShare {
+  margin: 16px 0;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: var(--paper);
+}
+#historyShare summary {
+  color: var(--pressed);
+  font-weight: 600;
+  margin: 0;
+}
+#historyShare label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-block: 10px;
+}
+#includeStops {
+  margin: 0;
+  width: 18px;
+  min-height: 18px;
+  accent-color: var(--primary);
+}
+#sharePreview {
+  width: 100%;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.6;
+  resize: vertical;
+}
+#historyShare .buttons {
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+#historyShare p {
+  margin: 10px 0 0;
+  font-size: 13px;
+}
+#shareResult:empty {
+  display: none;
+}
 #historyTimeline {
   border-top: 1px solid var(--line);
   padding: 12px 0 0 20px;

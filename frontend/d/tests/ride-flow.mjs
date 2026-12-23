@@ -1,5 +1,40 @@
 import assert from 'node:assert/strict'
 
+async function verifyTripSummary(page, shot, mobile) {
+  await page.click('#historyShare summary')
+  const preview = page.locator('#sharePreview')
+  const text = await preview.inputValue()
+  assert.match(text, /部分退款 ¥3\.00/)
+  assert.doesNotMatch(text, /→|#|订单编号|乘客|司机|车牌|https?:/)
+  // 隔离系统剪贴板，分别覆盖复制成功与被浏览器拒绝的情况。
+  await page.evaluate((deny) => {
+    Object.defineProperty(navigator, 'share', { configurable: true, value: async data => {
+      window.sharedTrip = data
+    } })
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+      async writeText(value) {
+        if (deny) throw new Error('denied')
+        window.copiedTrip = value
+      },
+    } })
+  }, mobile)
+  await page.click('#copyTrip')
+  await page.locator('#shareResult').filter({ hasText: mobile ? '手动复制' : '已复制' }).waitFor()
+  if (!mobile) assert.equal(await page.evaluate(() => window.copiedTrip), text)
+  if (await page.isVisible('#shareTrip')) {
+    await page.click('#shareTrip')
+    assert.deepEqual(await page.evaluate(() => window.sharedTrip), { text })
+  }
+  assert.ok(await page.locator('#historyDetail').evaluate(el => el.scrollWidth <= el.clientWidth + 1))
+  await shot(page, mobile ? 'driver-summary' : 'passenger-summary')
+  await page.check('#includeStops')
+  assert.match(await preview.inputValue(), / → /)
+  await page.click('#reloadDetail')
+  await page.waitForSelector('#historyShare summary')
+  assert.equal(await page.isChecked('#includeStops'), false)
+  assert.equal(await preview.inputValue(), text)
+}
+
 export async function moneyFlow({ rider, driver, admin, password, adminPassword, card, shot, expectedQuote, actualFare }) {
   const fareFen = Math.round(Number(actualFare.slice(1)) * 100)
   assert.ok(fareFen >= 800)
@@ -63,11 +98,19 @@ export async function moneyFlow({ rider, driver, admin, password, adminPassword,
   for (const p of [driver, admin, rider]) {
     await p.click('nav a[href="/history.html"]')
     if (p === driver) await waitText(p, '#historyStats', balance(300))
+    await p.selectOption('#historyStatus', 'PARTIAL_REFUND')
+    await Promise.all([
+      p.waitForResponse(r => r.url().includes('/api/order-history?status=PARTIAL_REFUND') && r.ok()),
+      p.click('#historySearch'),
+    ])
+    await waitText(p, '#historyList', '部分退款 ¥3.00')
     await p.click('#historyList ' + card)
     await waitText(p, '#historyTimeline', '退款成功')
     const facts = await p.innerText('#historyFacts')
     for (const value of [expectedQuote, actualFare, '¥3.00']) assert.ok(facts.includes(value), value)
     await shot(p, p === driver ? 'driver-history' : p === admin ? 'admin-history' : 'rider-history')
+    if (p === admin) assert.equal(await p.isVisible('#historyShare'), false)
+    else await verifyTripSummary(p, shot, p === driver)
     await p.keyboard.press('Escape')
   }
   console.log('PASS payout binding, withdrawal review, net income and order history')

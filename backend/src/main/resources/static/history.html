@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>订单记录 · 行间</title>
     <link rel="stylesheet" href="/app.css?v=20261221b" />
-    <link rel="stylesheet" href="/history.css?v=20261221b" />
+    <link rel="stylesheet" href="/history.css?v=20261223a" />
   </head>
   <body>
     <header id="appHeader" hidden></header>
@@ -39,6 +39,11 @@
                   <option value="FINISHED">已到终点</option>
                   <option value="PAYMENT_REQUESTED">待支付</option>
                   <option value="PAID">已支付</option>
+                </optgroup>
+                <optgroup label="退款进度">
+                  <option value="REFUND_PENDING">退款处理中</option>
+                  <option value="PARTIAL_REFUND">部分退款</option>
+                  <option value="FULL_REFUND">全额退款</option>
                 </optgroup>
               </select>
             </label>
@@ -85,6 +90,17 @@
           </div>
           <p id="detailStatus" role="status"></p>
           <dl id="historyFacts"></dl>
+          <details id="historyShare" hidden>
+            <summary>分享行程摘要</summary>
+            <p class="muted">仅分享下方文字。默认隐藏起终点，不含姓名、车牌和订单编号。</p>
+            <label><input id="includeStops" type="checkbox" />附上起点和终点</label>
+            <textarea id="sharePreview" aria-label="行程摘要预览" readonly rows="4"></textarea>
+            <div class="buttons">
+              <button type="button" id="copyTrip" class="secondary">复制摘要</button>
+              <button type="button" id="shareTrip" hidden>系统分享</button>
+            </div>
+            <p role="status" id="shareResult"></p>
+          </details>
           <a id="journeyLink" hidden>行程联系、时间线与售后 →</a>
           <ol id="historyTimeline"></ol>
           <details id="historyCancel" hidden>
@@ -110,6 +126,6 @@
       </section>
     </main>
     <script src="/ui.js?v=20261221b"></script>
-    <script src="/history.js?v=20261221b"></script>
+    <script src="/history.js?v=20261223a"></script>
   </body>
 </html>

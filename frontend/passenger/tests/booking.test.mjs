@@ -48,6 +48,8 @@ test('乘客登录、路线报价、确认叫车、恢复、取消及待付账�
   const auth = [];
   let dispatchStatus = 'PUSHED';
   let dispatchRelease;
+  let losePlanResponse = false;
+  let failOpenOrders = false;
   const detailCalls = () => calls.filter(c => c.url.endsWith('/detail'));
   http.defaults.adapter = async config => {
     const body = config.data && JSON.parse(config.data);
@@ -57,13 +59,20 @@ test('乘客登录、路线报价、确认叫车、恢复、取消及待付账�
     const reply = data => ({ data, status: 200, config });
     switch (config.url) {
       case '/api/address/search': return reply({ code: '0', data: places });
-      case '/api/route':
-      case '/api/route/planned': return reply({ code: '0', data: plan });
+      case '/api/route': return reply({ code: '0', data: plan });
+      case '/api/route/planned':
+        if (losePlanResponse) {
+          losePlanResponse = false;
+          throw Error('路线读取超时');
+        }
+        return reply({ code: '0', data: plan });
       case '/api/auth/login': return reply({ user, token: 'test-session' });
       case '/api/auth/me': return reply(user);
       case '/api/auth/logout': return reply(null);
       case '/api/places': return reply([]);
-      case '/api/orders?open=true': return reply(structuredClone(orders.filter(o=>!['PAID','CANCELLED'].includes(o.status))));
+      case '/api/orders?open=true':
+        if (failOpenOrders) throw Error('订单列表读取失败');
+        return reply(structuredClone(orders.filter(o=>!['PAID','CANCELLED'].includes(o.status))));
       case '/api/orders/15': return reply(structuredClone(orders.find(o=>o.id===15)));
       case '/api/pricing/cities': return reply([{ name: '西安', code: 'XIAN' }]);
       case '/api/pricing/rules?cityCode=XIAN': return reply([{ vehicle_type: 'ECONOMY' }]);
@@ -190,13 +199,17 @@ test('乘客登录、路线报价、确认叫车、恢复、取消及待付账�
   assert.match(page.dispatchHint.value, /已发送/);
   assert.equal(detailCalls().length, 0, '已取得最新派单结果时无需立即重复请求详情');
 
+  losePlanResponse = true;
   const restored = mount();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(restored.current.value.id, 12);
+  assert.equal(restored.waitingPlan.value, null);
+  await restored.refresh();
+  await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(restored.waitingPlan.value, plan);
   assert.equal(restored.canBook.value, false);
   assert.match(restored.dispatchHint.value, /已发送/);
-  assert.equal(detailCalls().length, 1);
+  assert.equal(detailCalls().length, 2);
   assert.equal(detailCalls()[0].method, 'get');
   dispatchStatus = 'REASSIGNING';
   await restored.refresh();
@@ -218,7 +231,7 @@ test('乘客登录、路线报价、确认叫车、恢复、取消及待付账�
   assert.equal(restored.current.value, null);
   assert.equal(restored.dispatchHint.value, '', '取消后的迟到响应不可覆盖终态');
   assert.equal(restored.waitingPlan.value, null);
-  assert.equal(calls.filter(c => c.url === '/api/route/planned').length, 1, '等待接单时只读取一次已有路线');
+  assert.equal(calls.filter(c => c.url === '/api/route/planned').length, 2, '弱网恢复后复用已有路线，不再重复请求');
   const detailCount = detailCalls().length;
   orders.push({ id: 13, status: 'PAYMENT_REQUESTED', amount: 16 });
   await restored.refresh();
@@ -257,7 +270,10 @@ test('乘客登录、路线报价、确认叫车、恢复、取消及待付账�
   await restored.orderAction('cancel');
   assert.equal(restored.current.value.status, 'PICKING_UP');
   assert.match(restored.error.value, /订单已更新/);
+  failOpenOrders = true;
   await restored.orderAction('cancel');
+  assert.match(restored.syncError.value, /订单同步失败/);
+  failOpenOrders = false;
   assert.equal(restored.current.value, null);
   assert.equal(restored.track.value, null);
   assert.equal(restored.cancelledByOther.value, null);
