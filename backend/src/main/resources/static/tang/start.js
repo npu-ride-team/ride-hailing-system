@@ -1,5 +1,5 @@
 import { answer, intent, recommend, states } from './answers.js';
-import { mountDesk } from './support.js';
+import { mountDesk } from './support.js?v=desk11';
 
 export function mount(ui, live = false) {
   if (document.getElementById('tang-xiaotian')) return;
@@ -21,7 +21,7 @@ export function mount(ui, live = false) {
   };
   // Only a static shell uses markup. Every message, route label and guide uses text nodes.
   root.innerHTML = `
-    <link rel="stylesheet" href="/tang/panel.css?v=dock1">
+    <link rel="stylesheet" href="/tang/panel.css?v=desk11">
     <button id="orb" aria-label="打开唐小天出行助手" aria-expanded="false" title="唐小天，点击咨询，拖动换位置">
       <small hidden></small><img src="/tang/tang.png" alt="" draggable="false"><canvas hidden aria-hidden="true"></canvas><b>唐小天</b>
     </button>
@@ -417,8 +417,12 @@ export function mount(ui, live = false) {
     if (!orders.length) box.append(el('p', '暂时没有可选订单'));
     else box.append(btn('查看全部订单 →', () => location.assign('/history.html')));
   }
+  let deskReady = false,
+    setupVersion = 0;
   async function hydrate(ticket) {
     const version = ++run;
+    const setup = ++setupVersion;
+    deskReady = false;
     busy = false;
     $('send').disabled = false;
     hint();
@@ -428,25 +432,36 @@ export function mount(ui, live = false) {
       suggestions();
       return;
     }
+    $('human').disabled = true;
+    let identified = false;
     try {
-      const [user, list] = await Promise.all([api('/auth/me'), ticket ? null : api('/order-history?limit=20')]);
+      const [user, list] = await Promise.all([
+        api('/auth/me'),
+        ticket ? null : api('/order-history?limit=20').catch(() => null),
+      ]);
       if (version !== run) return;
       role = user.role;
+      identified = true;
       void loadCloud(user);
       $('human').textContent = role === 'ADMIN' ? '客服工作台' : '人工客服';
       if (ticket) {
         if (panel.hidden || !$('desk').hidden) return;
+        orders = [];
+        select('');
+        deskReady = true;
         support.watch();
         if (/^[1-9]\d{0,18}$/.test(ticket.ticket)) support.chat({ id: ticket.ticket, orderId: ticket.orderId });
         else support.home();
         return;
       }
+      if (!Array.isArray(list?.items)) throw Error('订单列表不可用');
       orders = list.items;
       let id = explicitId();
       if (id && !/^[1-9]\d{0,18}$/.test(id)) id = '';
       if (id && !orders.some((o) => String(o.id) === id)) {
         const result = await api('/order-history/' + id);
         if (version !== run) return;
+        if (String(result.order?.id) !== id) throw Error('订单编号不一致');
         orders.unshift(result.order);
       }
       if (!id && context === page && orders.some((o) => String(o.id) === selected)) id = selected;
@@ -458,12 +473,17 @@ export function mount(ui, live = false) {
         );
       context = page;
       select(id || '');
+      deskReady = true;
       support.watch();
     } catch (e) {
       if (run === version) {
+        orders = [];
         select('');
-        hint('订单信息暂不可用，请检查当前账号和网络。');
+        deskReady = identified;
+        hint(deskReady ? '订单暂不可用，可先发起不关联订单的咨询。' : '账号信息暂不可用，点击人工客服重试。');
       }
+    } finally {
+      if (setup === setupVersion) $('human').disabled = false;
     }
   }
   function opened(yes, ticket) {
@@ -520,10 +540,14 @@ export function mount(ui, live = false) {
     suggestions();
     body.scrollTop = body.scrollHeight;
   };
-  $('human').onclick = () => {
+  $('human').onclick = async () => {
     if (!auth) {
       hint('请先登录，再联系人工客服。');
       return;
+    }
+    if (!deskReady) {
+      await hydrate();
+      if (!deskReady || panel.hidden || !$('desk').hidden) return;
     }
     support.home();
   };
