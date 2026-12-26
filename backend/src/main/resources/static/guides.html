@@ -6,7 +6,7 @@
     <title>用户指南 - 行间</title>
     <link rel="stylesheet" href="/app.css?v=20261221b" />
     <link rel="stylesheet" href="/desk.css?v=20261221b" />
-    <link rel="stylesheet" href="/guides.css?v=2" />
+    <link rel="stylesheet" href="/guides.css?v=3" />
   </head>
   <body>
     <header id="appHeader" hidden></header>
@@ -14,8 +14,9 @@
       <div id="notice" role="status"></div>
       <section id="workspace" class="desk guide-page" hidden>
         <div class="strip"><h1>用户指南</h1><button id="add" hidden>新建指南</button></div>
-        <article id="editor" hidden>
-          <form id="edit">
+        <article id="editor" aria-labelledby="editorTitle" hidden>
+          <h2 id="editorTitle">新建指南</h2>
+          <form id="edit" aria-describedby="editorStatus">
             <div class="fields">
               <label
                 >分类<input
@@ -34,12 +35,13 @@
               <label><input type="checkbox" name="published" />发布</label>
               <button>保存</button><button id="dismiss" type="button" class="secondary">取消</button>
             </div>
+            <div id="editorStatus" role="status"></div>
           </form>
         </article>
         <section id="firstSteps" aria-label="新手引导"></section>
         <article id="library">
           <form id="query" role="search">
-            <input name="q" aria-label="查找指南" maxlength="100" type="search" placeholder="搜索操作或问题" />
+            <input name="q" aria-label="查找指南" maxlength="100" type="search" placeholder="搜索分类、标题或正文" />
             <select aria-label="分类" name="category"
               ><option value="">全部分类</option></select
             >
@@ -50,17 +52,23 @@
             <button>查询</button>
           </form>
           <div id="topics" role="group" aria-label="常用分类"></div>
-          <div id="resultNote" role="status"></div>
+          <div class="guide-feedback">
+            <div id="resultNote" role="status"></div>
+            <button id="retryGuides" type="button" class="secondary" hidden>重新加载</button>
+            <button id="resetGuide" type="button" class="secondary" hidden>清除筛选</button>
+          </div>
           <section id="community">
-            <h2>平台指南</h2>
+            <div class="guide-section-heading"><h2>平台指南</h2><span id="articleCount"></span></div>
             <div id="articles"></div><div id="pages" class="actions"></div>
           </section>
-          <section id="handbook"><h2>操作手册</h2><div id="lessons"></div></section>
-          <button id="resetGuide" type="button" class="secondary" hidden>清除筛选</button>
+          <section id="handbook">
+            <div class="guide-section-heading"><h2>操作手册</h2><span id="lessonCount"></span></div>
+            <div id="lessons"></div>
+          </section>
         </article>
       </section>
     </main>
     <script src="/ui.js?v=20261221b"></script>
     <script src="/desk.js?v=20261221b"></script>
-    <script type="module" src="/guides.js?v=2"></script> </body
+    <script type="module" src="/guides.js?v=3"></script> </body
 ></html>

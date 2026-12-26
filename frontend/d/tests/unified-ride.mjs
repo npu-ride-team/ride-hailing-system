@@ -316,7 +316,8 @@ export async function unifiedRide({
   await button(driver, '出车接单').click();
   // 仍在有效期内的司机位置可在出车时直接触发补派，收到邀请后定位按钮会被隐藏。
   const accept = button(driver, '立即接单');
-  await driver.locator('#use-gps').or(accept).first().waitFor();
+  // 出车请求收尾前定位按钮已显示但仍被禁用，此时点击无法上报位置。
+  await driver.locator('#use-gps:enabled').or(accept).first().waitFor();
   if (!(await accept.isVisible())) {
     await driver.evaluate(() => document.querySelector('#use-gps')?.click());
   }

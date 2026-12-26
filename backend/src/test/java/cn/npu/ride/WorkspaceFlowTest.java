@@ -411,7 +411,8 @@ class WorkspaceFlowTest {
         assertFalse(second.path("more").asBoolean());
         var ids = new HashSet<Long>();
         for (var page : List.of(first, second)) {
-            assertEquals(3, page.size());
+            assertEquals(4, page.size());
+            assertEquals(11, page.path("total").asInt());
             assertTrue(page.path("items").isArray());
             assertTrue(page.path("categories").isArray());
             assertTrue(page.path("more").isBoolean());

@@ -1,5 +1,108 @@
 import assert from 'node:assert/strict';
 
+async function verifyGuideFlow(admin, rider, shot) {
+  const category = '行程服务';
+  const title = '如何联络接单司机';
+  const search = rider.locator('#query [name=q]');
+  const select = rider.locator('#query [name=category]');
+  const headings = rider.locator('#articles summary');
+  const article = headings.filter({ hasText: title });
+  const retry = rider.locator('#retryGuides');
+  const submit = () => rider.click('#query button:not([type=button])');
+  const matches = (url, q, selected) => {
+    const params = url.searchParams;
+    return (
+      url.pathname === '/api/guides' &&
+      (params.get('q') || '') === q &&
+      (params.get('category') || '') === selected &&
+      (params.get('page') || '0') === '0'
+    );
+  };
+  async function load(q, selected, action, status = 200) {
+    const [response] = await Promise.all([
+      rider.waitForResponse((r) => r.request().method() === 'GET' && matches(new URL(r.url()), q, selected)),
+      action(),
+    ]);
+    assert.equal(response.status(), status);
+    return response.json();
+  }
+
+  // This keyword occurs only in the published guide's category, not in its title or body.
+  await search.fill(category);
+  const found = await load(category, '', submit);
+  const guide = found.items.find((item) => item.title === title);
+  assert.ok(guide?.published && guide.category === category);
+  await article.waitFor();
+  const previous = await headings.allTextContents();
+  await rider.route(
+    (url) => matches(url, category, '') && url.searchParams.get('faq') === 'true',
+    (route) =>
+      route.request().method() === 'GET'
+        ? route.fulfill({ status: 503, json: { message: '平台指南暂时不可用' } })
+        : route.fallback(),
+    { times: 1 },
+  );
+  await load(category, '', submit, 503);
+  await retry.waitFor();
+  assert.ok(await article.isVisible());
+  assert.deepEqual(await headings.allTextContents(), previous);
+  const recovered = await load(category, '', () => retry.click());
+  assert.ok(recovered.items.some((item) => item.id === guide.id));
+  await retry.waitFor({ state: 'hidden' });
+  await article.waitFor();
+
+  await search.fill('联络');
+  const filtered = await load('联络', category, () => select.selectOption(category));
+  assert.ok(filtered.items.some((item) => item.id === guide.id));
+  await article.waitFor();
+  const viewport = rider.viewportSize();
+  try {
+    for (const width of [390, 1280]) {
+      await rider.setViewportSize({ width, height: 820 });
+      await rider.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth);
+      assert.ok(await rider.locator('#library').evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+      await shot(rider, 'guide-flow-' + width);
+    }
+  } finally {
+    await rider.setViewportSize(viewport);
+  }
+
+  const missing = '本次隔离测试找不到的指南';
+  await search.fill(missing);
+  const empty = await load(missing, category, submit);
+  assert.deepEqual(empty.items, []);
+  await rider.locator('#resultNote').filter({ hasText: '没找到相关指南' }).waitFor();
+  assert.equal(await article.isVisible(), false);
+  await load('', '', () => rider.click('#resetGuide'));
+  await article.waitFor();
+  assert.equal(await search.inputValue(), '');
+  assert.equal(await select.inputValue(), '');
+  assert.equal(await rider.inputValue('#query [name=faq]'), 'false');
+  await rider.locator('#resetGuide').waitFor({ state: 'hidden' });
+
+  const draft = '司机暂时无法接听时，请稍后再试。';
+  await admin.click('#add');
+  await admin.fill('#edit [name=title]', '联系司机的注意事项');
+  await admin.fill('#edit [name=content]', draft);
+  for (const discard of [false, true]) {
+    const [dialog] = await Promise.all([
+      admin.waitForEvent('dialog').then(async (d) => {
+        if (discard) await d.accept();
+        else await d.dismiss();
+        return d;
+      }),
+      admin.click('#dismiss'),
+    ]);
+    assert.equal(dialog.type(), 'confirm');
+    if (!discard) {
+      assert.ok(await admin.isVisible('#editor'));
+      assert.equal(await admin.inputValue('#edit [name=content]'), draft);
+    }
+  }
+  await admin.locator('#editor').waitFor({ state: 'hidden' });
+  console.log('PASS 指南分类检索、失败保留与重试、空结果重置、宽窄屏布局和草稿取消确认');
+}
+
 // 使用 browser-accounts 的内存库和分离的角色会话，避免将联调资料写入共享数据库。
 export async function verifyDesk({ admin, rider, driver, url, shot }) {
   if (process.argv.includes('--guide-tour')) {
@@ -94,6 +197,7 @@ export async function verifyDesk({ admin, rider, driver, url, shot }) {
   await wait(rider, '.prose', '打开行程联系');
   assert.equal(await rider.locator('#add:visible').count(), 0);
   await shot(rider, '80-rider-guide');
+  if (process.argv.includes('--guide-flow')) await verifyGuideFlow(admin, rider, shot);
   await admin.goto(url + '/pricing.html');
   await admin.click('#newCity');
   for (const [field, value] of Object.entries({ code: 'CDTEST', name: '成都', lng: '104.06', lat: '30.67' }))

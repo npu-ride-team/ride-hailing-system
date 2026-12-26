@@ -1,10 +1,14 @@
 package cn.npu.ride;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.ResourceBundle;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 
 import static cn.npu.ride.ApiError.require;
 
@@ -17,20 +21,35 @@ public class GuideService {
         this.db = db;
     }
 
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Object list(boolean admin, String q, String category, boolean faq, int page) {
-        require(q.length() <= 100 && category.length() <= 32 && page >= 0 && page <= 100000, 400,
+        String keyword = q.strip();
+        String selected = category.strip();
+        require(keyword.length() <= 100 && selected.length() <= 32 && page >= 0 && page <= 100000, 400,
             MESSAGES.getString("query.invalid"));
-        var where = admin ? " WHERE 1=1 " : " WHERE published=TRUE ";
+        String where = admin ? " WHERE 1=1" : " WHERE published=TRUE";
         var categories =
-            db.queryForList("SELECT DISTINCT category FROM ride_guides" + where + "ORDER BY category", String.class);
-        var items = db.queryForList(
-            "SELECT id,category,title,content,faq,published,revision,updated_at FROM ride_guides" + where + """
-                AND (?='' OR category=?) AND (?=FALSE OR faq=TRUE)
-                AND (?='' OR LOCATE(?,title)>0 OR LOCATE(?,content)>0)
-                ORDER BY faq DESC,updated_at DESC,id DESC LIMIT 11 OFFSET ?
-                """, category, category, faq, q, q, q, page * 10);
-        return Map.of("categories", categories, "items", items.subList(0, Math.min(10, items.size())), "more",
-            items.size() > 10);
+            db.queryForList("SELECT DISTINCT category FROM ride_guides" + where + " ORDER BY category", String.class);
+        var args = new ArrayList<Object>();
+        if (!selected.isEmpty()) {
+            where += " AND LOWER(category)=LOWER(?)";
+            args.add(selected);
+        }
+        if (faq) {
+            where += " AND faq=TRUE";
+        }
+        if (!keyword.isEmpty()) {
+            where += " AND (LOCATE(LOWER(?),LOWER(title))>0 OR LOCATE(LOWER(?),LOWER(category))>0"
+                + " OR LOCATE(LOWER(?),LOWER(content))>0)";
+            args.addAll(List.of(keyword, keyword, keyword));
+        }
+        long total = db.queryForObject("SELECT COUNT(*) FROM ride_guides" + where, Long.class, args.toArray());
+        int offset = page * 10;
+        args.add(offset);
+        var items =
+            db.queryForList("SELECT id,category,title,content,faq,published,revision,updated_at FROM ride_guides"
+                + where + " ORDER BY faq DESC,updated_at DESC,id DESC LIMIT 10 OFFSET ?", args.toArray());
+        return Map.of("categories", categories, "items", items, "more", offset + items.size() < total, "total", total);
     }
 
     public Object save(long actorId, WorkspaceController.Guide g) {
