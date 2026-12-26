@@ -17,6 +17,7 @@ import { verifyJourneyLiveFlow } from './journey-live-flow.mjs';
 import { verifyInboxOrderFlow } from './inbox-order-flow.mjs';
 import { verifyHistoryRecoveryFlow } from './history-recovery-flow.mjs';
 import { verifySupportRecoveryFlow } from './support-recovery-flow.mjs';
+import { verifyReservationFlow } from './reservation-flow.mjs';
 import { teamRide } from './team-ride.mjs';
 import { contractFixture } from './map-contract.mjs';
 import { verifyPhoneFlow } from './phone-flow.mjs';
@@ -146,6 +147,7 @@ try {
     assert.equal(integrated, true, '缺少一体化前端');
   if (process.argv.includes('--personal-flow')) await checkPersonalFlow(url);
   else if (process.argv.includes('--personal')) await checkPersonal(url);
+  else if (process.argv.includes('--reservation-flow')) await verifyReservationFlow({ page, url, register, shot });
   else if (process.argv.includes('--support-recovery-flow'))
     await verifySupportRecoveryFlow({ page, url, register, login, adminPassword, shot });
   else if (process.argv.includes('--history-recovery-flow'))

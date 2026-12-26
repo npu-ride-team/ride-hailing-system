@@ -15,6 +15,8 @@ import {
   paymentHint,
 } from '../useBooking';
 import { useMapTrip } from '../useMapTrip';
+import ReservationPanel from './ReservationPanel.vue';
+import { beijingTime, reservationTimeIssue } from '../useReservations';
 import LiveFare from './LiveFare.vue';
 import FareChoices from './FareChoices.vue';
 import type { SavedPlace } from '../useBooking';
@@ -73,6 +75,15 @@ const {
   usePin,
   due,
   reservations,
+  pendingReservation,
+  reservationBusy,
+  reservationError,
+  reservationLoading,
+  reservationCheck,
+  noMatch,
+  checkReservation,
+  cancelReservation,
+  returnToReservations,
   scheduleList,
   dispatchHint,
   cancelledByOther,
@@ -115,8 +126,9 @@ async function safety(action: string) {
 async function extras() {
   const code = city.value,
     uid = passenger.value?.id;
-  if (!passenger.value || !code) return;
-  if (!current.value) await scheduleList().catch(() => {});
+  if (!passenger.value) return;
+  void scheduleList();
+  if (!code) return;
   if (!current.value || current.value.status === 'WAITING') {
     const rows = await request<typeof cells.value>('travel/area?city=' + encodeURIComponent(code)).catch(() => []);
     if (city.value === code && passenger.value?.id === uid) cells.value = rows;
@@ -127,7 +139,6 @@ watch(
   () => {
     cells.value = [];
     viaCity.value = city.value;
-    reservations.value = [];
     void extras();
   },
   { immediate: true },
@@ -144,7 +155,10 @@ watch(
   { immediate: true },
 );
 const extraTimer = setInterval(() => {
-  if (!document.hidden) void extras();
+  if (!document.hidden) {
+    clock.value = Date.now();
+    void extras();
+  }
 }, 15000);
 onUnmounted(() => clearInterval(extraTimer));
 let requested = new URLSearchParams(location.search).get('destination')?.slice(0, 50);
@@ -324,12 +338,28 @@ watch(
   },
   { immediate: true },
 );
-const reservationNames: Record<string, string> = {
-  PENDING: '待发单',
-  SENT: '已发单',
-  FAILED: '发单失败',
-  CANCELLED: '已取消',
-};
+const clock = ref(Date.now());
+const scheduling = ref(false);
+const scheduleLocked = computed(() => busy.value || reservationBusy.value || !!reservationCheck.value);
+const timeIssue = computed(() => (due.value ? reservationTimeIssue(due.value, clock.value) : ''));
+const isScheduling = computed(() => scheduling.value || !!due.value);
+function chooseTime(minutes: number) {
+  clock.value = Date.now();
+  due.value = minutes ? beijingTime((Math.ceil(clock.value / 60000) + minutes) * 60000) : '';
+  if (!minutes) scheduling.value = false;
+}
+watch(passenger, () => {
+  scheduling.value = false;
+});
+watch([reservationError, () => pendingReservation.value?.quote_id], async ([issue, key], [previous, oldKey]) => {
+  if ((issue && issue !== previous) || (key && key !== oldKey && due.value === '' && scheduling.value)) {
+    await nextTick();
+    document.getElementById('reservation-panel')?.scrollIntoView({ block: 'nearest' });
+  }
+});
+watch(due, (value, prior) => {
+  if (!value && prior && !quote.value) scheduling.value = false;
+});
 </script>
 
 <template>
@@ -476,22 +506,20 @@ const reservationNames: Record<string, string> = {
           >
           <router-link v-else :to="'/track/' + o.id">查看进度</router-link>
         </div>
+        <ReservationPanel
+          v-if="passenger && (reservations.length || reservationError || reservationCheck)"
+          :rows="reservations"
+          :error="reservationError"
+          :busy="reservationBusy || (busy && !reservationCheck)"
+          :loading="reservationLoading"
+          :needs-check="!!reservationCheck"
+          :no-match="noMatch"
+          @check="checkReservation"
+          @cancel="cancelReservation"
+          @back="returnToReservations"
+          @refresh="scheduleList"
+        />
         <template v-if="!current">
-          <div v-if="passenger && reservations.length" class="extra">
-            <div
-              v-for="r in reservations
-                .slice()
-                .sort((a, b) => Number(b.state === 'PENDING') - Number(a.state === 'PENDING'))
-                .slice(0, 1)"
-              :key="r.quote_id"
-            >
-              {{ new Date(r.due_ms).toLocaleString() }} 前往 {{ r.destination_name }}
-              {{ reservationNames[r.state] }}
-              <button v-if="r.state === 'PENDING'" @click="scheduleList(r.quote_id).catch(() => refresh())"
-                >取消预约</button
-              >
-            </div>
-          </div>
           <details v-if="passenger" class="shortcuts">
             <summary>城市和常用地址</summary>
             <input v-model="searchCity" type="search" placeholder="输入城市名称或编码" aria-label="搜索开通城市" />
@@ -548,7 +576,7 @@ const reservationNames: Record<string, string> = {
             </select>
           </div>
           <div class="row">
-            <h1><RhIcon name="navigate" /> 现在出发</h1>
+            <h1><RhIcon name="navigate" /> {{ isScheduling ? '预约出发' : '现在出发' }}</h1>
             <button id="locate-pickup" class="locate" :disabled="locating || busy" @click="relocate()">
               <RhIcon name="locate" :size="16" /> {{ locating ? '定位中' : '重新定位' }}
             </button>
@@ -612,11 +640,39 @@ const reservationNames: Record<string, string> = {
             >
           </div>
           <div v-if="quote" class="extra">
-            <label><input type="checkbox" v-model="usePin" :disabled="busy" /> 上车核对四位乘车码</label>
+            <label><input type="checkbox" v-model="usePin" :disabled="scheduleLocked" /> 上车核对四位乘车码</label>
             <details
-              ><summary>{{ due ? '预约发单 ' + due.replace('T', ' ') : '预约叫车' }}</summary>
-              选择 1 分钟至 24 小时内的发单时间，留空立即叫车。
-              <input type="datetime-local" v-model="due" :disabled="busy" /><button @click="due = ''"
+              id="schedule-options"
+              :open="scheduling"
+              @toggle="scheduling = ($event.target as HTMLDetailsElement).open"
+            >
+              <summary>{{ due ? '预约发单 ' + due.replace('T', ' ') : '预约叫车' }}</summary>
+              <p id="schedule-hint">北京时间，提前 1 分钟至 24 小时预约。到时开始匹配司机，预估价上涨时不发单。</p>
+              <p v-if="pendingReservation" class="time-error">已有待发单预约，请先取消原预约。</p>
+              <div v-else class="quick-times">
+                <button
+                  type="button"
+                  v-for="minutes in [10, 30, 60]"
+                  :key="minutes"
+                  :disabled="scheduleLocked"
+                  @click="chooseTime(minutes)"
+                >
+                  {{ minutes === 60 ? '1 小时后' : minutes + ' 分钟后' }}
+                </button>
+              </div>
+              <input
+                v-if="!pendingReservation"
+                id="reservation-time"
+                type="datetime-local"
+                v-model="due"
+                :disabled="scheduleLocked"
+                aria-label="预约发单时间（北京时间）"
+                aria-describedby="schedule-hint schedule-error"
+                :aria-invalid="!!timeIssue"
+                @input="clock = Date.now()"
+              />
+              <p id="schedule-error" role="status" class="time-error">{{ timeIssue }}</p>
+              <button type="button" class="immediate" @click="chooseTime(0)" :disabled="scheduleLocked"
                 >改为立即叫车</button
               >
             </details>
@@ -664,8 +720,17 @@ const reservationNames: Record<string, string> = {
               <RhButton v-else-if="!quote" id="quote-trip" :disabled="!bookReady" @click="estimate">
                 {{ fares[vehicle] ? '重新预估' : vehicles.length > 1 ? '查看各车型预估价' : '预估车费' }}
               </RhButton>
-              <RhButton v-else id="book-trip" :disabled="!bookReady" @click="orderAction('book')">
-                {{ due ? '确认预约' : '确认叫车' }}　{{ vehicleNames[quote.carType] }} {{ money(quote.amount) }}
+              <RhButton
+                v-else
+                id="book-trip"
+                :disabled="
+                  !bookReady || scheduleLocked || !!timeIssue || (isScheduling && (!due || !!pendingReservation))
+                "
+                @click="orderAction('book')"
+              >
+                {{
+                  reservationCheck ? '请先核对预约' : isScheduling ? (due ? '确认预约' : '请选择时间') : '确认叫车'
+                }}　{{ vehicleNames[quote.carType] }} {{ money(quote.amount) }}
               </RhButton>
             </template>
             <RhButton v-else-if="!hasOrigin" :disabled="busy" @click="openSearch(true)"
@@ -764,6 +829,55 @@ const reservationNames: Record<string, string> = {
   cursor: pointer;
   color: #ad402c;
   font-weight: 600;
+}
+#schedule-options {
+  margin-top: 6px;
+  border-top: 1px solid var(--rh-line);
+  padding-top: 6px;
+}
+#schedule-options summary,
+#schedule-options button {
+  min-height: 34px;
+  line-height: 34px;
+  color: #993620;
+}
+#schedule-options p {
+  font-size: 13px;
+  color: var(--rh-text-2);
+  margin: 0;
+  line-height: 1.6;
+}
+#schedule-options .time-error {
+  color: #9c341e;
+}
+.quick-times {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 10px 0 8px;
+  gap: 6px;
+}
+.quick-times button,
+#reservation-time {
+  font-size: 13px;
+  border: 1px solid #ded8d3;
+  border-radius: 8px;
+  background: white;
+  padding: 0;
+}
+#reservation-time {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  font-size: 15px;
+  min-height: 42px;
+  padding: 6px 10px;
+}
+#schedule-options .immediate {
+  margin-top: 4px;
+}
+#schedule-options button:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 .extra strong {
   font-size: 22px;
