@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
-import { http, humanize } from '@rh/api';
+import { ApiError, http, humanize } from '@rh/api';
 import LineIcon from '../../../d/src/brand/LineIcon.vue';
 
 const names: Record<string, string> = {
@@ -70,6 +70,14 @@ interface Application {
   submittedAt?: string;
   reviews?: Array<{ state: string; feedback: string; created_at: string }>;
 }
+interface Photo {
+  key: string;
+  label: string;
+  id: string;
+  state: 'loading' | 'ready' | 'error' | 'missing';
+  src?: string;
+  problem?: string;
+}
 type Mode = 'details' | 'review' | 'bind' | 'unbind' | 'disable' | 'restore';
 const labels = {
   details: '司机详情',
@@ -99,7 +107,41 @@ const dialog = ref<HTMLDialogElement>();
 const selected = ref<Driver>();
 const mode = ref<Mode>('details');
 const app = ref<Application>();
-const photos = ref<Record<string, string>>({});
+const photos = ref<Photo[]>([]);
+const reading = ref(false);
+const readError = ref('');
+const stale = ref(false);
+let documents: AbortController | undefined;
+const imageUrls = new Set<string>();
+const readyCount = computed(() => photos.value.filter((photo) => photo.state === 'ready').length);
+const pendingPhotos = computed(() => photos.value.some((photo) => photo.state === 'loading'));
+const failedPhotos = computed(() => photos.value.some((photo) => photo.state === 'error'));
+const missingPhotos = computed(() => photos.value.some((photo) => photo.state === 'missing'));
+const hasVehicle = computed(() =>
+  Boolean(app.value?.vehicle?.plateNo?.trim() && app.value.vehicle.vehicleType?.trim()),
+);
+const invalidExpiry = computed(() => {
+  const data = app.value;
+  if (!data) return false;
+  const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' });
+  return [data.identityExpiry, data.licenceExpiry, data.registrationExpiry].some(
+    (day) => !day || !/^\d{4}-\d{2}-\d{2}$/.test(day) || day < today,
+  );
+});
+const canReview = computed(
+  () =>
+    mode.value === 'review' &&
+    !reading.value &&
+    !readError.value &&
+    !stale.value &&
+    app.value?.state === 'PENDING' &&
+    Boolean(app.value.applicationId?.trim()) &&
+    !pendingPhotos.value &&
+    !failedPhotos.value,
+);
+const canApprove = computed(
+  () => canReview.value && hasVehicle.value && !invalidExpiry.value && readyCount.value === Object.keys(pages).length,
+);
 const message = ref('');
 const formError = ref('');
 const vehicles = ref<Vehicle[]>([]);
@@ -160,10 +202,109 @@ async function options() {
   types.value = data.types;
   areas.value = Object.fromEntries(data.cities.map((c) => [c.code, c.name]));
 }
+function release(url: string) {
+  if (imageUrls.delete(url)) URL.revokeObjectURL(url);
+}
 function cleanup() {
-  Object.values(photos.value).forEach((url) => URL.revokeObjectURL(url));
-  photos.value = {};
+  documents?.abort();
+  documents = undefined;
+  imageUrls.forEach(release);
+  photos.value = [];
   app.value = undefined;
+  reading.value = stale.value = false;
+  readError.value = '';
+}
+function onClose() {
+  // 原生 close 事件可能晚于下一次打开。
+  if (dialog.value?.open) return;
+  cleanup();
+  selected.value = undefined;
+  message.value = '';
+}
+function current(signal: AbortSignal) {
+  return !signal.aborted && documents?.signal === signal && dialog.value?.open;
+}
+async function loadPhoto(photo: Photo) {
+  const signal = documents?.signal;
+  if (!signal || !current(signal) || !photo.id || busy.value) return;
+  photo.state = 'loading';
+  photo.problem = '';
+  let candidate = '';
+  let timer: number | undefined;
+  const timeout = new Error('图片解码超时');
+  try {
+    const { data } = await http.get<Blob>('/api/identity/documents/' + encodeURIComponent(photo.id), {
+      responseType: 'blob',
+      signal,
+      timeout: 10000,
+    });
+    if (!current(signal)) return;
+    candidate = URL.createObjectURL(data);
+    imageUrls.add(candidate);
+    const image = new Image();
+    image.src = candidate;
+    await Promise.race([
+      image.decode(),
+      new Promise<never>((_, reject) => {
+        timer = window.setTimeout(() => reject(timeout), 8000);
+      }),
+    ]);
+    if (!current(signal)) return;
+    if (!image.naturalWidth || !image.naturalHeight) throw Error('图片无效');
+    photo.src = candidate;
+    photo.state = 'ready';
+    candidate = '';
+  } catch (e) {
+    if (!current(signal)) return;
+    photo.state = 'error';
+    photo.problem =
+      e === timeout || (e instanceof ApiError && e.code === 'UPSTREAM_TIMEOUT')
+        ? '图片加载超时'
+        : candidate
+          ? '图片无法解码'
+          : '图片加载失败';
+  } finally {
+    window.clearTimeout(timer);
+    if (candidate) release(candidate);
+  }
+}
+async function readDocuments() {
+  const row = selected.value;
+  if (!row || busy.value || reading.value || !dialog.value?.open) return;
+  cleanup();
+  documents = new AbortController();
+  const { signal } = documents;
+  reading.value = true;
+  serviceCities.value = [];
+  if (mode.value === 'review') {
+    void http
+      .get<ServiceCity[]>('/api/pricing/cities', { signal })
+      .then(({ data }) => {
+        if (current(signal)) serviceCities.value = data;
+      })
+      .catch(() => {});
+  }
+  try {
+    const { data } = await http.get<Application>('/api/admin/drivers/' + row.id + '/documents', { signal });
+    if (!current(signal)) return;
+    if (!data?.state) throw Error('服务返回的申请信息无效。');
+    if (mode.value === 'review' && (data.state !== 'PENDING' || !data.applicationId?.trim())) {
+      readError.value = '申请状态已更新，请重新读取或关闭窗口刷新司机列表。';
+      return;
+    }
+    app.value = data;
+    if (data.state === 'DRAFT' || data.state === 'LEGACY') return;
+    // 使用固定的六个证件槽，不能用服务返回的键数量判断资料齐全。
+    photos.value = Object.entries(pages).map(([key, label]) => {
+      const id = data.photos?.[key]?.trim() || '';
+      return { key, label, id, state: id ? 'loading' : 'missing' };
+    });
+    for (const photo of photos.value) if (photo.id) void loadPhoto(photo);
+  } catch (e) {
+    if (current(signal)) readError.value = '证件资料读取失败。' + humanize(e);
+  } finally {
+    if (current(signal)) reading.value = false;
+  }
 }
 async function searchCars() {
   const { data } = await http.get<{ items: Array<{ vehicle: Vehicle }> }>('/api/admin/vehicles', {
@@ -173,26 +314,21 @@ async function searchCars() {
   plate.value = '';
 }
 async function open(row: Driver, operation: Mode) {
-  if (busy.value) return;
+  if (busy.value || dialog.value?.open) return;
   cleanup();
   selected.value = row;
   mode.value = operation;
   message.value = error.value = success.value = formError.value = vehicleSearch.value = '';
+  if (operation === 'details' || operation === 'review') {
+    await nextTick();
+    dialog.value?.showModal();
+    void readDocuments();
+    return;
+  }
   busy.value = true;
   try {
-    if (operation === 'details' || operation === 'review') {
-      const { data } = await http.get<Application>('/api/admin/drivers/' + row.id + '/documents');
-      if (operation === 'review' && (data.state !== 'PENDING' || !data.applicationId)) {
-        error.value = '申请状态已更新，请刷新后重新查看资料。';
-        return;
-      }
-      app.value = data;
-      for (const [key, id] of Object.entries(data.photos || {})) {
-        const response = await http.get<Blob>('/api/identity/documents/' + id, { responseType: 'blob' });
-        photos.value[key] = URL.createObjectURL(response.data);
-      }
-    } else if (operation === 'bind') await searchCars();
-    if (operation === 'review' || operation === 'bind') {
+    if (operation === 'bind') {
+      await searchCars();
       serviceCities.value = await http
         .get<ServiceCity[]>('/api/pricing/cities')
         .then((r) => r.data)
@@ -217,13 +353,13 @@ async function save(reject = false) {
   try {
     if (mode.value === 'review') {
       const applicationId = app.value?.applicationId;
-      if (!applicationId) throw Error('请关闭窗口并重新查看最新资料。');
+      if (!applicationId || !canReview.value) throw Error('资料尚未核验完成，请先检查证件读取状态。');
       if (reject) {
         if (!message.value.trim()) throw Error('请说明需要修改的内容。');
         await http.post(path + '/reject', { applicationId, feedback: message.value });
       } else {
         const vehicle = app.value?.vehicle;
-        if (!vehicle || Object.keys(photos.value).length !== 6) throw Error('资料不完整，请驳回并说明原因。');
+        if (!vehicle || !canApprove.value) throw Error('请先核对六张证件、有效期和车辆资料。');
         await http.post(path + '/approve', {
           applicationId,
           plateNo: vehicle.plateNo,
@@ -247,6 +383,13 @@ async function save(reject = false) {
     saved = true;
   } catch (e) {
     formError.value = e instanceof Error && e.name === 'Error' ? e.message : humanize(e);
+    if (
+      mode.value === 'review' &&
+      e instanceof ApiError &&
+      e.isConflict &&
+      /申请已变更|重新查看本次申请/.test(e.message)
+    )
+      stale.value = true;
   } finally {
     busy.value = false;
   }
@@ -370,44 +513,90 @@ onBeforeUnmount(() => {
         <button :disabled="busy || page * 12 >= total" @click="load(page + 1)">下一页</button>
       </footer>
     </section>
-    <dialog ref="dialog" @close="cleanup">
-      <form v-if="selected" @submit.prevent="save()">
-        <h2>{{ labels[mode] }}　{{ selected.username }}</h2>
+    <dialog ref="dialog" aria-labelledby="driverDialogTitle" @cancel="busy && $event.preventDefault()" @close="onClose">
+      <form v-if="selected" @submit.prevent="save()" :aria-busy="busy">
+        <h2 id="driverDialogTitle">{{ labels[mode] }}　{{ selected.username }}</h2>
         <p
           >{{ selected.phone || '未绑定手机' }}　{{ names[selected.reviewState] }}　{{ date(selected.registeredAt) }}</p
         >
         <template v-if="mode === 'details' || mode === 'review'">
-          <a :href="'/history.html?participant=' + selected.id">查看关联订单 →</a>
+          <a :href="busy ? undefined : '/history.html?participant=' + selected.id">查看关联订单 →</a>
           <p v-if="selected.plateNo"
             >当前车辆 {{ selected.plateNo }}　{{ selected.brand }} {{ selected.model }} {{ selected.color }}</p
           >
           <p v-if="selected.disabledReason">禁止原因　{{ selected.disabledReason }}</p>
-          <template v-if="app?.vehicle">
+          <p v-if="reading || readError" id="reviewStatus" role="status" :class="{ error: readError }">
+            {{ reading ? '正在读取证件资料…' : readError }}
+          </p>
+          <button id="retryReview" v-if="readError" type="button" @click="readDocuments">重新读取资料</button>
+          <template v-if="app && photos.length">
             <p>{{ app.realName }}　{{ date(app.submittedAt) }} 提交</p>
             <p
               >身份证 {{ app.identityNumber }}　有效期至 {{ app.identityExpiry }}<br />
               驾驶证 {{ app.licenceNumber }}　有效期至 {{ app.licenceExpiry }}<br />
               行驶证 {{ app.registrationNumber }}　有效期至 {{ app.registrationExpiry }}</p
             >
-            <p
+            <p v-if="app.vehicle && hasVehicle"
               >{{ app.vehicle.plateNo }}　{{ areas[app.vehicle.cityCode] || app.vehicle.cityCode }}　{{
-                types[app.vehicle.vehicleType]
+                types[app.vehicle.vehicleType] || app.vehicle.vehicleType
               }}
               　{{ app.vehicle.brand }} {{ app.vehicle.model }} {{ app.vehicle.color }}</p
             >
-            <div class="photos">
-              <a v-for="(src, key) in photos" :key="key" :href="src" target="_blank" rel="noopener">
-                <img :src="src" :alt="pages[key]" />{{ pages[key] }}
-              </a>
+            <p v-else class="danger">缺少车辆资料，无法通过审核。</p>
+            <p v-if="invalidExpiry" class="danger">证件已过期或缺少有效期，请核对后再处理。</p>
+            <p id="photoProgress" role="status">
+              <strong>证件照片 {{ readyCount }}/{{ photos.length }}</strong>
+              <span v-if="failedPhotos" class="danger">部分图片读取异常。请重试，勿据此驳回申请。</span>
+              <span v-else-if="pendingPhotos">正在读取照片…</span>
+              <span v-else-if="missingPhotos" class="danger">申请中缺少部分照片，请核对标注的证件。</span>
+              <span v-else>点击照片查看原图</span>
+            </p>
+            <div class="photos" :aria-busy="pendingPhotos">
+              <div
+                v-for="photo in photos"
+                :key="photo.key"
+                class="photo"
+                :data-photo="photo.key"
+                :data-state="photo.state"
+              >
+                <strong>{{ photo.label }}</strong>
+                <a v-show="photo.state === 'ready'" :href="photo.src" target="_blank" rel="noopener">
+                  <img :src="photo.src" :alt="photo.label" />
+                </a>
+                <div v-if="photo.state !== 'ready'" class="photo-status">
+                  <span v-if="photo.state === 'loading'">加载中…</span>
+                  <span v-else-if="photo.state === 'missing'">未提交照片</span>
+                  <template v-else>
+                    <span>{{ photo.problem }}</span>
+                    <button
+                      type="button"
+                      class="retry-photo"
+                      :disabled="busy"
+                      :aria-label="'重试加载' + photo.label"
+                      @click="loadPhoto(photo)"
+                      >重试</button
+                    >
+                  </template>
+                </div>
+              </div>
             </div>
             <p v-for="item in app.reviews" :key="item.created_at"
               >{{ date(item.created_at) }}　{{ names[item.state] }}　{{ item.feedback || '无附加意见' }}</p
             >
           </template>
-          <p v-else>暂无电子证件记录。</p>
+          <p v-else-if="app">暂无电子证件记录。</p>
           <template v-if="mode === 'review'">
-            <label>审核意见<input name="feedback" v-model="message" maxlength="240" placeholder="驳回时必填" /></label>
+            <label
+              >审核意见<input
+                name="feedback"
+                v-model="message"
+                @keydown.enter.prevent
+                :disabled="busy || !app || stale"
+                maxlength="240"
+                placeholder="驳回时必填"
+            /></label>
             <p>请核验六张证件、有效期和车辆档案。通过后将登记并绑定本次车辆。</p>
+            <p v-if="busy" role="status">正在提交审核结果，请稍候…</p>
           </template>
         </template>
         <template v-else-if="mode === 'bind'">
@@ -435,10 +624,16 @@ onBeforeUnmount(() => {
         <p class="error" v-if="formError" role="alert">{{ formError }}</p>
         <footer>
           <button type="button" :disabled="busy" @click="dialog?.close()">关闭</button>
-          <button v-if="mode === 'review'" type="button" :disabled="busy" @click="save(true)">驳回</button>
-          <button v-if="mode !== 'details'" :disabled="busy" type="submit" class="primary">{{
-            mode === 'review' ? '确认通过' : '确认' + labels[mode]
-          }}</button>
+          <button v-if="mode === 'review'" type="button" :disabled="busy || !canReview" @click="save(true)"
+            >驳回</button
+          >
+          <button
+            v-if="mode !== 'details'"
+            :disabled="busy || (mode === 'review' && !canApprove)"
+            type="submit"
+            class="primary"
+            >{{ mode === 'review' ? '确认通过' : '确认' + labels[mode] }}</button
+          >
         </footer>
       </form>
     </dialog>
@@ -448,6 +643,8 @@ onBeforeUnmount(() => {
 <style scoped>
 .review {
   display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
 }
 header,
@@ -737,9 +934,24 @@ a {
   font-size: 13px;
 }
 dialog {
-  width: min(94%, 680px);
+  box-sizing: border-box;
+  width: min(94vw, 680px);
   max-height: 90vh;
   overflow: auto;
+}
+dialog form {
+  grid-template-columns: minmax(0, 1fr);
+}
+dialog :deep(#tang-xiaotian) {
+  display: none;
+}
+dialog footer {
+  flex-wrap: wrap;
+  position: sticky;
+  bottom: -24px;
+  background: white;
+  padding-block: 10px;
+  border-top: 1px solid var(--rh-line);
 }
 dialog h2 {
   overflow-wrap: anywhere;
@@ -747,25 +959,63 @@ dialog h2 {
 .actions {
   flex-wrap: wrap;
 }
+#photoProgress {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  color: var(--rh-text-3);
+  font-size: 13px;
+}
+#photoProgress strong {
+  color: var(--rh-text);
+}
 .photos {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(134px, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
 }
-.photos a {
+.photo {
+  min-width: 0;
+  display: grid;
+  gap: 6px;
   text-align: center;
   font-size: 13px;
 }
-.photos img {
-  display: block;
+.photos img,
+.photo-status {
   width: 100%;
-  height: 95px;
-  object-fit: contain;
+  height: 104px;
   background: #f6f5f1;
   border-radius: 8px;
-  margin-bottom: 6px;
+}
+.photos img {
+  display: block;
+  object-fit: contain;
+}
+.photo-status {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 8px;
+  color: var(--rh-text-3);
+}
+.photo[data-state='error'] .photo-status,
+.photo[data-state='missing'] .photo-status {
+  background: var(--rh-primary-weak);
+  color: var(--rh-primary-press);
 }
 @media (max-width: 560px) {
+  dialog {
+    padding: 14px;
+  }
+  dialog footer {
+    bottom: -14px;
+  }
+  .photos {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
   .toolbar {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
