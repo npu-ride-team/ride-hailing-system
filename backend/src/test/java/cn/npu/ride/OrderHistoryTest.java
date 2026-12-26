@@ -84,6 +84,47 @@ class OrderHistoryTest {
     }
 
     @Test
+    void cutoffUsesShanghaiCalendarAcrossLeapDay() {
+        assertEquals(Instant.parse("2023-02-28T15:30:00Z"),
+                OrderHistoryService.cutoff(Instant.parse("2024-02-29T15:30:00Z")));
+        assertEquals(Instant.parse("2023-02-28T16:30:00Z"),
+                OrderHistoryService.cutoff(Instant.parse("2024-02-29T16:30:00Z")));
+    }
+
+    @Test
+    void briefAndDriverWorkbenchApplyTheSameRetentionRuleAsHistory() throws Exception {
+        Instant old = Times.startOfDay(Times.today().minusMonths(13));
+        order(11, rider, driver, "PAID", old);
+        order(12, rider, driver, "CANCELLED", old);
+        order(13, rider, driver, "PAYMENT_REQUESTED", old);
+        order(14, rider, driver, "PAID", Instant.now().minusSeconds(60));
+        for (String token : new String[]{riderToken, driverToken}) {
+            for (long id : new long[]{11, 12}) {
+                http.perform(get("/api/order/" + id).header("Authorization", token))
+                        .andExpect(status().isNotFound());
+            }
+            http.perform(get("/api/order/13").header("Authorization", token))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value(7));
+        }
+        http.perform(get("/api/order/11").header("Authorization", adminToken))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value(8));
+        http.perform(get("/api/order/background").header("Authorization", driverToken))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data", hasSize(2)))
+                .andExpect(jsonPath("$.data[*].orderId", org.hamcrest.Matchers.containsInAnyOrder("13", "14")))
+                .andExpect(jsonPath("$.data[0].cityCode").value("XIAN"));
+    }
+
+    @Test
+    void orderListRejectsInvalidFiltersAcrossEndpoints() throws Exception {
+        for (String suffix : new String[]{"?orderNo=0", "?startDate=0999-12-31", "?endDate=9999-12-31"}) {
+            http.perform(get("/api/order/get-all-orders" + suffix).header("Authorization", riderToken))
+                    .andExpect(status().isBadRequest());
+            http.perform(get("/dev-api/order/list" + suffix).header("Authorization", adminToken))
+                    .andExpect(status().isBadRequest());
+        }
+    }
+
+    @Test
     void shanghaiDatesAreInclusiveAndOldOrdersCannotBeReadById() throws Exception {
         LocalDate day = Times.today().minusDays(2);
         order(1, rider, null, "CANCELLED", Times.startOfDay(day));
@@ -113,8 +154,7 @@ class OrderHistoryTest {
                 .andExpect(jsonPath("$.items[0].id").value("1"));
     }
 
-    @Test
-    void oneHistoryRowPerOrderEvenAfterPaymentRetryAndTwoRefunds() throws Exception {
+    private void paidOrderWithTwoRefunds() {
         order(1, rider, driver, "PAID", Instant.now().minusSeconds(1));
         db.update("INSERT INTO ride_events(order_id,actor_id,action) VALUES(1,?,'accept')", driver);
         db.update("""
@@ -139,6 +179,28 @@ class OrderHistoryTest {
                     SELECT ?,1,'SUCCESS',2,'SUCCESS',?,'测试',id FROM ride_users WHERE username='history_admin'
                     """, id, id);
         }
+    }
+
+    @Test
+    void refundFiltersRespectOwnershipAndRunBeforePagination() throws Exception {
+        paidOrderWithTwoRefunds();
+        order(2, rider, driver, "PAID", Instant.now().minusSeconds(1));
+        query(riderToken, "?status=PARTIAL_REFUND&limit=1").andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].id").value("1"))
+                .andExpect(jsonPath("$.items[0].status").value("PAID"));
+        query(token("history_other"), "?status=PARTIAL_REFUND").andExpect(jsonPath("$.items", hasSize(0)));
+        query(driverToken, "?status=FULL_REFUND").andExpect(jsonPath("$.items", hasSize(0)));
+        db.update("UPDATE money_refunds SET status='PENDING', amount=13 WHERE id='ref2'");
+        query(adminToken, "?status=REFUND_PENDING").andExpect(jsonPath("$.items[0].refundedAmount").value(2));
+        query(riderToken, "?status=PARTIAL_REFUND").andExpect(jsonPath("$.items", hasSize(0)));
+        db.update("UPDATE money_refunds SET status='SUCCESS' WHERE id='ref2'");
+        query(driverToken, "?status=FULL_REFUND").andExpect(jsonPath("$.items[0].refundedAmount").value(15));
+        query(adminToken, "?status=REFUND_PENDING").andExpect(jsonPath("$.items", hasSize(0)));
+    }
+
+    @Test
+    void oneHistoryRowPerOrderEvenAfterPaymentRetryAndTwoRefunds() throws Exception {
+        paidOrderWithTwoRefunds();
         query(riderToken, "?orderId=1").andExpect(jsonPath("$.items", hasSize(1)));
         query(driverToken, "/1").andExpect(jsonPath("$.order.quoteAmount").value(14.0))
                 .andExpect(jsonPath("$.order.billAmount").value(15.0))

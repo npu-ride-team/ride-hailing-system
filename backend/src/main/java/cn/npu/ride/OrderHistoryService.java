@@ -79,19 +79,28 @@ public class OrderHistoryService {
                      Long orderId, Long beforeId, int limit) {
         return search(user,status,from,to,passenger,orderId,beforeId,limit,null,null);
     }
-    public Page search(User user,String status,LocalDate from,LocalDate to,String passenger,
-                       Long orderId,Long beforeId,int limit,Long participant,String contact) {
-        require(limit >= 1 && limit <= 100, 400, "每页应为 1–100 条");
+
+    /** 以北京时间的自然月计算，跨闰年时不能直接减365天。只对已支付和已取消的历史单设限。 */
+    public static Instant cutoff(Instant now) {
+        return now.atZone(Times.ZONE).minusMonths(12).toInstant();
+    }
+
+    public static void validateFilters(Long orderId, LocalDate from, LocalDate to) {
         require(orderId == null || orderId > 0, 400, "订单编号应为正整数");
-        require(beforeId == null || beforeId > 0, 400, "翻页参数无效");
         require(from == null || to == null || !from.isAfter(to), 400, "开始日期不能晚于结束日期");
         require((from == null || from.getYear() >= 1000 && from.getYear() <= 9998)
                 && (to == null || to.getYear() >= 1000 && to.getYear() <= 9998), 400, "日期超出可查询范围");
+    }
+
+    public Page search(User user,String status,LocalDate from,LocalDate to,String passenger,
+                       Long orderId,Long beforeId,int limit,Long participant,String contact) {
+        require(limit >= 1 && limit <= 100, 400, "每页应为 1–100 条");
+        validateFilters(orderId, from, to);
+        require(beforeId == null || beforeId > 0, 400, "翻页参数无效");
 
         Instant now = clock.instant();
         var args = new MapSqlParameterSource()
-                .addValue("earliest", Timestamp.from("ADMIN".equals(user.role()) ? Instant.EPOCH :
-                        now.atZone(Times.ZONE).minusMonths(12).toInstant()))
+                .addValue("earliest", Timestamp.from("ADMIN".equals(user.role()) ? Instant.EPOCH : cutoff(now)))
                 .addValue("now", Timestamp.from(now))
                 .addValue("userId", user.id());
         var sql = new StringBuilder(QUERY);
@@ -123,7 +132,14 @@ public class OrderHistoryService {
                     """.indent(1));
             args.addValue("contact",contact.strip());
         }
-        if (!"ALL".equals(status)) {
+        // 退款是资金事实，不能覆盖行程的 PAID 状态。与详情共用同一组已付、已退和待处理金额。
+        String refundFilter = switch (status) {
+            case "REFUND_PENDING" -> "pending_refunds > 0";
+            case "PARTIAL_REFUND" -> "pending_refunds = 0 AND refunded_amount > 0 AND refunded_amount < paid_amount";
+            case "FULL_REFUND" -> "pending_refunds = 0 AND refunded_amount > 0 AND refunded_amount = paid_amount";
+            default -> null;
+        };
+        if (refundFilter == null && !"ALL".equals(status)) {
             Set<String> states = switch (status) {
                 case "ACTIVE" -> ACTIVE;
                 case "COMPLETED" -> COMPLETED;
@@ -153,7 +169,11 @@ public class OrderHistoryService {
             args.addValue("cursor", beforeId);
         }
         // 独立的递增订单号用于滚动翻页。期间新建的订单不会导致已有条目重复。
-        sql.append(" ORDER BY o.id DESC LIMIT :fetch");
+        if (refundFilter != null) {
+            // 先限定角色、日期与游标，再按聚合结果过滤，最后分页，避免漏掉后续符合条件的订单。
+            sql.insert(0, "SELECT * FROM (").append(") history WHERE ").append(refundFilter);
+        }
+        sql.append(" ORDER BY ").append(refundFilter == null ? "o.id" : "history.id").append(" DESC LIMIT :fetch");
         args.addValue("fetch", limit + 1);
         List<Row> rows = db.query(sql.toString(), args, (rs, i) -> row(rs, user));
         if (rows.size() <= limit) return new Page(rows, null);

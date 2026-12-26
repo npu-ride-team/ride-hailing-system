@@ -27,6 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -91,12 +92,15 @@ public class LocationService {
                     "坐标不合法，需为 GCJ-02（经度在前，6 位小数）");
         }
 
-        Instant collectedAt = command.collectedAt() == null ? Instant.now() : command.collectedAt();
-        long ageSeconds = Duration.between(collectedAt, Instant.now()).getSeconds();
+        Instant now = Instant.now();
+        Instant rawTime = command.collectedAt() == null ? now : command.collectedAt();
+        long ageSeconds = Duration.between(rawTime, now).getSeconds();
         if (ageSeconds > properties.getLocationMaxAgeSeconds() || ageSeconds < -5) {
             return new UploadResult(false, "STALE", seqGuard.lastSeq(driverId));
         }
 
+        // DATETIME(3)可能向上舍入。同一毫秒内按序号排序，避免后到的点被误判为过期。
+        Instant collectedAt = rawTime.truncatedTo(ChronoUnit.MILLIS);
         workStatusRepository.findOrCreate(driverId);
         DriverWorkStatus status = workStatusRepository.lock(driverId);
         if (command.orderId() != null && !command.orderId().isBlank()

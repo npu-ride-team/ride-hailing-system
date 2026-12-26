@@ -100,6 +100,7 @@ export function useBooking(route: Ref<RouteInfo | null>, origin: Ref<PlaceItem>,
   const current = ref<Order | null>(null);
   const waitingPlan = ref<RouteInfo | null>(null);
   let plannedOrderId: number | undefined;
+  let planRetries = 0;
   const track = ref<TrackView | null>(null);
   const unpaid = ref<Order[]>([]);
   const busy = ref(false);
@@ -123,7 +124,10 @@ export function useBooking(route: Ref<RouteInfo | null>, origin: Ref<PlaceItem>,
     quote.value = null;
   }, { flush: 'sync' });
 
-  watch(current, order => {
+  watch(current, (order, previous) => {
+    if (!order || order.id !== previous?.id || order.status !== 'WAITING') planRetries = 0;
+    if (!order?.driver_id || order.id !== previous?.id) track.value = null;
+    if (!order) setDispatch();
     if (order?.status !== 'WAITING' || order.id !== plannedOrderId) {
       waitingPlan.value = null;
       plannedOrderId = undefined;
@@ -187,8 +191,13 @@ export function useBooking(route: Ref<RouteInfo | null>, origin: Ref<PlaceItem>,
       if (plannedOrderId === id && current.value?.id === id && current.value.status === 'WAITING'
           && result.code === '0' && result.data?.routeId === routeId && isAmapRoute(result.data))
         waitingPlan.value = result.data;
-    } catch {
-      // 路线缺失不影响派单、取消或订单状态同步。
+    } catch (e) {
+      // 用后续轮询补读暂时失败的路线，不重建路线、不重发订单。失效的缓存无需重试。
+      const retryable = e instanceof ApiError && (e.isNetworkIssue || e.httpStatus >= 500);
+      if (retryable && plannedOrderId === id && current.value?.id === id && planRetries < 2) {
+        ++planRetries;
+        plannedOrderId = undefined;
+      }
     }
   }
 
@@ -232,10 +241,9 @@ export function useBooking(route: Ref<RouteInfo | null>, origin: Ref<PlaceItem>,
         if(old.status==='CANCELLED')cancelledByOther.value=old.id;
       }
       if (next?.id !== current.value?.id || next?.status !== 'WAITING') setDispatch();
-      if (!next?.driver_id || next.id !== current.value?.id) track.value = null;
-      if (next?.driver_id) void loadTrack(next, seq);
       if (next) quote.value = null;
       current.value = next;
+      if (next?.driver_id) void loadTrack(next, seq);
       unpaid.value = rows.filter(o => ['FINISHED', 'PAYMENT_REQUESTED'].includes(o.status));
       syncError.value = '';
       if (next?.status === 'WAITING') {

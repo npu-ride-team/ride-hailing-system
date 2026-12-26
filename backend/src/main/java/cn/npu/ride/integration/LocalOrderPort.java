@@ -2,6 +2,7 @@ package cn.npu.ride.integration;
 
 import cn.npu.ride.ApiError;
 import cn.npu.ride.AuthService;
+import cn.npu.ride.DriverStep;
 import cn.npu.ride.OrderService;
 import com.rh.common.error.BizException;
 import com.rh.common.error.ErrorCode;
@@ -15,6 +16,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
+import java.sql.Timestamp;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -64,12 +66,40 @@ public class LocalOrderPort implements OrderPort {
 
     @Override
     public Optional<OrderBrief> findById(String orderId) {
+        // 派单等内部调用不受用户历史范围限制。
+        return findBrief(orderId, null);
+    }
+
+    Optional<OrderBrief> findForViewer(String orderId, boolean admin) {
+        return findBrief(orderId, admin ? null : Timestamp.from(orders.historyStart()));
+    }
+
+    private Optional<OrderBrief> findBrief(String orderId, Timestamp cutoff) {
         Long id = parseId(orderId);
         if (id == null) {
             return Optional.empty();
         }
-        List<Map<String, Object>> rows = db.queryForList("SELECT * FROM ride_orders WHERE id=?", id);
+        String sql = "SELECT o.*, c.code AS city_code FROM ride_orders o LEFT JOIN fare_cities c ON c.name=o.city WHERE o.id=?";
+        var rows = cutoff == null ? db.queryForList(sql, id) : db.queryForList(sql +
+                " AND (o.created_at >= ? OR o.status NOT IN ('PAID','CANCELLED'))", id, cutoff);
         return rows.stream().findFirst().map(this::toBrief);
+    }
+
+    /** 待结算、待收款的订单全部保留。仅限制已支付的历史记录。 */
+    List<OrderBrief> background(long driverId) {
+        return db.queryForList("""
+                SELECT o.*, c.code AS city_code FROM (
+                    SELECT * FROM ride_orders
+                    WHERE driver_id=? AND status IN ('FINISHED','PAYMENT_REQUESTED')
+                    UNION ALL
+                    SELECT * FROM (
+                        SELECT * FROM ride_orders WHERE driver_id=? AND status='PAID' AND created_at>=?
+                        ORDER BY updated_at DESC, id DESC LIMIT 30
+                    ) recent_paid
+                ) o LEFT JOIN fare_cities c ON c.name=o.city
+                ORDER BY o.updated_at DESC, o.id DESC
+                """, driverId, driverId, Timestamp.from(orders.historyStart())).stream()
+                .map(this::toBrief).toList();
     }
 
     @Override
@@ -124,19 +154,15 @@ public class LocalOrderPort implements OrderPort {
             return cancel(driver, id, expectedVersion, "");
         }
 
-        String internalAction = switch (action) {
-            case "DEPART_PICKUP" -> "depart";
-            case "ARRIVE_PICKUP" -> "arrive";
-            case "BOARD" -> "start";
-            case "ARRIVE_DEST" -> "finish";
-            case "REQUEST_PAY" -> "request-payment";
-            case "ACCEPT" -> "accept";
-            default -> throw BizException.ofField(ErrorCode.INVALID_PARAM, "action",
-                    "不支持的动作 " + action);
-        };
+        String internalAction;
+        try {
+            internalAction = "ACCEPT".equals(action) ? "accept" : DriverStep.valueOf(action).event;
+        } catch (IllegalArgumentException ex) {
+            throw BizException.ofField(ErrorCode.INVALID_PARAM, "action", "不支持的动作 " + action);
+        }
 
         try {
-            Map<String, Object> updated = orders.action(driver, id, internalAction);
+            Map<String, Object> updated = orders.action(driver, id, internalAction, version);
             if (action.equals("ARRIVE_DEST") && db.queryForObject(
                     "SELECT COUNT(*) FROM fare_order_quotes WHERE order_id=?", Integer.class, id) == 0) {
                 // 仅历史无报价单保留自动收款。计价订单须确认实际行程后再结算。
@@ -148,6 +174,13 @@ public class LocalOrderPort implements OrderPort {
             }
             return toBrief(updated);
         } catch (ApiError.Failure failure) {
+            if (failure.status() == 409) {
+                var latest = db.queryForMap("SELECT status,version,driver_id FROM ride_orders WHERE id=?", id);
+                if (number(latest.get("version"), 0L) != version) {
+                    throw BizException.withData(ErrorCode.VERSION_CONFLICT, "订单已被更新，请刷新后重试",
+                            conflictData(latest));
+                }
+            }
             throw translate(failure, current);
         }
     }
@@ -221,7 +254,7 @@ public class LocalOrderPort implements OrderPort {
                 number(row.get("version"), 0L),
                 text(row.get("passenger_id")),
                 text(row.get("driver_id")),
-                cityCodeOf(text(row.get("city"))),
+                cityCodeOf(row),
                 text(row.get("origin_name")),
                 text(row.get("destination_name")),
                 decimal(row.get("origin_lng")),
@@ -254,7 +287,13 @@ public class LocalOrderPort implements OrderPort {
     }
 
     /** 订单表存中文城市名，对外契约使用城市编码；无法匹配时保留原名便于排障。 */
-    private String cityCodeOf(String cityName) {
+    private String cityCodeOf(Map<String, Object> row) {
+        String cityName = text(row.get("city"));
+        // 列表查询已经关联城市。即使历史城市没有匹配，也不逐单发起额外查询。
+        if (row.containsKey("city_code")) {
+            String code = text(row.get("city_code"));
+            return code == null ? cityName : code;
+        }
         if (cityName == null) {
             return null;
         }

@@ -4,7 +4,9 @@ import cn.npu.ride.integration.BookingService;
 import com.rh.common.error.BizException;
 import com.rh.common.error.ErrorCode;
 import com.rh.common.time.Times;
+import com.rh.dispatch.domain.model.LocationFix;
 import com.rh.dispatch.domain.model.WorkStatus;
+import com.rh.dispatch.infra.persistence.LocationRepository;
 import com.rh.dispatch.domain.service.CitySettingService;
 import com.rh.dispatch.domain.service.LocationService;
 import com.rh.dispatch.domain.service.WorkStatusService;
@@ -16,7 +18,10 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CyclicBarrier;
@@ -192,6 +197,37 @@ class TripIntegrityTest extends CachedRouteFixture {
     }
 
     @Test
+    void staleDriverCommandCannotBecomeValidAfterAnotherRequestAdvancesTheTrip() {
+        online();
+        long id = create(quote(ROUTE));
+        orders.action(driver, id, "accept", 1L);
+        orders.action(driver, id, "depart", 2L);
+        // 司机在版本 2 时提交的“到达”在版本 3 才进入事务，此时状态合法，但版本已旧。
+        rejected(409, () -> orders.action(driver, id, "arrive", 2L));
+        var current = orders.detail(driver, id);
+        assertEquals("PICKING_UP", current.get("status"));
+        assertEquals(3, ((Number) current.get("version")).longValue());
+        assertEquals(List.of("CREATE", "accept", "depart"),
+                orders.events(driver, id).stream().map(event -> event.get("action")).toList());
+        assertEquals("ARRIVED", orders.action(driver, id, "arrive", 3L).get("status"));
+    }
+
+    @Test
+    void legacyCancelRecordsExactlyOneSnapshotAndCannotCancelAfterAcceptance() {
+        long first = create(quote(ROUTE));
+        orders.action(passenger, first, "cancel");
+        orders.action(passenger, first, "cancel");
+        assertEquals(List.of("PASSENGER:WAITING"), db.queryForList("""
+                SELECT CONCAT(actor_role, ':', prior_status) FROM ride_cancellation WHERE order_id=?
+                """, String.class, first));
+        online();
+        long second = create(quote(ROUTE));
+        orders.action(driver, second, "accept");
+        rejected(409, () -> orders.action(passenger, second, "cancel"));
+        assertEquals("ACCEPTED", orders.detail(passenger, second).get("status"));
+    }
+
+    @Test
     void cancellationAndAcceptanceCommitExactlyOneOutcome() throws Exception {
         online();
         String quote = quote(ROUTE);
@@ -305,6 +341,32 @@ class TripIntegrityTest extends CachedRouteFixture {
         assertEquals(0L,result.durationSeconds());
         assertEquals(0L,result.distanceMeters());
         assertEquals(n("10.00"),result.amount());
+    }
+
+    @Test
+    void consecutiveFixesInOneMillisecondKeepSequenceOrder() {
+        var ms = Instant.now().minusSeconds(1).truncatedTo(ChronoUnit.MILLIS);
+        assertTrue(locations.upload(driverId, new LocationService.UploadCommand(null,
+                108.948874, 34.351068, 15, ms.plusNanos(800_000), 1)).accepted());
+        var next = locations.upload(driverId, new LocationService.UploadCommand(null,
+                108.940174, 34.341568, 15, ms.plusNanos(900_000), 2));
+        assertTrue(next.accepted(), next.reason());
+        assertEquals(ms, work.get(driverId).lastFixAt());
+        assertEquals("STALE", locations.upload(driverId, new LocationService.UploadCommand(null,
+                108.948874, 34.351068, 15, ms.minusMillis(1), 3)).reason());
+    }
+
+    @Test
+    void interruptionIncludesLastFixWithoutRoundingIntoNextMillisecond() {
+        long id = startRide();
+        var received = backdate(id).plusSeconds(30).plusNanos(900_000);
+        var repo = new LocationRepository(db, Clock.fixed(received, ZoneOffset.UTC));
+        assertTrue(repo.insert(new LocationFix(driverId, Long.toString(id), city,
+                ROUTE.destLng().doubleValue(), ROUTE.destLat().doubleValue(), 15, received, 2)));
+        orders.interrupt(admin(), id, 5, "核对最后一次定位");
+        assertEquals(2, meter.read(id).samples());
+        assertEquals(received.toEpochMilli(), db.queryForObject(
+                "SELECT ended_ms FROM ride_trip_meter WHERE order_id=?", Long.class, id));
     }
 
     private long startRide() {

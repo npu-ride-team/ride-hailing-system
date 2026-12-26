@@ -7,6 +7,7 @@ const detail = $('historyDetail');
 let role;
 let integrated;
 const roles = { PASSENGER: '乘客', DRIVER: '司机', ADMIN: '管理员' };
+const vehicles = { ECONOMY: '经济型', STANDARD: '标准型', PREMIUM: '舒适型' };
 const orderStates = {
   WAITING: '等待接单',
   ACCEPTED: '已接单',
@@ -29,6 +30,7 @@ const actions = {
   'remind-payment': '提醒乘客支付',
   pay: '确认支付',
   PAYMENT_CONFIRMED: '支付成功',
+  'payment-restored': '已核对支付流水并恢复订单状态',
   REFUND_CONFIRMED: '退款成功',
   NO_DRIVER_AVAILABLE: '派单时附近暂无可接单司机',
   cancel: '取消行程',
@@ -51,7 +53,7 @@ function refund(order) {
   if (order.pendingRefund) return '退款处理中' + (order.refundedAmount ? ' · 已退 ' + money(order.refundedAmount) : '');
   if (order.refundedAmount > 0) {
     return (
-      (order.refundedAmount === order.paidAmount ? '全额退款 ' : '已退 ') +
+      (order.refundedAmount === order.paidAmount ? '全额退款 ' : '部分退款 ') +
       money(order.refundedAmount)
     );
   }
@@ -88,7 +90,7 @@ function renderRow(order) {
   const label = order.billId ? '账单 ' : order.quoteAmount != null ? '预估 ' : '订单金额 ';
   cost.append(
     node('span', orderStates[order.status] || order.status),
-    node('strong', label + money(amount)),
+    node('strong', order.status === 'CANCELLED' ? '未收费' : label + money(amount)),
   );
   const payment = refund(order) || paymentStates[order.paymentStatus];
   if (payment) cost.append(node('p', payment, 'muted'));
@@ -113,6 +115,53 @@ function fact(label, value) {
 }
 
 let detailVersion = 0;
+function prepareShare(order, version) {
+  if (role !== 'PASSENGER' && role !== 'DRIVER') return;
+  const stops = $('includeStops');
+  const preview = $('sharePreview');
+  const result = $('shareResult');
+  const share = $('shareTrip');
+  const current = () => detail.open && version === detailVersion;
+  let revision = 0;
+  // 仅从允许分享的字段生成纯文本，避免复制详情页中的身份、凭证、取消原因和内部链接。
+  function update() {
+    ++revision;
+    result.textContent = '';
+    const lines = ['行间出行 · ' + order.city + ' · ' + orderStates[order.status], '下单时间 ' + date(order.createdAt)];
+    if (stops.checked) lines.push(order.origin + ' → ' + order.destination);
+    if (order.status === 'CANCELLED') lines.push('未收费');
+    else if (order.billId) lines.push('账单 ' + money(order.billAmount) + ' · ' + order.actualKm + ' 公里');
+    else if (order.quoteAmount != null) lines.push('预估车费 ' + money(order.quoteAmount));
+    if (refund(order)) lines.push(refund(order));
+    preview.value = lines.join('\n');
+  }
+  stops.checked = false;
+  stops.onchange = update;
+  update();
+  $('copyTrip').onclick = async () => {
+    const snapshot = revision;
+    try {
+      await navigator.clipboard.writeText(preview.value);
+      if (current() && revision === snapshot) result.textContent = '已复制行程摘要';
+    } catch {
+      if (!current() || revision !== snapshot) return;
+      preview.select();
+      result.textContent = '请手动复制选中的文字';
+    }
+  };
+  share.hidden = typeof navigator.share !== 'function';
+  share.onclick = async () => {
+    const snapshot = revision;
+    try {
+      await navigator.share({ text: preview.value });
+    } catch (error) {
+      if (current() && revision === snapshot && error.name !== 'AbortError')
+        result.textContent = '系统分享不可用，请复制摘要';
+    }
+  };
+  $('historyShare').hidden = false;
+}
+
 function prepareCancellation(order, version) {
   const input = $('historyReason');
   const confirm = $('confirmHistoryCancel');
@@ -132,9 +181,8 @@ function prepareCancellation(order, version) {
     }
     confirm.disabled = true;
     $('historyCancelError').textContent = '';
-    const params = new URLSearchParams({ expectedVersion: order.version, reason });
     try {
-      await api('/orders/' + order.id + '/cancel?' + params, 'POST');
+      await api('/orders/' + order.id + '/cancel', 'POST', { expectedVersion: order.version, reason });
       search();
       if (version === detailVersion && detail.open) await openDetail(order.id);
     } catch (error) {
@@ -152,6 +200,10 @@ async function openDetail(id) {
   $('detailStatus').textContent = '正在查询…';
   $('journeyLink').hidden=true;
   $('historyFacts').replaceChildren();
+  $('historyShare').hidden = true;
+  $('historyShare').open = false;
+  $('sharePreview').value = '';
+  detail.scrollTop = 0;
   $('historyTimeline').replaceChildren();
   $('historyFinance').hidden = true;
   $('historyTrack').hidden = true;
@@ -172,7 +224,10 @@ async function openDetail(id) {
     fact('行程', order.city + ' · ' + order.origin + ' → ' + order.destination);
     fact('乘客', order.passenger);
     fact('司机', order.driver ?? '未接单');
-    if(order.plate) fact('接单车辆',[order.plate,order.vehicleInfo,order.vehicleType].filter(Boolean).join(' · '));
+    if (order.plate) {
+      const type = vehicles[order.vehicleType] ?? order.vehicleType;
+      fact('接单车辆', [order.plate, order.vehicleInfo, type].filter(Boolean).join(' · '));
+    }
     $('journeyLink').href='/journey.html?id='+id;
     $('journeyLink').hidden=false;
     $('journeyLink').textContent=role==='ADMIN'?'司乘资料、操作审计与异常处理 →':'行程联系、评价与售后 →';
@@ -183,14 +238,16 @@ async function openDetail(id) {
     } else if (order.status === 'CANCELLED') {
       fact('取消记录', '未记录取消方和原因');
     }
+    if (order.status === 'CANCELLED') fact('收费情况', '未收费');
     if (canCancel) prepareCancellation(order, version);
+    prepareShare(order, version);
     if (order.quoteAmount != null)
       fact('报价', order.distanceKm + ' 公里 · ' + money(order.quoteAmount));
     if (order.billId) {
       fact('实际行程', order.actualKm + ' 公里 · ' + order.actualMinutes + ' 分钟');
       fact('最终账单', money(order.billAmount));
       fact('账单编号', order.billId);
-    } else if (order.quoteAmount == null) {
+    } else if (order.quoteAmount == null && order.status !== 'CANCELLED') {
       fact('订单金额', money(order.amount));
     }
     if (order.paymentStatus)

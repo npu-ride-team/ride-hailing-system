@@ -61,24 +61,12 @@ public class UnifiedDispatchController {
     @GetMapping("/api/order/background")
     public ApiResponse<List<OrderBrief>> background(AuthContext authContext) {
         requireDriver(authContext);
-        List<OrderBrief> orders = db.queryForList("""
-                        SELECT * FROM ride_orders
-                        WHERE driver_id = ? AND status IN ('FINISHED','PAYMENT_REQUESTED')
-                        UNION ALL
-                        SELECT * FROM (
-                            SELECT * FROM ride_orders WHERE driver_id = ? AND status = 'PAID'
-                            ORDER BY updated_at DESC, id DESC LIMIT 30
-                        ) recent_paid
-                        ORDER BY updated_at DESC, id DESC
-                        """, authContext.userId(), authContext.userId()).stream()
-                .map(orderPort::toBrief)
-                .toList();
-        return ApiResponse.ok(orders);
+        return ApiResponse.ok(orderPort.background(Long.parseLong(authContext.userId())));
     }
 
     @GetMapping("/api/order/{orderId}")
     public ApiResponse<OrderBrief> detail(AuthContext authContext, @PathVariable String orderId) {
-        OrderBrief order = orderPort.findById(orderId)
+        OrderBrief order = orderPort.findForViewer(orderId, authContext.isAdmin())
                 .orElseThrow(() -> new BizException(ErrorCode.ORDER_NOT_FOUND));
         boolean unassignedForDispatch = order.status() == 1 && order.driverId() == null;
         if (!authContext.isAdmin()
@@ -96,6 +84,9 @@ public class UnifiedDispatchController {
         requireDriver(authContext);
         if (request == null || request.orderId() == null || request.action() == null) {
             throw BizException.ofField(ErrorCode.INVALID_PARAM, "orderId", "订单号与动作不能为空");
+        }
+        if (request.expectedVersion() != null && request.expectedVersion() < 0) {
+            throw BizException.ofField(ErrorCode.INVALID_PARAM, "expectedVersion", "订单版本不能为负数");
         }
         long expected = request.expectedVersion() == null ? -1L : request.expectedVersion();
         return ApiResponse.ok(orderPort.perform(request.orderId(), authContext.userId(),

@@ -228,8 +228,8 @@ export const useWorkbench = defineStore('workbench', () => {
     }
     actionPending.value = true;
     try {
-      await http.post(`/api/orders/${ride.orderId}/cancel`, null, {
-        params: { reason: reason.trim(), expectedVersion: ride.version },
+      await http.post(`/api/orders/${ride.orderId}/cancel`, {
+        reason: reason.trim(), expectedVersion: ride.version,
       });
       toast('订单已取消', 'info');
     } catch (error) {

@@ -36,6 +36,7 @@ public class RideController {
     public record PasswordChange(String currentPassword, String newPassword, String confirmPassword) {}
     public record Login(@NotBlank @Size(max=40) String username,@NotBlank @Size(max=72) String password){}
     public record Online(@NotNull Boolean online){}
+    public record CancelInput(@PositiveOrZero Long expectedVersion, @Size(max=200) String reason) {}
     @PostMapping("/orders/{id}/redispatch")
     public Object redispatch(@RequestHeader(value="Authorization",required=false) String bearer, @PathVariable long id) {
         var passenger = auth.user(bearer);
@@ -95,15 +96,16 @@ public class RideController {
     @PostMapping("/orders/{id}/cancel")
     public Object cancel(@RequestHeader(value="Authorization",required=false) String bearer,
                          @PathVariable long id, @RequestParam(required=false) Long expectedVersion,
-                         @RequestParam(required=false) String reason) {
+                         @RequestParam(required=false) String reason,
+                         @Valid @RequestBody(required=false) CancelInput input) {
         var user = auth.user(bearer);
-        // 旧端无版本的取消只能撤回仍然在等待的订单，避免与接单同时成功。
-        if (expectedVersion == null) {
-            var old=orders.detail(user,id);
-            require("PASSENGER".equals(user.role()) && ("WAITING".equals(old.get("status")) || "CANCELLED".equals(old.get("status"))),
-                    409,"请刷新后确认订单版本");
-            return orders.cancel(user,id,((Number)old.get("version")).longValue(),reason);
+        // 新页面使用 JSON，避免把用户填写的原因写进 URL。旧客户端可继续传查询参数和空对象。
+        if (input != null && (input.expectedVersion() != null || input.reason() != null)) {
+            require(expectedVersion == null && reason == null, 400, "请勿混用两种取消参数");
+            require(input.expectedVersion() != null, 400, "请刷新后确认订单版本");
+            return orders.cancel(user, id, input.expectedVersion(), input.reason());
         }
+        if (expectedVersion == null) return orders.cancelWaiting(user, id, reason);
         return orders.cancel(user, id, expectedVersion, reason);
     }
 

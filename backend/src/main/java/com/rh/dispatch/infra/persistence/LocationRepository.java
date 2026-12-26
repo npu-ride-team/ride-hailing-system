@@ -7,6 +7,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -22,9 +23,11 @@ import java.util.Optional;
 public class LocationRepository {
 
     private final JdbcTemplate jdbcTemplate;
+    private final Clock clock;
 
-    public LocationRepository(JdbcTemplate jdbcTemplate) {
+    public LocationRepository(JdbcTemplate jdbcTemplate, Clock clock) {
         this.jdbcTemplate = jdbcTemplate;
+        this.clock = clock;
     }
 
     private static final RowMapper<LocationFix> MAPPER = (rs, rowNum) -> new LocationFix(
@@ -40,6 +43,8 @@ public class LocationRepository {
     /** @return true 表示新增成功，false 表示同一 (driver, seq) 已存在（幂等） */
     public boolean insert(LocationFix fix) {
         try {
+            // 与行程起止时间的toEpochMilli()一致，防止末点被数据库舍入到结算窗口之外。
+            Instant receivedAt = Instant.ofEpochMilli(clock.millis());
             jdbcTemplate.update("""
                             INSERT INTO t_driver_location
                                 (driver_id, seq, order_id, city_code, lng, lat, accuracy_m, collected_at, received_at, trace_id)
@@ -47,7 +52,7 @@ public class LocationRepository {
                             """,
                     fix.driverId(), fix.seq(), fix.orderId(), fix.cityCode(),
                     fix.lng(), fix.lat(), fix.accuracyM(),
-                    Times.toDb(fix.collectedAt()), Times.toDb(Instant.now()),
+                    Times.toDb(fix.collectedAt()), Times.toDb(receivedAt),
                     com.rh.common.trace.TraceContext.traceId());
             return true;
         } catch (DuplicateKeyException ex) {

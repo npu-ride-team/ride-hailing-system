@@ -1,6 +1,8 @@
 package cn.npu.ride;
 
 import java.math.*;
+import java.time.Clock;
+import java.time.Instant;
 import java.util.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
@@ -18,6 +20,7 @@ import org.springframework.beans.factory.ObjectProvider;
 
 @Service
 public class OrderService {
+    private final Clock clock;
     private final JdbcTemplate db;
     private final TripMeter meter;
     private final OrderJournal journal;
@@ -46,7 +49,9 @@ public class OrderService {
 
     public OrderService(JdbcTemplate db, QuotedDispatchBridge dispatch, WorkStatusRepository workStates,
                         ObjectProvider<WorkStatusService> work, DriverEligibilityService eligibility,
-                        PaymentUpdates payments, BookingRoutes bookingRoutes, TripMeter meter, OrderJournal journal) {
+                        PaymentUpdates payments, BookingRoutes bookingRoutes, TripMeter meter, OrderJournal journal,
+                        Clock clock) {
+        this.clock = clock;
         this.meter = meter;
         this.journal = journal;
         this.bookingRoutes = bookingRoutes;
@@ -76,7 +81,7 @@ public class OrderService {
             var old=raw(((Number)prior.get(0).get("order_id")).longValue());
             require(old.get("origin_name").equals(origin)&&old.get("destination_name").equals(destination),409,"重复建单参数不一致");return old;
         }
-        require(((java.sql.Timestamp)q.get("expires_at")).toInstant().isAfter(java.time.Instant.now()),409,"报价已过期，请重新报价");
+        require(((java.sql.Timestamp)q.get("expires_at")).toInstant().isAfter(clock.instant()),409,"报价已过期，请重新报价");
         require(Boolean.TRUE.equals(cityEnabled),409,"城市已停用");
         var verified = bookingRoutes.load(q.get("route_id").toString(), q.get("code").toString());
         require(verified.km().compareTo((BigDecimal) q.get("distance_km")) == 0
@@ -133,6 +138,10 @@ public class OrderService {
             p.setLong(1,user.id());p.setString(2,city);p.setString(3,origin);p.setString(4,destination);p.setBigDecimal(5,distance);p.setBigDecimal(6,amount);return p;},key);
         long id=Objects.requireNonNull(key.getKey()).longValue(); journal.record(id,user.id(),"CREATE",null,null);return id;
     }
+    public Instant historyStart() {
+        return OrderHistoryService.cutoff(clock.instant());
+    }
+
     public List<Map<String,Object>> list(User user) { return list(user,null,100,false); }
 
     public List<Map<String,Object>> list(User user,Long before,int limit,boolean open) {
@@ -146,7 +155,7 @@ public class OrderService {
             args.add(user.id());
             if (!open) {
                 sql.append(" AND (o.created_at>=? OR o.status NOT IN ('PAID','CANCELLED'))");
-                args.add(java.sql.Timestamp.from(java.time.ZonedDateTime.now(Times.ZONE).minusMonths(12).toInstant()));
+                args.add(java.sql.Timestamp.from(historyStart()));
             }
         }
         if (open) sql.append(" AND o.status NOT IN ('PAID','CANCELLED')");
@@ -162,7 +171,7 @@ public class OrderService {
         var args = new ArrayList<Object>(cities);
         args.add(eligibility.detail(user.id()).get("vehicleType"));
         args.add(Long.toString(user.id()));
-        args.add(Times.toDb(java.time.Instant.now()));
+        args.add(Times.toDb(clock.instant()));
         return db.queryForList("""
                 SELECT o.id, o.city, o.origin_name, o.destination_name, o.distance_km,
                        o.amount, o.status, o.created_at, o.origin_lng, o.origin_lat, r.vehicle_type
@@ -192,7 +201,7 @@ public class OrderService {
             var candidates = db.queryForList("""
                     SELECT driver_id FROM t_dispatch_task WHERE order_id=? AND active_flag=1
                     AND status='PUSHED' AND expires_at>? FOR UPDATE
-                    """, String.class, Long.toString(id), Times.toDb(java.time.Instant.now()));
+                    """, String.class, Long.toString(id), Times.toDb(clock.instant()));
             require(candidates.contains(Long.toString(driver)), 409, "该派单不属于当前司机或已过期");
         }
         if (order.get("quote_id") != null || order.get("origin_lng") != null) {
@@ -211,13 +220,30 @@ public class OrderService {
         require(admin || own,403,"无权查看此订单");
         if (!admin && Set.of("PAID","CANCELLED").contains(o.get("status"))) {
             var created = ((java.sql.Timestamp)o.get("created_at")).toInstant();
-            require(!created.isBefore(java.time.ZonedDateTime.now(Times.ZONE).minusMonths(12).toInstant()),
+            require(!created.isBefore(historyStart()),
                     404,"订单已超出近12个月的查询范围");
         }
         return o;
     }
     @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public Map<String,Object> action(User user,long id,String action) {
+        return action(user, id, action, null);
+    }
+
+    /** 无版本的旧客户端只能撤回待接单，不能取消刚被司机接走的行程。 */
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
+    public Map<String,Object> cancelWaiting(User user, long id, String reason) {
+        var order = detail(user, id);
+        require("PASSENGER".equals(user.role()) && Set.of("WAITING", "CANCELLED").contains(order.get("status")),
+                409, "请刷新后确认订单版本");
+        return cancel(user, id, versionOf(order), reason);
+    }
+
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
+    public Map<String,Object> action(User user, long id, String action, Long expectedVersion) {
+        if ("cancel".equals(action)) {
+            return expectedVersion == null ? cancelWaiting(user, id, "") : cancel(user, id, expectedVersion, "");
+        }
         if ("remind-payment".equals(action)) {
             payments.remind(user, id);
             return raw(id);
@@ -227,7 +253,7 @@ public class OrderService {
             role(user,"DRIVER");lockUser(user.id());
             var fresh=db.queryForMap("SELECT online,approved FROM ride_users WHERE id=?",user.id());
             require(Boolean.TRUE.equals(fresh.get("online"))&&Boolean.TRUE.equals(fresh.get("approved")),403,"请先通过审核并开启接单");
-            require(!db.queryForList("SELECT id FROM ride_orders WHERE id=? FOR UPDATE",id).isEmpty(),404,"订单不存在");
+            checkVersion(locked(id), expectedVersion);
             var existing=raw(id);
             if(existing.get("driver_id")!=null&&((Number)existing.get("driver_id")).longValue()==user.id()&&existing.get("status").equals("ACCEPTED")) return existing;
             require(activeTrip("driver_id",user.id())==0,409,"请先完成当前进行中的行程");
@@ -236,28 +262,27 @@ public class OrderService {
             checkCandidate(user.id(), id, existing);
             require(db.update("UPDATE ride_orders SET driver_id=?,status='ACCEPTED',version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='WAITING'",user.id(),id)==1,409,"订单已被接走或状态已变化");
         } else {
+            // 兼容端口的预读与实际执行之间可能发生另一个动作。拿到行锁后再核对客户端版本。
+            checkVersion(locked(id), expectedVersion);
             var o=detail(user,id); String from,to;
             prior=o.get("status").toString();
-            if(Set.of("depart","arrive","start","finish","request-payment").contains(action)) {
-                if(action.equals("request-payment")&&db.queryForObject("SELECT COUNT(*) FROM fare_order_quotes WHERE order_id=?",Integer.class,id)>0)
-                    require(db.queryForObject("SELECT COUNT(*) FROM fare_bills WHERE order_id=?",Integer.class,id)==1,409,"请先完成实际账单结算");
+            var step = DriverStep.forEvent(action).orElse(null);
+            if (step != null) {
                 role(user,"DRIVER");require(o.get("driver_id")!=null&&((Number)o.get("driver_id")).longValue()==user.id(),403,"只能操作本人接单");
-                from=switch(action){case "depart"->"ACCEPTED";case "arrive"->"PICKING_UP";case "start"->"ARRIVED";case "finish"->"IN_PROGRESS";default->"FINISHED";};
-                to=switch(action){case "depart"->"PICKING_UP";case "arrive"->"ARRIVED";case "start"->"IN_PROGRESS";case "finish"->"FINISHED";default->"PAYMENT_REQUESTED";};
+                if (step == DriverStep.REQUEST_PAY && o.get("quote_id") != null)
+                    require(o.get("bill_id") != null, 409, "请先完成实际账单结算");
+                from = step.from;
+                to = step.to;
             } else if(action.equals("pay")) {
                 require(db.queryForObject("SELECT COUNT(*) FROM fare_order_quotes WHERE order_id=?",Integer.class,id)==0,409,"计价订单请通过资金接口支付");
                 role(user,"PASSENGER");require(((Number)o.get("passenger_id")).longValue()==user.id(),403,"只能支付本人订单");
                 if(o.get("status").equals("PAID")) return o;
                 from="PAYMENT_REQUESTED";to="PAID";
-            } else if(action.equals("cancel")) {
-                role(user,"PASSENGER");require(((Number)o.get("passenger_id")).longValue()==user.id(),403,"只能取消本人订单");
-                from="WAITING";to="CANCELLED";
-                if(o.get("status").equals(to)) return o;
             } else throw new ApiError.Failure(400,"未知订单操作");
             if (action.equals("start") || action.equals("finish")
                     || (action.equals("arrive") && o.get("quote_id") != null)) {
                 // 先锁订单再锁司机，延迟到达的重复请求应报告状态冲突，不误报定位失效。
-                require(from.equals(locked(id).get("status")),409,"订单状态不允许此操作，请刷新");
+                require(from.equals(prior),409,"订单状态不允许此操作，请刷新");
                 dispatch.validateLocation(o,action);
             }
             // 只有不绑定报价的旧订单允许省略接驾动作。
@@ -275,6 +300,14 @@ public class OrderService {
         dispatch.callback(updated, action);
         return updated;
     }
+    private static long versionOf(Map<String, Object> order) {
+        return ((Number) order.get("version")).longValue();
+    }
+
+    private static void checkVersion(Map<String, Object> lockedOrder, Long expected) {
+        require(expected == null || versionOf(lockedOrder) == expected, 409, "订单已更新，请刷新后再确认");
+    }
+
     public static boolean canCancel(User actor, String status) {
         return switch (status) {
             case "WAITING" -> actor.role().equals("PASSENGER") || actor.role().equals("ADMIN");
