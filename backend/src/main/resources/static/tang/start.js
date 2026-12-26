@@ -74,18 +74,38 @@ export function mount(ui,live=false) {
   narrow.addEventListener('change',()=>{rehome();position()})
   rehome()
   new MutationObserver(rehome).observe(document.body,{attributes:true,subtree:true,attributeFilter:['open']})
-  let model,poseTimer,tipTimer
+  let model,poseTimer,tipTimer,style={},lastTouch=Date.now()
+  const applyStyle=value=>{
+    style=value;model?.dress(value)
+    host.dataset.scale=value.size
+    pic.style.filter='hue-rotate('+({red:0,jade:154,blue:212,purple:271,honey:32}[value.outfit]||0)+'deg)'
+    position()
+  }
+  window.addEventListener('ride-style',e=>applyStyle(e.detail))
+  window.addEventListener('ride-celebrate',e=>{pose('happy');bubble(e.detail)})
+  const touch=()=>{lastTouch=Date.now()}
+  window.addEventListener('pointerdown',touch,{passive:true})
+  window.addEventListener('keydown',touch)
+  setInterval(()=>{
+    if(!document.hidden&&style.motion!==false&&panel.hidden&&Date.now()-lastTouch>60000){
+      pose(Math.random()<.5?'sleep':'stretch');lastTouch=Date.now()
+    }
+  },15000)
   const pose=name=>{
     clearTimeout(poseTimer)
     model?.pose(name)
-    if(['wave','happy'].includes(name))poseTimer=setTimeout(()=>model?.pose('idle'),2300)
+    if(['wave','happy','sleep','stretch','pet'].includes(name))poseTimer=setTimeout(()=>model?.pose('idle'),2300)
   }
   import('./horse.js').then(({horse})=>{
-    model=horse(canvas);canvas.hidden=false;pic.hidden=true;pose('wave')
+    model=horse(canvas);model.dress(style);canvas.hidden=false;pic.hidden=true;pose('wave')
     canvas.addEventListener('webglcontextlost',()=>{canvas.hidden=true;pic.hidden=false})
   }).catch(()=>{pic.hidden=false})
   function bubble(text){
-    if(!panel.hidden||orb.classList.contains('tiny'))return
+    if(!panel.hidden||orb.classList.contains('tiny')||style.hints==='off')return
+    const key='tang.daily.'+ownerId
+    const date=new Date().toDateString()
+    if(style.hints==='daily'&&localStorage.getItem(key)===date)return
+    if(style.hints==='daily')localStorage.setItem(key,date)
     clearTimeout(tipTimer);tip.textContent=text;tip.hidden=false
     tipTimer=setTimeout(()=>tip.hidden=true,4500)
   }
@@ -141,8 +161,24 @@ export function mount(ui,live=false) {
     const clamp=n=>Math.max(-1,Math.min(1,n/220))
     model.look(clamp(e.clientX-r.left-r.width/2),clamp(e.clientY-r.top-r.height/2))
   },{passive:true})
+  let ownerId=''
   const auth=!!(document.querySelector('#appHeader')&&ui.token)
   const api=ui.api
+  if(auth){
+    const dress=btn('换装',()=>location.assign('/account.html#wardrobe'),'pill')
+    $('shortcuts').append(dress)
+    Promise.all([api('/personal/style'),api('/auth/me')]).then(([value,u])=>{
+      ownerId=u.id;applyStyle(value)
+      if(u.role==='DRIVER'&&value.hints!=='off'){
+        const checkRest=async()=>{
+          if(document.hidden || !(await api('/auth/me')).online)return
+          const info=await api('/personal/stats?period=day')
+          if(info.currentSeconds>=7200)bubble('连续在线已满两小时，记得找安全地点休息。')
+        }
+        checkRest().catch(()=>{});setInterval(()=>checkRest().catch(()=>{}),1800000)
+      }
+    }).catch(()=>{})
+  }
   const cloudEnabled=auth&&location.hostname==='127.0.0.1'&&location.port==='8084'
   let cloudReady=false,useCloud=false,cloudOwner=''
   function cloudLabel(){
@@ -244,17 +280,24 @@ export function mount(ui,live=false) {
     if(!orders.length)box.append(el('p','暂时没有可选订单'))
     else box.append(btn('查看全部订单 →',()=>location.assign('/history.html')))
   }
-  async function hydrate(){
+  async function hydrate(ticket){
     const version=++run
     busy=false;$('send').disabled=false;hint()
     const page=location.pathname+'?'+(explicitId()||'')
     if(!auth){$('intro').querySelector('p').textContent='可以问我如何注册、认证或叫车。登录后，还能帮你核对行程和账单。';suggestions();return}
     try{
-      const [user,list]=await Promise.all([api('/auth/me'),api('/order-history?limit=20')])
+      const [user,list]=await Promise.all([api('/auth/me'),ticket?null:api('/order-history?limit=20')])
       if(version!==run)return
       role=user.role
       void loadCloud(user)
       $('human').textContent=role==='ADMIN'?'客服工作台':'人工客服'
+      if(ticket){
+        if(panel.hidden||!$('desk').hidden)return
+        support.watch()
+        if(/^[1-9]\d{0,18}$/.test(ticket.ticket))support.chat({id:ticket.ticket,orderId:ticket.orderId})
+        else support.home()
+        return
+      }
       orders=list.items
       let id=explicitId()
       if(id&&!/^[1-9]\d{0,18}$/.test(id))id=''
@@ -270,12 +313,18 @@ export function mount(ui,live=false) {
       support.watch()
     }catch(e){if(run===version){select('');hint('订单信息暂不可用，请检查当前账号和网络。')}}
   }
-  function opened(yes){
+  function opened(yes,ticket){
     orb.hidden=yes;panel.hidden=!yes;tip.hidden=true;orb.setAttribute('aria-expanded',String(yes))
     const target=yes?$('portrait'):orb
     target.append(pic,canvas);pose('wave')
-    if(yes){support.back();suggestions();void hydrate();$('close').focus({preventScroll:true})}
+    if(yes){support.back();suggestions();void hydrate(ticket);$('close').focus({preventScroll:true})}
     else{support.back();position();orb.focus({preventScroll:true})}
+  }
+  if(auth && location.pathname.endsWith('/inbox.html')){
+    window.addEventListener('ride:open-ticket',e=>{
+      e.preventDefault()
+      opened(true,e.detail)
+    })
   }
   orb.onclick=e=>{if(blockClick&&e.detail){blockClick=false;return}opened(true)}
   $('close').onclick=()=>opened(false)
@@ -336,6 +385,56 @@ export function mount(ui,live=false) {
       box.append(plot,el('small',(plan.length?'金色为规划路线　':'')+'绿色为上报轨迹（可能含接驾）','meta'))
     }catch{/* 部分订单无可用轨迹。 */}
   }
+  const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition
+  if(Recognition){
+    const voice=btn('语音输入',()=>{
+      if(!confirm('将调用浏览器的语音识别服务，可能向其发送音频。识别后请核对再发送。'))return
+      const speech=new Recognition()
+      speech.lang='zh-CN'
+      speech.onresult=e=>{input.value=e.results[0][0].transcript.slice(0,400);input.focus()}
+      speech.onerror=()=>hint('语音识别不可用，请检查麦克风权限或手动输入')
+      speech.onend=()=>{voice.disabled=false;voice.textContent='语音输入'}
+      speech.start();voice.disabled=true;voice.textContent='正在听'
+    },'pill')
+    $('shortcuts').prepend(voice)
+  }
+
+  async function command(q){
+    if(!auth)return
+    if(role==='ADMIN'&&/运营|运力|异常订单|成交额|今天.*(单|收入)|健康|慢请求|待支付订单/.test(q)){
+      const [{stats:s},h]=await Promise.all([api('/operations'),api('/operations/health')])
+      const idle=Math.max(0,s.online-s.busy)
+      const advice=s.waiting>idle?'待接订单多于空闲司机，请按城市核对缺车区域。':s.warnings?'有超时订单，建议先核对派单和支付记录。':'当前未发现全局运力缺口，局部情况请查看供需图。'
+      let note=''
+      if(useCloud&&confirm('允许唐小天将本次问题和当前运营数量（在线、忙碌、待接、超时、待付、取消、下单）发送给智谱生成运营建议吗？')){
+        const ai=await api('/tang/cloud','POST',{question:q,consent:true,operationsConsent:true},{timeout:68000}).catch(()=>null)
+        if(ai?.mode==='cloud')note='智谱建议　'+ai.reply+'\n'
+      }
+      return {text:note+advice+(h.alerts.length?' '+h.alerts.join('。'):''),source:'管理员实时汇总和近五分钟服务指标',
+        rows:[['今日下单',s.total],['今日成交额','¥'+s.gross],['平台净收入','¥'+s.platform_net],['空闲司机',idle],['待接单',s.waiting],['待支付',s.unpaid],['超时预警',s.warnings],['慢请求',h.api.slow]],
+        links:[['查看城市供需','/operations.html#map'],['核对运行指标','/operations.html#health']]}
+    }
+    if(/换装|换衣服|换.*(红色|蓝色|紫色|绿色|金色)|换头像/.test(q)){
+      const color=q.match(/红色|蓝色|紫色|绿色|金色/)?.[0]
+      if(color&&confirm('确认给唐小天换上'+color+'唐装？')){
+        const current=await api('/personal/style')
+        const updated=await api('/personal/style','PUT',{...current,outfit:({红色:'red',蓝色:'blue',紫色:'purple',绿色:'jade',金色:'honey'})[color]})
+        window.dispatchEvent(new CustomEvent('ride-style',{detail:updated}))
+        return {text:'换好啦！',links:[['搭配头饰','/account.html#wardrobe']]}
+      }
+      return {text:'在个人中心挑选喜欢的造型，也可以直接对我说“换蓝色唐装”。',links:[['唐小天换装','/account.html#wardrobe'],['更换头像','/account.html#profileForm']]}
+    }
+    if(role==='PASSENGER'){
+      const dest=q.match(/^(?:帮我|我要|我想)?(?:叫车去|打车去|预约去|去|导航到|前往)(.{1,50})$/)?.[1]
+      if(/^(我要|帮我)?回家$/.test(q)){
+        const home=(await api('/places')).find(p=>p.label==='家')
+        return home?{text:'已找到家的地址。打开路线后再确认叫车。',links:[['填入家的地址','/passenger/?place='+home.id]]}:{text:'还没有保存家的地址。',links:[['设置常用地址','/account.html#places']]}
+      }
+      if(dest)return {text:'先选择匹配的地点，再查看路线、预估费用或预约发单。',links:[['搜索 '+dest,'/passenger/?destination='+encodeURIComponent(dest)]]}
+      if(/预约叫车|预约用车|怎么预约/.test(q))return {text:'选择起终点并预估费用，展开预约叫车，选好发单时间后确认。',links:[['选择路线','/passenger/']]}
+    }
+  }
+
   async function ask(text){
     const q=text.trim().slice(0,400)
     if(!q||busy)return
@@ -345,6 +444,13 @@ export function mount(ui,live=false) {
     const wait=el('div','正在核对…','msg')
     log.append(el('div',q,'msg me'),wait);body.scrollTop=body.scrollHeight;pose('thinking')
     try{
+      const local=await command(q)
+      if(version!==run)return
+      if(local){
+        const message=card(local)
+        wait.replaceWith(message);message.dataset.response='true';pose('happy')
+        return
+      }
       if(auth && /(?:出行|行程|运营)(?:报告|统计|总结)|我的足迹/.test(q) && role!=='ADMIN'){
         const result=await report()
         if(version!==run)return
@@ -409,7 +515,7 @@ export function mount(ui,live=false) {
   },true)
   const payment=document.getElementById('paymentStatus')
   if(payment)new MutationObserver(()=>{
-    if(payment.dataset.state==='SUCCESS'){pose('happy');bubble('支付成功，可以查看账单啦')}
+    if(payment.dataset.state==='SUCCESS'){pose('happy');bubble('支付成功，去行程详情评价这次服务吧！')}
     if(['UNKNOWN','FAILED'].includes(payment.dataset.state)){record('pay');bubble('支付有疑问？我可以帮你核对')}
   }).observe(payment,{attributes:true,attributeFilter:['data-state']})
   let route=location.href
@@ -441,7 +547,10 @@ export function mount(ui,live=false) {
       if(!tipText && !driver && (await api('/auth/me')).role==='PASSENGER' && (await api('/personal/stats')).frequent.length)tipText='有个目的地你常去，要存为常用地址吗？'
       if(!tipText && !(await api('/identity')).avatarId)tipText='要不要选一个喜欢的唐风头像？'
     }
-    if(tipText){pose('happy');bubble(tipText)}
+    if(tipText){
+      if(tipText.includes('生日')){model?.dress({...style,hat:'party'});setTimeout(()=>model?.dress(style),6000)}
+      pose('happy');bubble(tipText)
+    }
   }
   if(auth&&personalPage()){
     const greet=()=>setTimeout(()=>personalGreeting().catch(()=>{}),800)

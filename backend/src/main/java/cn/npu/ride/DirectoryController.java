@@ -67,11 +67,11 @@ public class DirectoryController {
         return documents.read(id);
     }
 
-    public record Feedback(String feedback) {}
+    public record Feedback(String feedback, String applicationId) {}
     @PostMapping("/admin/drivers/{id}/reject")
     public Object reject(@RequestHeader(value="Authorization",required=false) String bearer,@PathVariable long id,
                          @RequestBody Feedback feedback) {
-        return drivers.reject(id,user(bearer,"ADMIN"),feedback.feedback());
+        return drivers.reject(id,user(bearer,"ADMIN"),feedback.feedback(),feedback.applicationId());
     }
 
     @GetMapping("/admin/vehicles")

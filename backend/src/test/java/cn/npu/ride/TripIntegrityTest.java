@@ -355,6 +355,45 @@ class TripIntegrityTest extends CachedRouteFixture {
     }
 
     @Test
+    void meterFiltersRapidRoundTripButPreservesFastProgress() {
+        long id = startRide();
+        var start = backdate(id);
+        point(id,2,false,start.plusSeconds(1));
+        point(id,3,true,start.plusSeconds(2));
+        assertEquals(0,meter.read(id).distanceMeters());
+        assertEquals(2,db.queryForObject("SELECT COUNT(*) FROM t_driver_location WHERE order_id=?",
+                Integer.class,Long.toString(id)));
+        // 跳出再折返后的连续前进仍计入。原始轨迹全部保留，只有孤立的折返点不计费。
+        point(id,4,false,start.plusSeconds(3));
+        point(id,5,false,start.plusSeconds(4));
+        long direct = com.rh.common.geo.GeoMath.distanceMetersRounded(ROUTE.originLng().doubleValue(),
+                ROUTE.originLat().doubleValue(),ROUTE.destLng().doubleValue(),ROUTE.destLat().doubleValue());
+        assertEquals(direct,meter.read(id).distanceMeters());
+        orders.interrupt(admin(),id,5,"核对跳点");
+        var bill = meter.read(id);
+        assertEquals(5,bill.samples());
+        assertEquals(5L,bill.lastSeq());
+        assertEquals(direct,bill.distanceMeters());
+        assertEquals(bill.amount(),orders.detail(passenger,id).get("amount"));
+        assertEquals(bill,meter.read(id));
+    }
+
+    @Test
+    void meterKeepsLongReturnTrip() {
+        long id = startRide();
+        var start = backdate(id);
+        point(id,2,false,start.plusSeconds(120));
+        point(id,3,true,start.plusSeconds(240));
+        var traveled = meter.read(id).distanceMeters();
+        assertTrue(traveled>2500 && traveled<2800);
+        // 8084 已标记的模拟行程允许加速折返。
+        db.update("INSERT INTO ride_simulations(order_id) VALUES (?)",id);
+        point(id,4,false,start.plusSeconds(241));
+        point(id,5,true,start.plusSeconds(242));
+        assertEquals(2 * traveled, meter.read(id).distanceMeters(), 1.0);
+    }
+
+    @Test
     void interruptedRideStopsAtLastReceivedPointInsteadOfAdminReviewTime() {
         long id = startRide();
         var start = backdate(id);

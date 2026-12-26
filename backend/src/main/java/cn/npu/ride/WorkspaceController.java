@@ -34,13 +34,15 @@ public class WorkspaceController {
 
     @GetMapping("/inbox")
     public Object messages(@RequestHeader("Authorization") String a,@RequestParam(required=false) Long before,
-                           @RequestParam(defaultValue="false") boolean unread,@RequestParam(defaultValue="20") int size) {
-        return inbox.page(auth.user(a).id(),before,unread,size);
+                           @RequestParam(defaultValue="false") boolean unread,@RequestParam(defaultValue="20") int size,
+                           @RequestParam(defaultValue="") String q,@RequestParam(defaultValue="ALL") String category) {
+        return inbox.page(auth.user(a).id(),before,unread,size,q,category);
     }
     @PostMapping("/inbox/{id}/read")
     public Object read(@RequestHeader("Authorization") String a,@PathVariable long id,
-                       @RequestParam(defaultValue="false") boolean through) {
-        return Map.of("count",inbox.read(auth.user(a).id(),id,through));
+                       @RequestParam(defaultValue="false") boolean through,
+                       @RequestParam(defaultValue="") String q,@RequestParam(defaultValue="ALL") String category) {
+        return Map.of("count",inbox.read(auth.user(a).id(),id,through,q,category));
     }
 
     public record Guide(Long id,@NotBlank @Size(max=32) String category,@NotBlank @Size(max=90) String title,

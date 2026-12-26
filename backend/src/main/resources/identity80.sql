@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS ride_images (
 );
 CREATE TABLE IF NOT EXISTS driver_applications (
  driver_id BIGINT PRIMARY KEY,
+ application_id VARCHAR(36),
  real_name VARCHAR(40) NOT NULL, identity_number VARBINARY(160) NOT NULL,
  licence_number VARBINARY(160) NOT NULL, registration_number VARBINARY(160) NOT NULL,
  identity_expiry DATE NOT NULL, licence_expiry DATE NOT NULL, registration_expiry DATE NOT NULL,
@@ -68,4 +69,14 @@ CREATE TABLE IF NOT EXISTS ride_vehicles (
 CREATE TABLE IF NOT EXISTS ride_vehicle_changes (
  id BIGINT AUTO_INCREMENT PRIMARY KEY, plate_no VARCHAR(10) NOT NULL, actor_id BIGINT,
  action_type VARCHAR(16) NOT NULL, details VARCHAR(400) NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS ride_simulations (
+ order_id BIGINT PRIMARY KEY, FOREIGN KEY(order_id) REFERENCES ride_orders(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS ride_style (
+ user_id BIGINT PRIMARY KEY, theme VARCHAR(12) NOT NULL, outfit VARCHAR(12) NOT NULL,
+ hat VARCHAR(12) NOT NULL, motion BOOLEAN NOT NULL, size_mode VARCHAR(12) NOT NULL,
+ hints VARCHAR(12) NOT NULL, medal VARCHAR(20) NOT NULL,
+ FOREIGN KEY(user_id) REFERENCES ride_users(id) ON DELETE CASCADE
 );

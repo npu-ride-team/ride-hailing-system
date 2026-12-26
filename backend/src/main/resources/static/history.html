@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>订单记录 - 行间</title>
     <link rel="stylesheet" href="/app.css?v=20261221b" />
-    <link rel="stylesheet" href="/history.css?v=20261223a" />
+    <link rel="stylesheet" href="/history.css?v=20261226c" />
   </head>
   <body>
     <header id="appHeader" hidden></header>
@@ -95,6 +95,10 @@
             <form method="dialog"><button class="plain" autofocus>关闭</button></form>
           </div>
           <p id="detailStatus" role="status"></p>
+          <details id="orderTrace" hidden>
+            <summary>全链路追踪</summary>
+            <div id="traceBody"></div>
+          </details>
           <dl id="historyFacts"></dl>
           <details id="historyShare" hidden>
             <summary>分享行程摘要</summary>
@@ -132,6 +136,6 @@
       </section>
     </main>
     <script src="/ui.js?v=20261221b"></script>
-    <script src="/history.js?v=20261226a"></script>
+    <script src="/history.js?v=20261226c"></script>
   </body>
 </html>

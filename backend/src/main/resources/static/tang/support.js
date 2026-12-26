@@ -140,5 +140,5 @@ export function mountDesk({$,api,el,btn,hint,myself,live,panel,orb,bubble,pose})
     }
     void refresh();timer=setInterval(refresh,3000)
   }
-  return {back,home,watch}
+  return {back,home,watch,chat}
 }

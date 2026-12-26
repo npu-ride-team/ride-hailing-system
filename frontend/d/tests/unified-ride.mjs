@@ -51,7 +51,7 @@ export async function unifiedRide({ rider, driver, admin, password, adminPasswor
   await rider.click('#appHeader a[href="/finance.html"]')
   await rider.waitForSelector('#balance dt')
   assert.equal(await rider.locator('#checkout:visible, #queryForm').count(), 0)
-  await rider.selectOption('#preferenceForm [name=channel]', 'WECHAT')
+  await rider.check('#preferenceForm [value=WECHAT]')
   await rider.click('#preferenceForm button[type=submit]')
   await waitText(rider, '#balance', '微信')
   await rider.click('#privacyToggle')
@@ -118,6 +118,13 @@ export async function unifiedRide({ rider, driver, admin, password, adminPasswor
   await driver.click('#use-gps')
   await waitText(driver, '.location [role=status]', '已上报设备位置')
   await shot(driver, 'unified-driver-ready')
+  if(!demo){
+    await admin.goto(url+'/operations.html#map')
+    await waitText(admin,'#geoTotals','空闲 1')
+    await admin.locator('#hotspots button').first().click()
+    await waitText(admin,'#mapLegend','空闲 1')
+    await shot(admin,'active-supply')
+  }
   // 在钱包页也必须收到提醒，回工作台仍可接这笔订单。
   await driver.click('#appHeader a[href="/finance.html"]')
   await driver.waitForSelector('#balance dt')

@@ -23,7 +23,8 @@ test('乘客支付丢失响应，刷新后只查账，手动重试复用原键�
     if (!network) throw Error('断线')
     if (path === '/auth/me') return { id: 12, role: 'PASSENGER' }
     if (path === '/finance/wallet') return { balance: 20, default_channel: 'WECHAT' }
-    if (path === '/finance/summary') return {}
+    if (path.startsWith('/finance/passenger-statement?'))
+      return { items: [], total: 0, page: 1, size: 12, paid: 0, refunded: 0, net: 0, openCount: 0 }
     if (path.startsWith('/finance/ledger?')) return { items: [], total: 0, page: 1, size: 12 }
     if (path === '/finance/orders/15/checkout') {
       return {
@@ -59,7 +60,9 @@ test('乘客支付丢失响应，刷新后只查账，手动重试复用原键�
   })
   async function open() {
     document.documentElement.innerHTML = template
-    await import('../../../backend/src/main/resources/static/finance.js')
+    const scripts = ['wallet-book.js','finance.js'].map(name =>
+      readFileSync(resolve('../../backend/src/main/resources/static',name),'utf8')).join('\n')
+    new Function(scripts)()
     await vi.waitFor(() => expect(get('paymentStatus').dataset.state).toBe('UNPAID'))
   }
   await open()

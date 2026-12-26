@@ -160,13 +160,15 @@ desk.start(async user=>{
     form(byId('stop'),f=>confirm('提前结束将停止计费、释放司机并保留本次原因，确认继续？') &&
       post('/interrupt',{version:order.version,reason:f.reason}));
   }
-  if(data.reviews.length) {
-    const r=data.reviews[0];
-    byId('reviewPanel').hidden=false;
-    byId('review').hidden=true;
-    byId('rating').append(el('strong','★'.repeat(r.rating)+'　'+r.rating+' 星'),el('p',r.comment_text));
-  } else if(user.role==='PASSENGER' && order.status==='PAID') {
-    byId('reviewPanel').hidden=false;
+  for(const [label,rows] of [['乘客评价',data.reviews],['司机评价',data.driverReviews||[]]]){
+    for(const r of rows){
+      byId('reviewPanel').hidden=false;
+      byId('rating').append(el('strong',label+'　'+'★'.repeat(r.rating)),el('p',r.comment_text));
+    }
+  }
+  byId('review').hidden=true;
+  if(!admin && order.status==='PAID' && !(user.role==='PASSENGER'?data.reviews:data.driverReviews)?.length){
+    byId('reviewPanel').hidden=byId('review').hidden=false;
     form(byId('review'),f=>post('/review',{...f,rating:Number(f.rating)}));
   }
   for(const item of data.cases) {

@@ -65,6 +65,7 @@ desk.start(async user => {
   }
   function closeEditors() {
     ++request;
+    clearImpact();
     current = null;
     byId('area').hidden = byId('tariff').hidden = true;
   }
@@ -187,6 +188,7 @@ desk.start(async user => {
     select.replaceChildren(...c.services.map(s => new Option(types[s.vehicleType], s.vehicleType)));
     if (vehicleType) select.value = vehicleType;
     function fill() {
+      clearImpact();
       const service = c.services.find(s => s.vehicleType === select.value);
       for (const k of priceKeys) rule.elements[k].value = service.version ? service[k] : rule.elements[k].defaultValue;
       publishEnabled.checked = !service.version || service.enabled;
@@ -218,7 +220,55 @@ desk.start(async user => {
   let previewVersion = 0;
   rule.oninput = () => {
     ++previewVersion;
+    clearImpact();
     byId('prediction').textContent = '';
+  };
+  let impactVersion = 0;
+  function clearImpact() {
+    ++impactVersion;
+    byId('impactStatus').textContent = '';
+    byId('impactResult').hidden = true;
+    byId('simulateImpact').disabled = false;
+  }
+  byId('impactLimit').onchange = clearImpact;
+  byId('simulateImpact').onclick = async () => {
+    if (!current || !priceInputs.every(label => label.querySelector('input').reportValidity())) return;
+    clearImpact();
+    const version = impactVersion;
+    const button = byId('simulateImpact'), status = byId('impactStatus');
+    const proposal = values().rule;
+    const selection = current.name + '　' + types[proposal.vehicleType];
+    button.disabled = true;
+    status.textContent = '正在按新价格逐单试算…';
+    try {
+      const data = await api('/pricing/impact','POST',{rule:proposal,limit:Number(byId('impactLimit').value)});
+      if (version !== impactVersion) return;
+      if (!data.count) {
+        status.textContent = selection + ' 暂无历史账单，可使用上方的单程试算。';
+        return;
+      }
+      status.textContent = selection + '　共对比 ' + data.count + ' 笔账单';
+      const bar = byId('impactBar'), counts = byId('impactCounts');
+      bar.replaceChildren();
+      counts.replaceChildren();
+      for (const [key,label] of [['lower','降价'],['same','不变'],['higher','涨价']]) {
+        const part = el('span',null,key);
+        part.style.flexGrow = data[key];
+        bar.append(part);
+        counts.append(el('span',label + ' ' + data[key] + ' 单',key));
+      }
+      const rows = [['passenger','乘客应付'],['driver','司机分账'],['platform','平台分账']].map(([key,label]) => {
+        const before = data.historical[key], after = data.proposed[key];
+        const delta = Math.round(after * 100) - Math.round(before * 100);
+        return [label,money(before),money(after),(delta > 0 ? '+' : delta < 0 ? '−' : '') + money(Math.abs(delta) / 100)];
+      });
+      ui.table('impactTotals',['项目','原账单','拟定价格','变化'],rows);
+      byId('impactResult').hidden = false;
+    } catch (e) {
+      if (version === impactVersion) status.textContent = '试算失败，请重试。' + e.message;
+    } finally {
+      if (version === impactVersion) button.disabled = false;
+    }
   };
   byId('preview').onclick = () => run(async () => {
     if (!rule.reportValidity()) return;

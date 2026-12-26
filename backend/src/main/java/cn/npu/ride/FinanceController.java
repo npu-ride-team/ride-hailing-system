@@ -43,6 +43,15 @@ public class FinanceController {
     @PostMapping("/orders/{id}/payments") public Object pay(@RequestHeader(value="Authorization",required=false)String a,@PathVariable long id,@Valid @RequestBody Pay r){return money.pay(auth.user(a),id,r.requestKey(),r.channel(),r.outcome());}
     @GetMapping("/orders/{id}/payments") public Object payments(@RequestHeader(value="Authorization",required=false)String a,@PathVariable long id){return money.payments(auth.user(a),id);}
     @PostMapping("/payments/{id}/resolve") public Object resolve(@RequestHeader(value="Authorization",required=false)String a,@PathVariable String id,@Valid @RequestBody Decision r){return money.resolve(auth.user(a),id,r.approved(),r.password());}
+    public record WithdrawalLookup(@NotBlank @Size(max=80) String requestKey) {}
+
+    // 仅查询，使用请求体以免请求键进入 URL 和访问日志。
+    @PostMapping("/withdrawals/lookup")
+    public Object lookup(@RequestHeader(value="Authorization",required=false) String token,
+                         @Valid @RequestBody WithdrawalLookup request) {
+        return money.lookupWithdrawal(auth.user(token),request.requestKey());
+    }
+
     @PostMapping("/withdrawals") public Object withdraw(@RequestHeader(value="Authorization",required=false)String a,@Valid @RequestBody Withdrawal r){return money.withdraw(auth.user(a),r.amount(),r.accountLabel(),r.requestKey(),r.password());}
     @PostMapping("/withdrawals/{id}/review")
     public Object review(@RequestHeader(value="Authorization",required=false) String token,

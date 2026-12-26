@@ -49,7 +49,11 @@ public class LocationController {
                         request.lat(),
                         request.accuracyM(),
                         parseTime(request.collectedAt()),
-                        request.seq()));
+                        request.seq(),
+                        auth.sessionRef(),
+                        request.source(),
+                        request.reporterId(),
+                        Boolean.TRUE.equals(request.takeover())));
 
         // 只为当前司机、当前会话、服务端确认归属且成功写入的轨迹续期。
         if (result.accepted() && result.onTrip()) {

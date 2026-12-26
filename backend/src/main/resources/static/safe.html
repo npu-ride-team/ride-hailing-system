@@ -1,0 +1,18 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>行间行程分享</title>
+<style>body{font:16px/1.8 system-ui;background:#f8f6f3;color:#173240;margin:12vh auto;max-width:480px;padding:18px}main{background:white;padding:32px;border-radius:24px}b{color:#ac4128}h1{font-size:27px}</style>
+<main><b>行间　安全分享</b><h1>正在读取行程</h1><p></p><small>每 15 秒刷新，仅显示所在城市和行程状态。</small></main>
+<script>
+const key=location.hash.slice(1)
+history.replaceState(null,'',location.pathname)
+async function refresh(){
+ const title=document.querySelector('h1'),time=document.querySelector('p')
+ try{
+  const r=await fetch('/api/travel/shared',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({secret:key}),cache:'no-store'})
+  if(!r.ok)throw Error(r.status===404?'链接已失效或行程已结束':'暂时无法更新')
+  const d=await r.json()
+  title.textContent=d.city+'　'+({WAITING:'等待接单',ACCEPTED:'已接单',PICKING_UP:'接驾中',ARRIVED:'司机已到',IN_PROGRESS:'行程中'})[d.status]
+  time.textContent='分享有效至 '+new Date(d.until_ms).toLocaleTimeString()
+ }catch(e){title.textContent=e.message;time.textContent=''}
+}
+refresh();setInterval(refresh,15000)
+</script></html>

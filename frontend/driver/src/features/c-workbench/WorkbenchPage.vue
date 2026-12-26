@@ -1,4 +1,10 @@
 <script setup lang="ts">
+import OrderHall from './OrderHall.vue';
+const driving=ref(sessionStorage.getItem('ride.driving')==='yes');
+function focusDrive(){
+  driving.value=!driving.value;
+  sessionStorage.setItem('ride.driving',driving.value?'yes':'no');
+}
 import { displayStop } from '@rh/tokens';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
@@ -208,7 +214,7 @@ async function onPrimary() {
 </script>
 
 <template>
-  <div class="page road-view">
+  <div class="page road-view" :class="{driving:driving&&workbench.order}">
     <MapCanvas
       v-if="position.current || targetPoint"
       class="map"
@@ -226,6 +232,7 @@ async function onPrimary() {
 
     <section class="controls">
       <div class="row heading">
+        <button v-if="workbench.order" class="locate" @click="focusDrive">{{driving?'退出驾驶':'驾驶模式'}}</button>
         <h1 class="title"><RhIcon name="car" /> {{ workbench.order ? '当前行程' : '今日出车' }}</h1>
         <button class="locate" :disabled="workbench.loading || workbench.actionPending" @click="workbench.refresh()">
           {{ workbench.loading ? '刷新中…' : '刷新订单' }}
@@ -256,10 +263,18 @@ async function onPrimary() {
         </button>
       </div>
       <DevicePosition v-if="!workbench.order" @update="loadRoute" />
-      <button v-if="backgroundLabel" class="row balance" :aria-expanded="showBackground" @click="showBackground = !showBackground">
+      <p v-if="workbench.taskError" role="alert" class="muted">
+        暂时无法获取新派单，{{ workbench.taskError }}
+        <button class="locate" @click="workbench.refresh()">重新获取派单</button>
+      </p>
+      <p v-if="workbench.backgroundError" role="alert" class="muted">
+        收款列表暂不可用，{{ workbench.backgroundError }}
+        <button class="locate" @click="workbench.refreshBackground()">重新加载收款列表</button>
+      </p>
+      <button v-else-if="backgroundLabel" class="row balance" :aria-expanded="showBackground" @click="showBackground = !showBackground">
         {{ backgroundLabel }}<span>{{ showBackground ? '收起' : '查看' }}</span>
       </button>
-      <div v-if="showBackground && visibleBills.length" class="background-list">
+      <div v-if="!workbench.backgroundError && showBackground && visibleBills.length" class="background-list">
         <div v-for="o in visibleBills" :key="o.orderId" :data-order-id="o.orderId">
           <div class="row">
             <a v-if="integrated" :href="'/history.html?orderId=' + o.orderId + '#detail'">订单 {{ o.orderId }}</a>
@@ -296,6 +311,7 @@ async function onPrimary() {
           </RhButton>
         </template>
         <template v-else-if="workbench.phase === 'IDLE'">
+          <OrderHall v-if="integrated" />
           <RhButton type="ghost" :disabled="position.sending" :loading="workbench.actionPending" @click="workbench.goOffline()">收车</RhButton>
         </template>
         <!-- 有订单 -->
@@ -468,4 +484,11 @@ async function onPrimary() {
   justify-content: space-between;
 }
 .dock__title { margin: 0; font-size: 16px; font-weight: 600; }
+</style>
+
+<style scoped>
+.driving .order-tips,.driving .dock__order-head small{display:none}
+.driving #driver-primary{font-size:24px;min-height:76px}
+.driving .dock__title,.driving :deep(.rh-stops){font-size:21px;line-height:1.45}
+.driving .dock__order{border-left:5px solid #15826d;padding-left:12px}
 </style>

@@ -6,6 +6,8 @@
     <title>支付与钱包 - 行间联调工作台</title>
     <link rel="stylesheet" href="/app.css?v=20261221b" />
     <link rel="stylesheet" href="/finance.css?v=20261226split1" />
+    <link rel="stylesheet" href="/earnings.css?v=2">
+    <link rel="stylesheet" href="/wallet-book.css?v=2">
   </head>
   <body>
     <header id="appHeader" hidden></header>
@@ -93,7 +95,9 @@
             <p id="billDetail" class="muted"></p>
             <a id="reportLink" hidden>查看行程单与支付凭证</a>
             <p id="paymentStatus" role="status">输入订单编号，核对账单后付款。</p>
+            <strong id="netPaid"></strong>
             <p id="receipt" class="muted"></p>
+            <a href="/finance.html" id="backToWallet">返回钱包</a>
           </div>
           <form id="paymentForm">
             <div class="inline">
@@ -113,7 +117,7 @@
                 </select>
               </label>
               <label>
-                模拟支付结果
+                教学支付结果
                 <select name="outcome" required>
                   <option value="SUCCESS">成功</option>
                   <option value="FAILURE">失败</option>
@@ -129,17 +133,29 @@
             <h2 id="walletTitle">我的钱包</h2>
             <span id="financeAssistant" data-assistant-dock></span>
             <a id="walletAction" hidden></a>
-            <button id="refresh" class="secondary">刷新余额与流水</button>
+            <span id="walletTime" role="status"></span>
+            <button id="refresh" class="secondary" aria-label="刷新余额与流水">刷新</button>
           </div>
           <div class="wallet-hero">
             <button type="button" id="privacyToggle" aria-label="隐藏余额" title="隐藏余额" aria-pressed="false">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12Q12 -2 22 12Q12 26 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M3 3L21 21"/></svg>
             </button>
             <dl id="balance"></dl>
+            <div id="walletSummary"></div>
+            <div id="walletLinks"><a href="#cashBinding" id="cashJump" hidden>绑定收款账户</a></div>
           </div>
         </article>
+        <section id="earnings" hidden>
+          <div class="section-title"><h2>本期净收入</h2>
+            <select id="earnDays" aria-label="收入统计周期"><option value="7">近 7 天</option><option value="30">近 30 天</option></select>
+          </div>
+          <div id="earnSummary" role="status"></div>
+          <div class="earn-chart"><div id="earnBars"></div></div>
+          <div id="earnDay" role="status"></div>
+          <p class="muted">按北京时间统计。净收入为分账减去退款扣回，可提现余额已扣除冻结和退款预留。</p>
+        </section>
         <article id="driverSplits" hidden>
-          <div class="section-title"><h2>每单收入</h2><span class="muted">司机净收入已扣除平台服务费及司机承担的退款</span></div>
+          <div class="section-title"><span class="muted">净收入已扣除平台服务费及司机承担的退款</span></div>
           <div id="driverSplitRows" class="split-list"></div>
           <div id="driverSplitPages" class="finance-page"></div>
         </article>
@@ -176,16 +192,37 @@
           <p class="muted">系统每 30 秒核对未决支付和在途退款。支付超过 15 分钟、退款超过 24 小时会通知管理员。余额差异需核对原始流水。</p>
         </article>
         <div class="columns">
-          <section>
+          <section id="books">
+            <div id="bookNav" role="group" aria-label="钱包栏目" hidden></div>
+            <article id="statement" hidden>
+              <form class="book-query" id="statementFilter">
+                <select name="status" aria-label="账单状态">
+                  <option value="ALL">全部账单</option><option value="OPEN">待付款或待确认</option><option value="REFUND">有退款记录</option>
+                </select>
+                <input name="orderId" placeholder="按订单号查找" aria-label="行程订单号" inputmode="numeric" pattern="[1-9][0-9]{0,18}">
+                <button>查询</button><button type="reset" class="plain">重置</button>
+              </form>
+              <div id="statementRows" aria-live="polite"></div>
+              <div id="statementPages" class="finance-page"></div>
+            </article>
             <article id="ledgerPanel">
-              <h2>资金流水</h2>
+              <form id="ledgerFilter" class="book-query">
+                <select name="direction" aria-label="余额变动方向">
+                  <option value="ALL">全部变动</option><option value="IN">余额增加</option><option value="OUT">余额减少</option>
+                </select>
+                <input type="date" name="from" aria-label="开始日期">
+                <input type="date" name="to" aria-label="截止日期">
+                <input name="orderId" placeholder="订单号" aria-label="流水订单号" inputmode="numeric" pattern="[1-9][0-9]{0,18}">
+                <button>查询</button><button type="reset" class="plain">重置</button>
+              </form>
+              <div id="ledgerTotals" role="status"></div>
               <div id="ledger"></div>
               <div class="finance-page" id="ledgerPages"></div>
             </article>
             <article id="withdrawalPanel">
               <div class="section-title">
                 <h2>提现记录</h2>
-                <button id="withdrawals" class="secondary">刷新提现记录</button>
+                <button id="withdrawals" class="secondary">刷新进度</button>
               </div>
               <form id="withdrawalFilter" class="inline">
                 <label>处理状态
@@ -203,15 +240,11 @@
               </form>
               <div id="withdrawalList"></div>
               <div class="finance-page" id="withdrawalPages"></div>
-              <p class="muted">教学提现预计在申请后 24 小时内审核到账，驳回后解冻。可横向滚动查看审核意见。</p>
+              <p class="muted">预计 24 小时内审核。驳回后金额会退回可用余额。</p>
             </article>
             <article id="resultPanel" hidden>
               <h2>操作结果</h2>
               <p id="resultText" role="status">暂无操作</p>
-              <details>
-                <summary>查看原始记录</summary>
-                <pre id="result"></pre>
-              </details>
             </article>
           </section>
           <section id="forms"></section>
@@ -219,8 +252,10 @@
       </section>
     </main>
     <footer>本地联调使用教学模拟支付，不会扣除或转出真实资金</footer>
-    <script src="/ui.js?v=20261221b"></script>
+    <script src="/ui.js?v=wallet4"></script>
     <script src="/finance-admin.js?v=20261226split1"></script>
-    <script src="/finance.js?v=20261226split1"></script>
+    <script src="/earnings.js?v=2"></script>
+    <script src="/wallet-book.js?v=2"></script>
+    <script src="/finance.js?v=wallet5"></script>
   </body>
 </html>

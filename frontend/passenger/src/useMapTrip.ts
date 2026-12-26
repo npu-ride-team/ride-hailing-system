@@ -1,5 +1,5 @@
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue';
-import { get, humanize } from '@rh/api';
+import { http, get, humanize } from '@rh/api';
 import type { LocateResult } from '@rh/map';
 import type { PlaceItem, RouteInfo } from './useBooking';
 import { checkStops, isAmapRoute, locationMessages, locationProblem, locationTtl, validCoordinates, validPlace } from './places';
@@ -7,6 +7,9 @@ import { checkStops, isAmapRoute, locationMessages, locationProblem, locationTtl
 const emptyStart = (): PlaceItem => ({ name: '', address: '', lat: '', lng: '' });
 
 export function useMapTrip(locate: () => Promise<LocateResult>) {
+  const via=ref<PlaceItem[]>([]);
+  const viaCity=ref('');
+  const adding=ref(false);
   const routeMode=ref('0');
   const origin = ref<PlaceItem>(emptyStart());
   const destination = ref<PlaceItem | null>(null);
@@ -57,11 +60,21 @@ export function useMapTrip(locate: () => Promise<LocateResult>) {
     routing.value = true;
     try {
       checkStops(origin.value, dest);
-      const route = await get<RouteInfo>('/api/route', {
+      const stops=[origin.value,...via.value,dest];
+      const legs=await Promise.all(stops.slice(1).map((dest,i)=>{
+        const origin={value:stops[i]};
+        checkStops(origin.value,dest);
+        return get<RouteInfo>('/api/route', {
         originLng: Number(origin.value.lng), originLat: Number(origin.value.lat),
         destLng: Number(dest.lng), destLat: Number(dest.lat),
         ...(routeMode.value==='0'?{}:{strategy:routeMode.value}),
       });
+      }));
+      if (attempt !== routeAttempt) return;
+      const route=legs.length===1?legs[0]:(await http.get<{data:RouteInfo}>('/api/travel/via',{
+        params:{city:viaCity.value,legs:legs.map(l=>l.routeId).join(',')},
+        headers:{Authorization:'Bearer '+sessionStorage.getItem('ride.token')}
+      })).data.data;
       if (attempt !== routeAttempt) return;
       if (!isAmapRoute(route)) throw Error('未取得有效高德路线，请检查地图服务并选择相距 0.1 至 200 公里的地点。');
       routeInfo.value = route;
@@ -120,7 +133,8 @@ export function useMapTrip(locate: () => Promise<LocateResult>) {
   watch(keyword, clearResults, { flush: 'sync' });
   watch(sheetVisible, open => { if (!open) clearResults(); });
 
-  async function openSearch(start: boolean) {
+  async function openSearch(start: boolean,waypoint=false) {
+    adding.value=waypoint;
     editingOrigin.value = start;
     clearResults();
     keyword.value = '';
@@ -152,6 +166,10 @@ export function useMapTrip(locate: () => Promise<LocateResult>) {
   }
 
   function pick(place: PlaceItem) {
+    if(adding.value && sheetVisible.value){
+      if(via.value.length<3)via.value.push(place);
+      adding.value=false;sheetVisible.value=false;void planRoute();return;
+    }
     const start = editingOrigin.value ? place : origin.value;
     const end = editingOrigin.value ? destination.value : place;
     if (validPlace(start) && end) {
@@ -178,6 +196,7 @@ export function useMapTrip(locate: () => Promise<LocateResult>) {
   }
 
   function clearDestination() {
+    via.value=[];
     destination.value = null;
     clearPlan();
   }
@@ -194,7 +213,7 @@ export function useMapTrip(locate: () => Promise<LocateResult>) {
 
   onUnmounted(resetMap);
 
-  return { origin, destination, hasOrigin, center, routeInfo, routing, locating, locationHint, routeHint,
+  return { via,viaCity,adding,origin, destination, hasOrigin, center, routeInfo, routing, locating, locationHint, routeHint,
     editingOrigin, keyword, searchInput, results, searching, searchHint, sheetVisible,
     routeMode, resetMap, relocate, openSearch, search, pick, swapStops, planRoute, clearDestination };
 }

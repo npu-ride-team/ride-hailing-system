@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { displayStop } from '@rh/tokens';
-import { computed, ref, watch, nextTick } from 'vue';
+import { computed, ref, watch, onUnmounted, nextTick } from 'vue';
 import { MapCanvas, locate, amapConfigured } from '@rh/map';
 import { RhButton, RhIcon, RhSheet, RhStops } from '@rh/ui-mobile';
 import { formatDistance, formatDuration } from '@rh/tokens';
@@ -15,13 +15,55 @@ const integrated = import.meta.env.BASE_URL === '/passenger/';
 const mapConfigured = amapConfigured();
 const mapUnavailable = ref(!mapConfigured);
 
-const { origin, destination, hasOrigin, center, routeInfo, routing, locating, locationHint, routeHint,
+const { via,viaCity,adding,origin, destination, hasOrigin, center, routeInfo, routing, locating, locationHint, routeHint,
   editingOrigin, keyword, searchInput, results, searching, searchHint, sheetVisible, resetMap,
   routeMode, relocate, openSearch, search, pick, swapStops, planRoute, clearDestination } = useMapTrip(locate);
 const {
   passenger, hasSession, busy, error, syncError, cities, city, vehicles, vehicle, fares, quote, current, unpaid, waitingPlan,
-  dispatchHint, cancelledByOther, track, canBook, login, logout, restore, refresh, estimate, orderAction, reloadFares, changeCity, saved,savePlace,removePlace,
+  request,usePin,due,reservations,scheduleList,dispatchHint, cancelledByOther, track, canBook, login, logout, restore, refresh, estimate, orderAction, reloadFares, changeCity, saved,savePlace,removePlace,
 } = useBooking(routeInfo, origin, destination, integrated ? routeMode : undefined);
+const pin=ref(''),shareLink=ref(''),extraHint=ref('');
+const cells=ref<{lng:number;lat:number;idle:number}[]>([]);
+const nearby=computed(()=>cells.value.filter(c=>hasOrigin.value&&Math.hypot((c.lng-center.value[0])*92,(c.lat-center.value[1])*111)<5));
+async function safety(action:string){
+  const id=current.value?.id;
+  if(!id)return;
+  try{
+    const data=await request<{pin?:string;secret?:string}>('travel/'+id+'/'+action,{});
+    if(current.value?.id!==id)return;
+    if(action.startsWith('pin'))pin.value=data.pin||'';
+    else shareLink.value=data.secret?location.origin+'/safe.html#'+data.secret:'';
+    extraHint.value=action.endsWith('revoke=true')?'分享已撤销':'';
+  }catch(e){extraHint.value=String(e)}
+}
+async function extras(){
+  const code=city.value,uid=passenger.value?.id;
+  if(!passenger.value||!code)return;
+  if(!current.value)await scheduleList().catch(()=>{});
+  if(!current.value||current.value.status==='WAITING'){
+    const rows=await request<typeof cells.value>('travel/area?city='+encodeURIComponent(code)).catch(()=>[]);
+    if(city.value===code&&passenger.value?.id===uid)cells.value=rows;
+  }
+}
+watch([city,passenger],()=>{cells.value=[];viaCity.value=city.value;reservations.value=[];void extras()},{immediate:true});
+watch(()=>[current.value?.id,current.value?.status].join('/'),()=>{
+  pin.value='';shareLink.value='';extraHint.value='';void safety('pin');void extras();
+},{immediate:true});
+const extraTimer=setInterval(()=>{if(!document.hidden)void extras()},15000);
+onUnmounted(()=>clearInterval(extraTimer));
+let requested=new URLSearchParams(location.search).get('destination')?.slice(0,50)
+watch([passenger,busy,city,current],async()=>{
+  if(!requested||!passenger.value||busy.value||!city.value||current.value)return
+  const query=requested;requested=undefined
+  history.replaceState(null,'',location.pathname)
+  await openSearch(false);keyword.value=query;await search(cityName.value)
+})
+const pickupEstimate=computed(()=>{
+  const o=current.value,fix=lastFix.value
+  if(!fix||!o||!['ACCEPTED','PICKING_UP'].includes(o.status)||o.origin_lng==null||o.origin_lat==null)return ''
+  const km=Math.hypot((Number(fix.lng)-o.origin_lng)*92,(Number(fix.lat)-o.origin_lat)*111)
+  return '距上车点直线约 '+km.toFixed(1)+' 公里，按时速 25 公里估计约 '+Math.max(1,Math.ceil(km*2.4))+' 分钟，未计路况'
+})
 const searchCity=ref('');
 const foundCities=computed(()=>cities.value.filter(c=>(c.code+c.name).toLowerCase().includes(searchCity.value.trim().toLowerCase())));
 const cityPlaces=computed(()=>saved.value.filter(p=>p.city_code===city.value));
@@ -93,10 +135,12 @@ const markers = computed(() => {
   const points = hasOrigin.value ? [{ id: 'start', lng: center.value[0], lat: center.value[1], label: '上车点　' + origin.value.name, kind: 'pickup' }] : [];
   const dest = destination.value;
   if (dest) points.push({ id: 'end', lng: Number(dest.lng), lat: Number(dest.lat), label: '下车点　' + dest.name, kind: 'dest' });
+  via.value.forEach((p,i)=>points.push({id:'via'+i,lng:+p.lng,lat:+p.lat,label:'途经 '+p.name,kind:'dest'}));
+  nearby.value.forEach((p,i)=>points.push({id:'near'+i,lng:p.lng,lat:p.lat,label:p.idle+' 辆空闲车（区域）',kind:'driver'}));
   return points;
 });
 const diagramMarkers = computed(() => markers.value.map(point => ({
-  ...point, label: point.kind === 'pickup' ? '上车点' : point.kind === 'dest' ? '目的地' : '司机上报',
+  ...point, label: point.id.startsWith('near')||point.id.startsWith('via')?point.label:point.kind === 'pickup' ? '上车点' : point.kind === 'dest' ? '目的地' : '司机上报',
 })));
 
 watch(city, (next, previous) => {
@@ -198,6 +242,15 @@ watch([passenger, busy, current], () => {
             </div>
           </dl>
           <p v-if="current.status === 'WAITING' && dispatchHint">{{ dispatchHint }}</p>
+          <div v-if="pin" class="extra">乘车码 <strong>{{pin}}</strong>　上车后再告知司机 <button @click="safety('pin?reset=true')">换码</button></div>
+          <details class="extra" v-if="current.status==='IN_PROGRESS'||canCancel(current.status)">
+            <summary>行程安全中心</summary>
+            <p>仅分享城市与进度，1 小时后或行程结束即失效。本机链接需在本机打开。</p>
+            <button @click="safety('share?revoke=false')">生成新链接</button> <button @click="safety('share?revoke=true')">撤销分享</button>
+            <input v-if="shareLink" readonly :value="shareLink" @click="($event.target as HTMLInputElement).select()" />
+            <p>{{extraHint}}</p><a href="/account.html#emergency">紧急联系人</a>
+          </details>
+          <p v-if="pickupEstimate">{{pickupEstimate}}</p>
           <LiveFare v-if="current.status==='IN_PROGRESS'" :id="current.id" />
           <a v-if="current.driver_id" :href="'/journey.html?id='+current.id">司机资料与联系 / 上报异常 →</a>
           <p v-if="lastFix">司机最近上报 {{ new Date(lastFix.collectedAt).toLocaleTimeString('zh-CN') }}</p>
@@ -217,6 +270,13 @@ watch([passenger, busy, current], () => {
           <router-link v-else :to="'/track/' + o.id">查看进度</router-link>
         </div>
         <template v-if="!current">
+        <div v-if="passenger&&reservations.length" class="extra">
+          <div v-for="r in reservations.slice().sort((a,b)=>Number(b.state==='PENDING')-Number(a.state==='PENDING')).slice(0,1)" :key="r.quote_id">
+            {{new Date(r.due_ms).toLocaleString()}} 前往 {{r.destination_name}}
+            {{({PENDING:'待发单',SENT:'已发单',FAILED:'发单失败',CANCELLED:'已取消'} as Record<string,string>)[r.state]}}
+            <button v-if="r.state==='PENDING'" @click="scheduleList(r.quote_id).catch(()=>refresh())">取消预约</button>
+          </div>
+        </div>
         <details v-if="passenger" class="shortcuts">
           <summary>城市和常用地址</summary>
           <input v-model="searchCity" type="search" placeholder="输入城市名称或编码" aria-label="搜索开通城市" />
@@ -281,6 +341,18 @@ watch([passenger, busy, current], () => {
         </p>
         <p v-if="routeHint" class="map-hint" role="alert">{{ routeHint }}</p>
 
+        <div v-if="passenger&&hasOrigin" class="extra">
+          附近约 5 公里内空闲车辆 {{nearby.reduce((n,c)=>n+c.idle,0)}} 辆（区域估算）
+          <div v-for="(v,i) in via" :key="i">途经 {{i+1}}　{{v.name}} <button :disabled="busy" @click="via.splice(i,1);planRoute()">移除</button></div>
+          <button v-if="destination&&via.length<3" :disabled="busy" @click="openSearch(false,true)">＋ 添加途经点</button>
+        </div>
+        <div v-if="quote" class="extra">
+          <label><input type="checkbox" v-model="usePin" :disabled="busy" /> 上车核对四位乘车码</label>
+          <details><summary>{{due?'预约发单 '+due.replace('T',' '):'预约叫车'}}</summary>
+            选择 1 分钟至 24 小时内的发单时间，留空立即叫车。
+            <input type="datetime-local" v-model="due" :disabled="busy" /><button @click="due=''">改为立即叫车</button>
+          </details>
+        </div>
         <div class="ticket" aria-live="polite">
           <div class="row">
             <img src="../../../d/src/brand/car.webp" alt="" width="79" height="31" />
@@ -317,7 +389,7 @@ watch([passenger, busy, current], () => {
               {{ fares[vehicle] ? '重新预估' : vehicles.length > 1 ? '查看各车型预估价' : '预估车费' }}
             </RhButton>
             <RhButton v-else id="book-trip" :disabled="!bookReady" @click="orderAction('book')">
-              确认叫车　{{ vehicleNames[quote.carType] }} {{ money(quote.amount) }}
+              {{due?'确认预约':'确认叫车'}}　{{ vehicleNames[quote.carType] }} {{ money(quote.amount) }}
             </RhButton>
           </template>
           <RhButton v-else-if="!hasOrigin" :disabled="busy" @click="openSearch(true)">搜索上车点 <RhIcon name="arrow" /></RhButton>
@@ -354,7 +426,7 @@ watch([passenger, busy, current], () => {
       </footer>
     </section>
 
-    <RhSheet v-model="sheetVisible" :title="editingOrigin ? '选择上车点' : '选择目的地'">
+    <RhSheet v-model="sheetVisible" :title="adding ? '添加途经点' : editingOrigin ? '选择上车点' : '选择目的地'">
       <form class="search-input" @submit.prevent="search(cityName)">
         <input ref="searchInput" v-model="keyword" type="search" aria-label="搜索地点"
           placeholder="搜索地址、地标、小区" enterkeyhint="search" />
@@ -377,6 +449,10 @@ watch([passenger, busy, current], () => {
 </template>
 
 <style scoped>
+.extra{background:#f6f5f1;padding:10px 14px;border-radius:12px;font-size:14px;line-height:1.8;overflow-wrap:anywhere}
+.extra button,.extra summary{cursor:pointer;color:#ad402c;font-weight:600}
+.extra strong{font-size:22px;letter-spacing:4px}
+.extra input:not([type=checkbox]){display:block;width:100%;padding:6px;background:white}
 .passenger {
   min-height: 100%;
   display: grid;

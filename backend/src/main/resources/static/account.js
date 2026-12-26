@@ -29,16 +29,27 @@ async function setup() {
   setupPersonal(user,profile);
   get('initial').textContent = Array.from(user.username)[0].toUpperCase();
   const sections = [...document.querySelectorAll('.settings-nav a')];
+  const menu=get('menuSelect');
+  for(const label of ['个人与出行','账号与安全']){
+    const group=document.createElement('optgroup');group.label=label;menu.append(group);
+    for(const a of sections.filter(a=>!a.hidden)){
+      const security=!!a.previousElementSibling && a.matches('.subnav-label ~ a');
+      if(security===(label==='账号与安全'))group.append(new Option(a.textContent,a.hash));
+    }
+  }
+  menu.onchange=()=>location.hash=menu.value;
   const highlight = () => {
     const visible = sections.filter(a=>!a.hidden);
     const active = visible.find(a=>a.hash===location.hash) || visible[0];
+    menu.value=active.hash;
+    if(active.hash==='#medals')get('medalJump').textContent='我的勋章';
     for(const a of sections) {
       const panel=get(a.hash.slice(1)).closest('article');
       panel.hidden=a!==active;
       if(a===active) a.setAttribute('aria-current','location');
       else a.removeAttribute('aria-current');
     }
-    if(location.hash && active.hash===location.hash) active.scrollIntoView({block:'nearest',inline:'nearest'});
+    if(location.hash && matchMedia('(max-width:850px)').matches)document.querySelector('.mobile-menu').scrollIntoView({block:'start'});
   };
   window.addEventListener('hashchange',()=>{ui.notice('');highlight()});
   requestAnimationFrame(highlight);
@@ -79,6 +90,11 @@ async function setup() {
       if (get(id).value || id === event.target.id) note(id, error);
     }
   };
+  if(user.role!=='ADMIN'){
+    get('profileForm').querySelector('button').remove();
+    get('personalForm').prepend(nickname.closest('.field'));
+    get('profileForm').classList.add('combined');
+  }
   get('profileForm').onsubmit = (e) =>
     submit(e, async () => {
       if (!validate({ nickname: nicknameError() })) return;

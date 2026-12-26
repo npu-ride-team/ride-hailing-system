@@ -62,6 +62,12 @@ public class CandidateFilter {
                 && qualified(qualificationPort.get(driverId).orElse(null), vehicleType, cityCode);
     }
 
+    Candidate claimed(String driver,double lng,double lat,String vehicleType) {
+        var status=workStatusRepository.find(driver).orElseThrow();
+        int meters=GeoMath.distanceMetersRounded(lng,lat,status.lastLng(),status.lastLat());
+        return new Candidate(driver,meters,vehicleType);
+    }
+
     private boolean qualified(QualificationView qualification, String vehicleType, String cityCode) {
         return qualification != null && qualification.approved() && qualification.hasVehicle()
                 && qualification.permitsCity(cityCode)

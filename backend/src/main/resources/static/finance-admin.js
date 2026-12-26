@@ -67,6 +67,7 @@ const financeAdmin = (() => {
       form.append(clear);
     }
     $('moneyReport').hidden = !integrated;
+    $('moneyReport').after(link('经营分析 →','/operations.html#report'));
     for (const [key, name] of Object.entries({moneyRefresh:'refresh', moneyReport:'report', openTopup:'plus'}))
       $(key).prepend(icon(name));
     $('openTopup').onclick = topup;

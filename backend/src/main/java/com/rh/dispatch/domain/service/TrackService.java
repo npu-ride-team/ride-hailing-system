@@ -13,7 +13,6 @@ import com.rh.dispatch.infra.persistence.LocationRepository;
 import com.rh.web3.AuthContext;
 import org.springframework.stereotype.Service;
 
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -58,56 +57,53 @@ public class TrackService {
             throw new BizException(ErrorCode.SUBSCRIBE_FORBIDDEN);
         }
 
-        List<LocationFix> fixes = locationRepository.findByOrder(orderId, 5000);
-        return build(orderId, fixes);
+        var track = new Summary(Math.max(1, properties.getTrackMaxPoints()));
+        locationRepository.visitOrder(orderId, track::append);
+        return new TrackView(orderId, track.points, track.meters(), track.seconds(),
+                track.points.size() < track.total, track.total);
     }
 
     /** 内部调用：给 A 做"到达终点/接到乘客"的距离校验与 D 的里程依据。 */
     public Measurement measurement(String orderId) {
-        List<LocationFix> fixes = locationRepository.findByOrder(orderId, 5000);
-        if (fixes.isEmpty()) {
+        var track = new Summary(0);
+        locationRepository.visitOrder(orderId, track::append);
+        if (track.total == 0) {
             return new Measurement(false, null, null, null, null, null, 0, null);
         }
-        GeoSummary summary = summarize(fixes);
-        LocationFix first = fixes.get(0);
-        LocationFix last = fixes.get(fixes.size() - 1);
-        return new Measurement(true, summary.distanceMeters(), summary.durationSeconds(),
+        LocationFix first = track.first;
+        LocationFix last = track.last;
+        return new Measurement(true, track.meters(), track.seconds(),
                 new LngLat(first.lng(), first.lat()),
                 new LngLat(last.lng(), last.lat()),
                 new LngLat(last.lng(), last.lat()),
-                fixes.size(), orderId + ":" + fixes.size() + ":" + last.seq());
+                track.total, orderId + ":" + track.total + ":" + last.seq());
     }
 
-    private TrackView build(String orderId, List<LocationFix> fixes) {
-        GeoSummary summary = summarize(fixes);
-        int count = Math.min(fixes.size(), Math.max(1, properties.getTrackMaxPoints()));
-        List<PointView> points = new ArrayList<>(count);
-        // 在首末点之间等距取样，避免乘客地图使用落后于最新上报的末点。
-        for (int i = 0; i < count; i++) {
-            int index = count == 1 ? fixes.size() - 1 : i * (fixes.size() - 1) / (count - 1);
-            LocationFix fix = fixes.get(index);
-            points.add(new PointView(GeoMath.coord(fix.lng()), GeoMath.coord(fix.lat()),
-                    Times.rfc3339(fix.collectedAt())));
-        }
-        return new TrackView(orderId, points, summary.distanceMeters(), summary.durationSeconds(),
-                count < fixes.size(), fixes.size());
-    }
+    /** 完整计算相邻段，只留首末定位和需要显示的样本。 */
+    private static final class Summary {
+        private final int limit;
+        private final List<PointView> points = new ArrayList<>();
+        private LocationFix first, last;
+        private int total;
+        private double distance;
 
-    private GeoSummary summarize(List<LocationFix> fixes) {
-        if (fixes.isEmpty()) {
-            return new GeoSummary(0, 0);
-        }
-        double distance = 0d;
-        for (int i = 1; i < fixes.size(); i++) {
-            LocationFix prev = fixes.get(i - 1);
-            LocationFix curr = fixes.get(i);
-            distance += GeoMath.distanceMeters(prev.lng(), prev.lat(), curr.lng(), curr.lat());
-        }
-        Instant start = fixes.get(0).collectedAt();
-        Instant end = fixes.get(fixes.size() - 1).collectedAt();
-        return new GeoSummary((int) Math.round(distance), (int) Times.secondsBetween(start, end));
-    }
+        Summary(int limit) { this.limit = limit; }
 
-    private record GeoSummary(int distanceMeters, int durationSeconds) {
+        void append(LocationFix fix, int size) {
+            if (last == null) first = fix;
+            else distance += GeoMath.distanceMeters(last.lng(), last.lat(), fix.lng(), fix.lat());
+            last = fix;
+            int count = Math.min(size, limit);
+            if (count > 0) {
+                long next = count == 1 ? size - 1L : points.size() * (size - 1L) / (count - 1);
+                if (total == next) points.add(new PointView(GeoMath.coord(fix.lng()), GeoMath.coord(fix.lat()),
+                        Times.rfc3339(fix.collectedAt())));
+            }
+            total++;
+        }
+        int meters() { return (int) Math.round(distance); }
+        int seconds() {
+            return total == 0 ? 0 : (int) Times.secondsBetween(first.collectedAt(), last.collectedAt());
+        }
     }
 }

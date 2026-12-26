@@ -110,6 +110,12 @@ export function useBooking(route: Ref<RouteInfo | null>, origin: Ref<PlaceItem>,
   let plannedOrderId: number | undefined;
   let planRetries = 0;
   const track = ref<TrackView | null>(null);
+  const usePin=ref(false),due=ref('');
+  type Reservation={state:string;quote_id:string;due_ms:number;destination_name:string};
+  const reservations=ref<Reservation[]>([]);
+  async function scheduleList(key?:string){
+    reservations.value=await request<Reservation[]>('travel/reservations'+(key?'/'+key+'/cancel':''),key?{}:undefined);
+  }
   const unpaid = ref<Order[]>([]);
   const busy = ref(false);
   const error = ref('');
@@ -123,6 +129,12 @@ export function useBooking(route: Ref<RouteInfo | null>, origin: Ref<PlaceItem>,
   let revision = 0;
   let pollRevision = 0;
   let polling = false;
+  // 轨迹请求可能比订单轮询慢。仅在司机、订单或会话改变时作废。
+  let trackRequest: symbol | undefined;
+  function resetTrack() {
+    trackRequest = undefined;
+    track.value = null;
+  }
   let timer: number;
   let token = sessionStorage.getItem('ride.token') || '';
   const canBook = computed(() => !busy.value && canEstimate());
@@ -144,7 +156,7 @@ export function useBooking(route: Ref<RouteInfo | null>, origin: Ref<PlaceItem>,
 
   watch(current, (order, previous) => {
     if (!order || order.id !== previous?.id || order.status !== 'WAITING') planRetries = 0;
-    if (!order?.driver_id || order.id !== previous?.id) track.value = null;
+    if (!order?.driver_id || order.id !== previous?.id || order.driver_id !== previous?.driver_id) resetTrack();
     if (!order) setDispatch();
     if (order?.status !== 'WAITING' || order.id !== plannedOrderId) {
       waitingPlan.value = null;
@@ -159,7 +171,7 @@ export function useBooking(route: Ref<RouteInfo | null>, origin: Ref<PlaceItem>,
     token = '';
     passenger.value = current.value = null;
     cancelledByOther.value = null;
-    track.value = null;
+    resetTrack();
     city.value = vehicle.value = syncError.value = '';
     setDispatch();
     cities.value = [];
@@ -189,13 +201,18 @@ export function useBooking(route: Ref<RouteInfo | null>, origin: Ref<PlaceItem>,
   }
 
   // 轨迹读取失败不影响订单状态或支付。旧订单的迟到位置不能出现在新行程中。
-  async function loadTrack(order: Order, seq: number) {
+  async function loadTrack(order: Order) {
+    if (trackRequest) return;
+    const requestId = Symbol();
+    trackRequest = requestId;
     try {
       const result = await request<ApiEnvelope<TrackView>>('point/track/' + order.id);
-      if (seq === pollRevision && result.code === '0' && Number(result.data?.orderId) === order.id)
+      if (requestId === trackRequest && result.code === '0' && Number(result.data?.orderId) === order.id)
         track.value = result.data;
     } catch {
-      if (seq === pollRevision) track.value = null;
+      if (requestId === trackRequest) track.value = null;
+    } finally {
+      if (requestId === trackRequest) trackRequest = undefined;
     }
   }
 
@@ -260,7 +277,7 @@ export function useBooking(route: Ref<RouteInfo | null>, origin: Ref<PlaceItem>,
       if (next?.id !== current.value?.id || next?.status !== 'WAITING') setDispatch();
       if (next) clearFares();
       current.value = next;
-      if (next?.driver_id) void loadTrack(next, seq);
+      if (next?.driver_id) void loadTrack(next);
       unpaid.value = rows.filter(o => ['FINISHED', 'PAYMENT_REQUESTED'].includes(o.status));
       syncError.value = '';
       if (next?.status === 'WAITING') {
@@ -390,8 +407,14 @@ export function useBooking(route: Ref<RouteInfo | null>, origin: Ref<PlaceItem>,
           // 页面挂起期间定位可能已经失效，发送之前再次核验。
           const input = tripInput(plan, origin.value, destination.value);
           if (input.routeId !== routeId) throw Error('路线已变更，请重新预估');
+          if(due.value){
+            const time=new Date(due.value).getTime();
+            if(!confirm('确认在 '+new Date(time).toLocaleString()+' 自动叫车？预估价上涨时不会发单。'))return;
+            reservations.value=await request<Reservation[]>('travel/reservations?due='+time,{quoteId,carType,...input,usePin:usePin.value});
+            clearFares();due.value='';return;
+          }
           const created = await request<CreatedOrder>('order/add', {
-            quoteId, carType, ...input,
+            quoteId, carType, ...input,...(usePin.value?{usePin:true}:{}),
           }, 'book-' + quoteId);
           order = await request<Order>('orders/' + created.orderId);
           order.dispatchStatus = created.dispatchStatus;
@@ -483,6 +506,7 @@ export function useBooking(route: Ref<RouteInfo | null>, origin: Ref<PlaceItem>,
   onUnmounted(() => {
     ++revision;
     ++pollRevision;
+    resetTrack();
     window.clearInterval(timer);
     window.removeEventListener('focus', poll);
     window.removeEventListener('online',reconnect);
@@ -493,6 +517,7 @@ export function useBooking(route: Ref<RouteInfo | null>, origin: Ref<PlaceItem>,
   return {
     passenger, hasSession, busy, error, syncError, cities, city, vehicles, vehicle, fares, quote, current, unpaid, waitingPlan,
     dispatchHint, cancelledByOther, track, canBook, login, logout, restore, refresh: () => refresh(), estimate, orderAction,
+    request,usePin,due,reservations,scheduleList,
     reloadFares: () => run(loadFares), changeCity, saved,savePlace,removePlace,
   };
 }

@@ -5,7 +5,7 @@ export function horse(canvas) {
   const gl = canvas.getContext('webgl2', {alpha:true, antialias:true, powerPreference:'low-power'})
   if (!gl) throw Error('WebGL2 unavailable')
   const renderer = new T.WebGLRenderer({canvas,context:gl,alpha:true,antialias:true})
-  const size=Math.min(320,Math.max(176,Math.ceil(110*devicePixelRatio)))
+  const size=canvas.id==="fittingHorse"?512:Math.min(320,Math.max(176,Math.ceil(110*devicePixelRatio)))
   renderer.setSize(size,size,false)
   renderer.outputColorSpace = T.SRGBColorSpace
   const scene = new T.Scene()
@@ -129,6 +129,32 @@ export function horse(canvas) {
   egg(tassel,jade,0,-.128,0,.063)
   egg(tassel,vermilion,0,-.275,.01,.073,.146,.065)
   egg(tassel,gold,0,-.205,.013,.077,.028,.068)
+  const flower=group(head,.55,.84,.55), party=group(head,0,.87,0), crown=group(head,0,.82,.01)
+  for(let i=0;i<6;i++){
+    const a=i*Math.PI/3
+    egg(flower,0xff7290,.17*Math.cos(a),.17*Math.sin(a),.08,.137,.104,.072,a)
+  }
+  egg(flower,gold,0,0,.16,.108)
+  egg(flower,0x349674,-.27,-.09,0,.225,.076,.06,.4)
+  mesh(party,new T.ConeGeometry(.46,.765,36),0x5996d6,0,.34,0)
+  for(let i=0;i<3;i++)band(party,i===1?pink:pale,.06+.18*i,.41-.105*i,.41-.105*i,.037)
+  egg(party,gold,0,.75,0,.105)
+  band(crown,gold,.07,.63,.55,.085)
+  for(let i=-2;i<=2;i++){
+    const z=.54*Math.cos(i*.54),x=.63*Math.sin(i*.54)
+    mesh(crown,new T.ConeGeometry(.17,.43-.055*Math.abs(i),6),gold,x,.22,z)
+    egg(crown,jade,x,.43-.028*Math.abs(i),z,.065)
+  }
+  let motion=true,turn=0
+  const palettes={red:[vermilion,ruby],jade:[0x048b86,0x004b56],blue:[0x3769b6,0x19265a],purple:[0x9e58ae,0x592569],honey:[0xffa526,0x984118]}
+  function dress(style={}){
+    const [a,b]=palettes[style.outfit]||palettes.red
+    material(vermilion).color.setHex(a);material(ruby).color.setHex(b)
+    const hat=style.hat||'court'
+    cap.visible=hat==='court';flower.visible=hat==='flower';party.visible=hat==='party';crown.visible=hat==='crown'
+    motion=style.motion!==false
+  }
+  dress()
   const tail=group(body,.36,-.25,-.34)
   for(let i=0;i<3;i++)egg(tail,i===1?0xffd195:ivory,.39+i*.104,.03+i*.084,-.12,.186,.432,.173,-.99+i*.14)
   const hand=body.getObjectByName('wave'),rest=body.getObjectByName('rest')
@@ -139,10 +165,10 @@ export function horse(canvas) {
   let state='wave',since=performance.now(),px=0,py=0,next=0,raf,shown=true
   const reduce=matchMedia('(prefers-reduced-motion: reduce)')
   function draw(now) {
-    const t=reduce.matches?0:now/1000,age=(now-since)/1000
+    const t=(reduce.matches||!motion)?0:now/1000,age=(now-since)/1000
     const wave=state==='wave'&&age<2.2, happy=state==='happy'&&age<1.6
     const think=state==='thinking',listen=state==='listen', drag=state==='drag'
-    const k=Math.sin(t*2.7), shake=reduce.matches?0:Math.sin(age*8)
+    const k=Math.sin(t*2.7), shake=(reduce.matches||!motion)?0:Math.sin(age*8)
     root.position.y=-.022+.044*k+(happy?.14*Math.abs(shake):0)
     root.rotation.y=-.20+.078*Math.sin(t*1.2)
     root.rotation.z=drag?.20*shake:.025*k
@@ -163,12 +189,18 @@ export function horse(canvas) {
     rest.rotation.z=T.MathUtils.lerp(rest.rotation.z,happy?1.92+.3*shake:drag?1.35:.51-.13*k,.24)
     tassel.rotation.z=.23*Math.sin(t*3.6)
     tail.rotation.z=.28*Math.sin(t*3.49)
+    const progress=Math.min(1,age/1.7),arc=(reduce.matches||!motion)?0:Math.sin(progress*Math.PI)
+    root.rotation.y+=turn
+    if(state==='spin' && motion && !reduce.matches)root.rotation.y+=Math.PI*2*progress*progress*(3-2*progress)
+    if(state==='sleep'){head.rotation.x+=arc*.38;eyes.forEach(e=>e.scale.y=Math.max(.04,e.scale.y-arc));mouth.scale.y+=arc*2}
+    if(state==='pet'){head.rotation.z+=arc*.24;head.rotation.x+=arc*Math.sin(age*12)*.11;tail.rotation.z+=arc*Math.sin(age*15)*.42}
+    if(state==='stretch'){hand.rotation.z-=arc*1.6;rest.rotation.z+=arc*1.6;head.rotation.x-=arc*.22}
     renderer.render(scene,camera)
   }
   function frame(n) {
     if(!shown||document.hidden||gl.isContextLost()) return
     if(n>=next){draw(n);next=n+(state==='idle'?80:42)}
-    if(!reduce.matches)raf=requestAnimationFrame(frame)
+    if(!(reduce.matches||!motion))raf=requestAnimationFrame(frame)
   }
   function restart(){cancelAnimationFrame(raf);next=0;frame(performance.now())}
   document.addEventListener('visibilitychange',restart)
@@ -177,7 +209,9 @@ export function horse(canvas) {
   new IntersectionObserver(([e])=>{shown=e.isIntersecting;restart()}).observe(canvas)
   restart()
   return {
+    dress(style){dress(style);restart()},
+    turn(angle){turn=angle;restart()},
     pose(name){state=name;since=performance.now();restart()},
-    look(x,y){if(!reduce.matches){px=x;py=y}},
+    look(x,y){if(!(reduce.matches||!motion)){px=x;py=y}},
   }
 }

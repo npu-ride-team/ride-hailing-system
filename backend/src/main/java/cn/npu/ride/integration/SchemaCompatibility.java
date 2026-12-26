@@ -20,7 +20,7 @@ import java.util.Set;
  * 兼容旧开发库的轻量结构升级。
  *
  * <p>仓库此前使用 {@code CREATE TABLE IF NOT EXISTS} 而没有 Flyway；已有的 H2 文件库不会因为
- * 改了建表脚本就自动多出新列。这里只补齐统一派单所需的列，所有操作幂等，不删除、不改写业务数据。</p>
+ * 改了建表脚本就自动多出新列。这里只补齐缺失列，不删除、不改写业务数据。</p>
  */
 @Component
 @Order(0)
@@ -44,6 +44,10 @@ public class SchemaCompatibility implements ApplicationRunner {
         add("origin_lat", "ALTER TABLE ride_orders ADD COLUMN origin_lat DECIMAL(10,6)", columns);
         add("dest_lng", "ALTER TABLE ride_orders ADD COLUMN dest_lng DECIMAL(10,6)", columns);
         add("dest_lat", "ALTER TABLE ride_orders ADD COLUMN dest_lat DECIMAL(10,6)", columns);
+        // 旧申请保留空值，由审核接口识别。司机下一次提交时才会写入新的申请编号。
+        if (!columnsOf("driver_applications").contains("application_id")) {
+            db.execute("ALTER TABLE driver_applications ADD COLUMN application_id VARCHAR(36)");
+        }
     }
 
     private void add(String column, String sql, Set<String> existing) {

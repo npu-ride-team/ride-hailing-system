@@ -1,11 +1,15 @@
 package cn.npu.ride;
 
 import cn.npu.ride.AuthService.User;
+import com.rh.common.time.Times;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.web.bind.annotation.*;
 
+import java.sql.Timestamp;
+import java.time.LocalDate;
 import java.util.*;
 
 import static cn.npu.ride.ApiError.require;
@@ -77,21 +81,68 @@ public class FinanceQueries {
         return page == null ? result.get("items") : result;
     }
 
+    // 仅关联该笔支付的实际参与人。充值、提现、历史孤立流水没有订单号，仍须计入余额变动。
+    private static final String LEDGER_ORDERS = """
+            LEFT JOIN money_refunds r ON l.kind IN ('REFUND_CREDIT','REFUND_DEBIT') AND r.id=l.reference_id
+            LEFT JOIN money_payments p ON p.id=CASE WHEN l.kind IN ('PAYMENT','INCOME')
+                                                    THEN l.reference_id ELSE r.payment_id END
+              AND (r.id IS NULL OR r.order_id=p.order_id)
+              AND ((l.kind IN ('PAYMENT','REFUND_CREDIT') AND p.passenger_id=l.owner_id)
+                OR (l.kind IN ('INCOME','REFUND_DEBIT') AND p.driver_id=l.owner_id))
+            """;
+
     @GetMapping("/ledger")
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Object ledger(@RequestHeader(value="Authorization",required=false) String bearer,
-                         @RequestParam(required=false) Integer page, @RequestParam(defaultValue="100") int size) {
+                         @RequestParam(required=false) Integer page, @RequestParam(defaultValue="100") int size,
+                         @RequestParam(defaultValue="ALL") String direction, @RequestParam(required=false) Long orderId,
+                         @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate from,
+                         @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate to) {
         User user = auth.user(bearer);
-        var result = page("""
-                SELECT id,delta,kind,reference_id,created_at FROM money_ledger WHERE owner_id=?
-                """, "id DESC", List.of(user.id()), page == null ? 1 : page, size);
+        pagination(page == null ? 1 : page, size);
+        require(Set.of("ALL","IN","OUT").contains(direction), 400, "资金方向无效");
+        require(orderId == null || orderId > 0, 400, "订单编号无效");
+        require((from == null || from.getYear() >= 1 && from.getYear() <= 9999)
+                && (to == null || to.getYear() >= 1 && to.getYear() <= 9999), 400, "日期无效");
+        require(from == null || to == null || !from.isAfter(to), 400, "起始日期不能晚于结束日期");
+        var args = new ArrayList<Object>();
+        String where = " WHERE l.owner_id=?";
+        args.add(user.id());
+        if ("IN".equals(direction)) where += " AND l.delta>0";
+        if ("OUT".equals(direction)) where += " AND l.delta<0";
+        if (orderId != null) {
+            where += " AND p.order_id=?";
+            args.add(orderId);
+        }
+        if (from != null) {
+            where += " AND l.created_at>=?";
+            args.add(Timestamp.from(Times.startOfDay(from)));
+        }
+        if (to != null) {
+            where += " AND l.created_at<?";
+            args.add(Timestamp.from(Times.endOfDayExclusive(to)));
+        }
+        // 不按订单筛选时，汇总仅扫描本人的流水，无需逐笔回查支付与退款表。
+        var result = page == null ? null : db.queryForMap("""
+                SELECT COUNT(*) AS total,
+                       COALESCE(SUM(CASE WHEN l.delta>0 THEN l.delta ELSE 0 END),0) AS inflow,
+                       COALESCE(SUM(CASE WHEN l.delta<0 THEN -l.delta ELSE 0 END),0) AS outflow
+                FROM money_ledger l
+                """ + (orderId == null ? "" : LEDGER_ORDERS) + where, args.toArray());
+        args.add(size);
+        args.add(page == null ? 0 : (page-1)*size);
+        var rows = db.queryForList("""
+                SELECT l.id,l.delta,l.kind,l.reference_id,l.created_at,p.order_id FROM money_ledger l
+                """ + LEDGER_ORDERS + where + " ORDER BY l.id DESC LIMIT ? OFFSET ?", args.toArray());
         if ("DRIVER".equals(user.role())) {
-            @SuppressWarnings("unchecked") var rows = (List<Map<String,Object>>) result.get("items");
             for (var row : rows) {
                 if (Set.of("INCOME","REFUND_DEBIT").contains(row.get("kind")))
                     row.put("reference_id", "流水 #" + row.get("id"));
             }
         }
-        return page == null ? result.get("items") : result;
+        if (page == null) return rows;
+        return Map.of("items", rows, "page", page, "size", size, "total", result.get("total"),
+                "inflow", result.get("inflow"), "outflow", result.get("outflow"));
     }
 
     // 直接从待处理的业务单进入操作，避免前端拿一串 UUID 猜测对应的申请。

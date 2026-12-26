@@ -7,6 +7,7 @@ import { RhAmount, RhButton, RhIcon, RhStops } from '@rh/ui-mobile';
 import { formatDistance, formatDuration } from '@rh/tokens';
 import { get, humanize } from '@rh/api';
 import type { TrackView } from '@rh/api';
+import { remainingLine,buildTripPath } from '../../services/tripPath';
 import { useWorkbench } from '../../stores/workbench';
 import { usePosition } from '../../stores/position';
 import { integrated } from '../../stores/session';
@@ -151,7 +152,17 @@ async function loadRoute(force = false) {
   routeLoading.value = true;
   routeError.value = '';
   try {
-    const result = await get<RouteResult>('/api/route', {
+    const booked=integrated&&props.mode==='onboard'&&order.value?await get<RouteResult>('/api/travel/plan/'+order.value.orderId).catch(()=>null):null;
+    if(booked&&booked.polyline.length>1){
+      const first=booked.polyline[0];
+      const full=buildTripPath({lng:first[0],lat:first[1]},dest,booked.polyline);
+      const rest=buildTripPath(origin,dest,remainingLine(origin,booked.polyline));
+      const ratio=Math.min(1,rest.lengthMeters/Math.max(1,full.lengthMeters));
+      booked.polyline=rest.points;
+      booked.distanceMeters=Math.round(booked.distanceMeters*ratio);
+      booked.durationSeconds=Math.round(booked.durationSeconds*ratio);
+    }
+    const result = booked??await get<RouteResult>('/api/route', {
       originLng: origin.lng,
       originLat: origin.lat,
       destLng: dest.lng,

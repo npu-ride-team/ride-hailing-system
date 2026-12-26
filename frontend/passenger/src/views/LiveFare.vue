@@ -1,22 +1,7 @@
 <script setup lang="ts">
-import { onUnmounted, ref, watch } from 'vue';
-import { http } from '@rh/api';
+import { useLiveFare } from '../useLiveFare';
 const props=defineProps<{id:number}>();
-type Reading={amount:number; distanceKm:number; durationMinutes:number; ruleVersion:number};
-const reading=ref<Reading>();
-const failed=ref(false);
-async function update() {
-  const id=props.id;
-  if(document.hidden) return;
-  try {
-    const {data}=await http.get<Reading>('/api/orders/'+id+'/meter',
-      {headers:{Authorization:'Bearer '+sessionStorage.getItem('ride.token')}});
-    if(id===props.id){reading.value=data;failed.value=false;}
-  } catch {if(id===props.id)failed.value=true;}
-}
-watch(()=>props.id,()=>{reading.value=undefined;void update();},{immediate:true});
-const timer=setInterval(update,5000);
-onUnmounted(()=>clearInterval(timer));
+const { reading, failed } = useLiveFare(() => props.id);
 </script>
 <template>
   <p class="live-fare" aria-live="polite">

@@ -27,12 +27,23 @@ function stopSimulation() {
   }
 }
 
+function confirmTakeover() {
+  return window.confirm('确认由本页接管定位？其他窗口会暂停上报。请核对位置，切换来源可能影响计费里程。');
+}
+
+function resumeSimulation() {
+  if (position.sourceBusy && !confirmTakeover()) return;
+  position.resumeSimulation(position.sourceBusy);
+}
+
 async function update() {
   if (position.sending || workbench.actionPending) return;
+  const takeover = position.sourceBusy;
+  if (takeover && !confirmTakeover()) return;
   const orderId = workbench.order?.orderId;
   reported.value = false;
   const sameTrip = () => workbench.isOnline && orderId === workbench.order?.orderId;
-  if (await position.report(orderId, sameTrip)) {
+  if (await position.report(orderId, sameTrip, false, undefined, takeover)) {
     reported.value = true;
     emit('update');
     // 已有乘客等待时，位置更新会在服务端触发匹配。主动补查，避免依赖推送时序。
@@ -47,7 +58,7 @@ async function update() {
       <span>{{ position.located ? '设备定位　精度 ' + position.accuracy + ' 米' : '尚未定位' }}</span>
       <button type="button" id="use-gps" :disabled="workbench.actionPending || position.sending" @click="update">
         <RhIcon name="locate" :size="16" />
-        {{ position.located ? '更新定位' : '使用设备定位' }}
+        {{ position.sourceBusy ? '接管设备定位' : position.located ? '更新定位' : '使用设备定位' }}
       </button>
     </div>
     <p role="status" v-if="workbench.order && workbench.workStatus?.lastCloseReason">
@@ -69,7 +80,7 @@ async function update() {
       <span v-else-if="simulation.stage === 'loading'" role="status">正在规划路线…</span>
       <span v-else>{{ simulation.arrived ? '已到终点' : simulation.stage === 'paused' ? '已暂停' : '行驶中' }}　{{ Math.floor(simulation.progress * 100) }}%</span>
     </div>
-    <p v-if="!simulation.active">仅用于测试订单。模拟位置会写入本单轨迹并参与计费，到终点后由你确认送达。</p>
+    <p v-if="!simulation.active">仅用于测试订单。开始模拟会接管本单定位，其他窗口将暂停上报。模拟轨迹参与计费，到终点后由你确认送达。</p>
     <p v-else-if="simulation.error" role="alert">{{ simulation.error }}</p>
     <template v-else-if="simulation.stage !== 'loading'">
       <progress :value="simulation.progress" max="1" aria-label="模拟行程进度"></progress>
@@ -81,11 +92,12 @@ async function update() {
             <button v-for="rate in [1, 2, 4]" :key="rate" type="button" :id="rate === 4 ? 'simulation-fast' : undefined"
               :aria-pressed="simulation.speed === rate" @click="simulation.speed = rate">{{ rate }}×</button>
           </div>
-          <button v-if="simulation.stage === 'paused'" id="resume-simulation" type="button" @click="simulation.resume()">继续模拟</button>
+          <button v-if="simulation.stage === 'paused'" id="resume-simulation" type="button" @click="resumeSimulation">{{ position.sourceBusy ? '接管并继续模拟' : '继续模拟' }}</button>
           <button v-else id="pause-simulation" type="button" @click="simulation.pause()">暂停模拟</button>
         </div>
       </template>
       <p v-if="position.issue" role="alert">位置上报失败。{{ position.issue }}</p>
+      <button v-if="simulation.arrived && position.sourceBusy" type="button" :disabled="position.sending || workbench.actionPending" @click="update">接管模拟定位</button>
     </template>
     <button v-if="simulation.stage === 'failed' || simulation.stage === 'paused'" type="button" class="exit" @click="stopSimulation">退出模拟</button>
   </section>

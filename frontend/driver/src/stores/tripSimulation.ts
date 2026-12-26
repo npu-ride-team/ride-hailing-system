@@ -1,6 +1,7 @@
+import { http } from '@rh/api';
 import { computed, reactive, ref, shallowRef } from 'vue';
 import { get, humanize, type OrderBrief, type TrackView } from '@rh/api';
-import { buildTripPath, type Point } from '../services/tripPath';
+import { buildTripPath, remainingLine, type Point } from '../services/tripPath';
 
 const sessionKey = 'rh.demo.activeTrip';
 const progressKey = 'rh.demo.progress';
@@ -103,12 +104,16 @@ export function createTripSimulation(
       }
       let route = buildTripPath(start, end, []);
       if (route.lengthMeters >= 10) {
-        const result = await get<Route>('/api/route', {
+        const saved=Number(sessionStorage.getItem(progressKey))||0;
+        const booked=await get<Route>('/api/travel/plan/'+order.orderId).catch(()=>null);
+        const result=booked?{polyline:remainingLine(start,booked.polyline,saved)}:await get<Route>('/api/route', {
           originLng: start.lng, originLat: start.lat, destLng: end.lng, destLat: end.lat,
         }).catch(() => null);
         if (trip !== order) return;
         if (result?.polyline) route = buildTripPath(start, end, result.polyline);
       }
+      await http.put('/api/personal/orders/' + order.orderId + '/simulation');
+      if (trip !== order) return;
       path.value = route;
       if (restoring) {
         const saved = Number(sessionStorage.getItem(progressKey));

@@ -1,0 +1,61 @@
+.ops-nav,#reportFilters,#businessKpis,.geo-layout,#dailyBars,.map-tools{display:flex;gap:12px}
+.ops-nav{border-bottom:1px solid var(--line);margin-bottom:24px;gap:clamp(12px,3vw,38px)}
+.ops-nav a{font-size:15px;padding:14px 0;color:var(--muted);border-bottom:3px solid transparent}
+.ops-nav [aria-current=page]{color:var(--ink);border-color:var(--primary);font-weight:650}
+#liveTime,#reportTime,#geoNote,#regionHelp{font-size:13px;color:var(--muted)}
+.geo-layout{margin:16px 0;gap:24px}
+.geo-layout aside{width:290px;min-width:0}
+.geo-stage{position:relative;isolation:isolate;min-width:0;flex:1;height:510px;background:#e7efec;border-radius:16px;overflow:hidden}
+#baseMap,#geoGrid{position:absolute;inset:0}
+#geoGrid{background:linear-gradient(#bacdc93d 1px,transparent 1px),linear-gradient(90deg,#bacdc93d 1px,transparent 1px),radial-gradient(circle,#fff,#e1ece9);background-size:32px 32px,32px 32px,100% 100%;background-position:center}
+#geoGrid span,#geoGrid button{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%)}
+#geoGrid span{color:#476461;text-align:center}
+#geoGrid button.grid-cell{border:1px solid white;aspect-ratio:1;min-height:12px;min-width:12px;padding:0;border-radius:6px;font:600 12px system-ui;overflow:hidden}
+#geoGrid button:focus{outline:3px solid #1a354a;z-index:2}
+.map-tools,#mapLegend{position:absolute;z-index:3;left:14px}
+.map-tools{top:14px}
+#mapLegend{bottom:22px;max-width:90%;padding:9px 12px;background:#fffffff2;border-radius:8px;font-size:13px}
+#hotspots{position:relative;max-height:348px;overflow:auto;margin-bottom:16px}
+#hotspots .region{display:grid;grid-template-columns:1fr auto;width:100%;background:transparent;color:var(--ink);border:0;border-radius:0;text-align:left;border-left:4px solid var(--heat);margin:6px 0;padding:8px 12px}
+#hotspots .region:hover,#hotspots .selected{background:#f4f5f3}
+#hotspots small{color:var(--muted);grid-column:1/-1;font-weight:400}
+#hotspots strong{color:var(--heat)}
+#reportFilters{align-items:end;flex-wrap:wrap}
+#reportFilters label{flex:1;min-width:145px;margin:0}
+#reportFilters :is(input,select){display:block;width:100%;margin-top:6px;min-height:40px}
+#businessKpis{display:grid;grid-template-columns:repeat(4,1fr);margin:24px 0;gap:0;background:#193649;color:#d8e7e9;border-radius:14px;font-size:13px}
+#businessKpis div{padding:16px}
+#businessKpis strong{display:block;margin-top:4px;font-size:clamp(17px,2vw,25px);color:white;font-variant-numeric:tabular-nums}
+#businessKpis div:nth-child(6) strong{color:#ffc1a9}
+.chart-scroll{overflow:auto;margin:16px 0 28px}
+#dailyBars{min-width:100%;width:max-content;align-items:end;font-variant-numeric:tabular-nums}
+#dailyBars div{flex:1;min-width:80px;text-align:center;font-size:13px}
+#dailyBars i{display:block;margin:6px auto;width:45%;background:#23766f;border-radius:5px 5px 0 0;border-bottom:1px solid #9fb5b3}
+#dailyBars .negative{background:var(--primary)}
+#businessTable :is(td,th){white-space:nowrap;font-size:14px;text-align:right;padding:12px}
+#businessTable th:first-child{position:sticky;left:0;background:#f8f8f6;text-align:left}
+#businessTable tr:last-child td{font-weight:700}
+#businessTable tr:hover{background:#fff7f1}
+#map select,#report select{width:auto;max-width:100%}
+@media(max-width:800px){
+  .geo-layout{display:block}.geo-stage{height:360px;margin-bottom:20px}.geo-layout aside{width:100%}
+  #businessKpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #reportFilters label{min-width:135px}.ops-nav a{font-size:14px}
+}
+
+.ops-nav a[aria-current]::after{display:none}
+.ops-nav{height:auto}
+#reportFilters select{width:100%}
+#map .geo-layout .region:focus-visible{outline:2px solid var(--primary);outline-offset:-2px}
+
+.screen-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:12px;margin:16px 0}
+.screen-row article{padding:16px;border-radius:16px;background:var(--panel,#f6f6f3)}
+.screen-row strong{display:block;font-size:26px;margin-top:6px}
+.screen-row a{display:block;padding:7px 0}
+body.projecting{background:#081928;color:#e3f3fa;--panel:#123045}
+.projecting #appHeader{display:none}
+.projecting .container{width:97%;max-width:none}
+.projecting #map,.projecting #workspace,.projecting #map article,.projecting #map aside,.projecting .ops-nav{background:#102535;color:#edf7ff}
+.projecting #map :is(h1,h2,strong,.muted,#liveTime),.projecting a{color:#9ce6dd}
+.projecting #map .screen-row article{background:#1a384b}
+.projecting .geo-stage{min-height:49vh}

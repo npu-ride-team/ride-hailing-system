@@ -1,0 +1,85 @@
+.account-page .personal-strip{grid-template-columns:repeat(4,minmax(0,1fr)) auto}
+.account-page #profileForm.combined{height:1px;margin:0}
+.account-page #personalForm{grid-template-columns:1fr 1fr}
+.account-page #personalForm .field{margin:0}
+.account-page #personalForm .field input{margin-top:7px}
+.account-page .settings-nav{max-height:85vh;scrollbar-width:thin}
+.account-page .settings-nav a{padding-block:10px}
+.mobile-menu{display:none}
+#worn{display:inline-block;color:#8b521a;font-size:13px;background:#fff2d4;border:1px solid #e9c690;border-radius:18px;margin-top:8px;padding:4px 10px}
+[data-theme=night]{--landscape:url('/scene-night.svg')}
+[data-theme=tower]{--landscape:url('/scene-tower.svg')}
+[data-theme=palace]{--landscape:url('/scene-palace.svg')}
+[data-theme=mountain]{--landscape:url('/scene-mountain.svg')}
+.account-page .account-landscape::before{background-image:var(--landscape,url('/xian.webp'))}
+.overview-heading,#shortLinks,#littleGuide,.filters,.preferences-row,#playActions,#swatches,#themes,#hats{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.overview-heading{justify-content:space-between;margin-bottom:18px}
+#workspace.account-page #overview .overview-heading h2{margin:0}
+#shortLinks>a{flex:1;text-align:center;padding:15px 8px;background:#f6f5f0;border-radius:9px;color:#223f53;font-size:14px;white-space:nowrap}
+#shortLinks a:hover,#littleGuide:hover{box-shadow:inset 0 0 0 1px #d78852}
+#littleGuide{margin:22px 0 32px;border-radius:14px;background:linear-gradient(120deg,#ffebd3,#fff9ef);padding:16px 22px;color:#723c25}
+#littleGuide img{width:82px;height:82px;object-fit:contain}
+#littleGuide div{flex:1}
+#littleGuide p,#littleGuide b{font-size:14px;margin:6px 0}
+#littleGuide b{color:#ac3623}
+.atelier{display:grid;grid-template-columns:1.05fr 1fr;gap:24px;align-items:stretch}
+.stage{position:relative;isolation:isolate;overflow:hidden;text-align:center;border-radius:24px;background:radial-gradient(ellipse at 50% 30%,#fff9e9,#f8e5c7 80%);padding:12px}
+.stage:before{content:'';position:absolute;inset:0;background:var(--landscape,url('/xian.webp')) 80% center/cover;opacity:.16;z-index:-1}
+.stage:after{content:'';position:absolute;top:5%;left:10%;width:80%;aspect-ratio:1;border:1px solid #fffbdf;border-radius:50%;box-shadow:0 0 0 6px #fff7dc44;z-index:-1}
+#fittingHorse,#flatHorse{width:100%;display:block;aspect-ratio:1;object-fit:contain;cursor:grab;touch-action:none;filter:drop-shadow(0 12px 9px #8040223d)}
+#reaction{font-size:14px;line-height:1.6;min-height:44px;margin:2px 0;color:#623a21}
+#playActions{justify-content:center;gap:5px}
+.account-page :is(#wardrobe,#medals) button{width:auto;min-height:36px;padding:8px 13px;font-size:14px}
+.account-page #wardrobe :is(.stage,.wardrobe-options) button{background:#fff9;color:#344d53;border:1px solid #dcd6c8;border-radius:10px;box-shadow:none}
+.account-page #wardrobe #playActions button{font-size:13px;padding:6px}
+.account-page #wardrobe :is(.stage,.wardrobe-options) button:is([aria-pressed=true],:hover){border-color:#bb432b;color:#a12d18;background:#fff1e7}
+.wardrobe-options h3{font-size:15px;margin:20px 0 12px}
+.wardrobe-options h3:first-child{margin-top:2px}
+#swatches button:before{content:'';display:inline-block;width:13px;height:13px;background:var(--swatch,#cf422c);border-radius:50%;vertical-align:-1px;margin-right:7px}
+#swatches [value=jade]{--swatch:#00857b}
+#swatches [value=blue]{--swatch:#4061ad}
+#swatches [value=purple]{--swatch:#93458e}
+#swatches [value=honey]{--swatch:#ef9d2b}
+.preferences-row,.filters{margin:18px 0;gap:16px}
+.preferences-row label{display:flex;gap:8px;align-items:center;font-size:14px}
+#wardrobe select,.filters select,#moreStats input{width:auto}
+#wardrobe input,#footprints input[type=checkbox]{width:18px;min-height:18px;accent-color:#b33726}
+#dressStatus{color:#176258;font-size:14px}
+#medalGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:15px}
+.medal{display:grid;gap:10px;justify-items:center;text-align:center;padding:20px 8px;border-radius:16px;background:#fcf6e8}
+.medal i{display:grid;place-items:center;width:80px;height:80px;border-radius:50%;font:700 32px serif;color:#fff1bc;background:radial-gradient(hsl(var(--tone) 46% 45%),hsl(var(--tone) 66% 21%));border:5px solid #e9b35f;outline:1px solid #c99950;box-shadow:inset 0 0 0 3px #85572c,inset 0 0 0 5px #fdd988,0 5px 12px #81572730}
+.medal.locked{filter:grayscale(1);color:#66747b;background:#f7f7f5}
+.medal.locked i{opacity:.48}
+.medal progress{width:80%;height:8px;accent-color:#b7492e}
+.medal span,.medal small{font-size:13px}
+@media(prefers-reduced-motion:no-preference){.earned i{animation:reward .65s ease-out}@keyframes reward{from{transform:rotateY(180deg) scale(.6)}to{transform:none}}}
+.heatmap{display:grid;grid-template-columns:repeat(7,1fr);text-align:center;gap:5px;margin:14px 0}
+.heatmap span{display:grid;align-content:center;font-size:13px;border-radius:6px;background:#f6f5ef;min-height:46px}
+.heatmap [data-level="1"]{background:#cbeae0}
+.heatmap [data-level="2"]{background:#7ac2ac}
+.heatmap [data-level="3"]{background:#14675e;color:white}
+#workspace #exportReport{width:auto;display:block;margin:16px 0}
+#renamePlace{border:0;border-radius:16px;width:min(92vw,400px)}
+#renamePlace::backdrop{background:#14334770}
+@media(max-width:850px){
+.account-page .settings-nav{display:none}
+.mobile-menu{display:flex;align-items:center;gap:16px;margin:16px 0;scroll-margin-top:calc(var(--ride-nav-height,100px) + 10px)}
+.mobile-menu select{width:auto;flex:1}
+.account-page .personal-strip{grid-template-columns:repeat(4,minmax(0,1fr))}
+#medalGrid{grid-template-columns:repeat(2,1fr)}
+.atelier{grid-template-columns:1fr}
+#fittingHorse,#flatHorse{max-width:245px;margin:auto}
+#littleGuide{padding:12px}
+#littleGuide img{width:60px;height:60px}
+#littleGuide b{display:none}
+#shortLinks>a{flex-basis:43%}
+.account-page .personal-strip strong{font-size:14px;overflow-wrap:anywhere}
+.account-page .personal-strip div span{font-size:12px}
+.account-page .account-landscape:before{inset:0 0 0 36%;opacity:.55}
+}
+
+.city-light{display:grid;place-items:center;width:30px;height:30px;border:2px solid white;border-radius:50%;color:white;background:#b63e22;box-shadow:0 0 0 6px #ffbc6955,0 0 18px #ff9938}
+#moreStats .monthly-cost{display:grid;grid-template-columns:96px 1fr 90px;align-items:center;gap:8px;margin-top:12px;font-size:14px}
+.monthly-cost i{display:block;border-radius:12px;background:#298475;min-height:12px}
+
+@media(max-width:850px){#personalForm label:nth-child(4){grid-column:1/-1}}

@@ -110,6 +110,43 @@ public class FinanceRevenue {
         return rows;
     }
 
+    // 下单和资金是两个独立事件流。按各自的发生时间分组，防止多次退款重复计单。
+    List<Map<String,Object>> business(LocalDate start, LocalDate end) {
+        var params = new MapSqlParameterSource()
+                .addValue("start",Timestamp.from(Times.startOfDay(start)))
+                .addValue("stop",Timestamp.from(Times.endOfDayExclusive(end)));
+        var day = new StringBuilder("CASE ");
+        int index=0;
+        for (var date=start; !date.isAfter(end); date=date.plusDays(1)) {
+            day.append(" WHEN x.created_at<:cut").append(index).append(" THEN ").append(index);
+            params.addValue("cut"+index++,Timestamp.from(Times.endOfDayExclusive(date)));
+        }
+        day.append(" END");
+        String sql = """
+                SELECT %s AS day_index,o.city,COALESCE(r.vehicle_type,'UNKNOWN') AS tier,
+                  SUM(x.orders_count) AS placed,SUM(x.cancelled) AS cancelled,SUM(x.completed) AS completed,
+                  SUM(x.payment_count) AS payments,SUM(x.refund_count) AS refunds,
+                  SUM(x.paid) AS gross,SUM(x.refunded) AS refunded,
+                  SUM(x.platform_net) AS platform_net,SUM(x.driver_net) AS driver_net
+                FROM (
+                  SELECT id AS order_id,created_at,1 AS orders_count,
+                    CASE WHEN status='CANCELLED' THEN 1 ELSE 0 END AS cancelled,
+                    CASE WHEN status IN ('FINISHED','PAYMENT_REQUESTED','PAID') THEN 1 ELSE 0 END AS completed,
+                    0 AS payment_count,0 AS refund_count,0 AS paid,0 AS refunded,0 AS platform_net,0 AS driver_net
+                  FROM ride_orders WHERE created_at>=:start AND created_at<:stop
+                  UNION ALL
+                  SELECT e.order_id,e.created_at,0,0,0,e.payment_count,1-e.payment_count,e.paid,e.refunded,
+                         e.platform-e.platform_refund,e.driver_income-e.driver_refund FROM (%s) e
+                ) x JOIN ride_orders o ON o.id=x.order_id
+                LEFT JOIN fare_order_quotes oq ON oq.order_id=o.id
+                LEFT JOIN fare_quotes q ON q.id=oq.quote_id
+                LEFT JOIN fare_rules r ON r.id=q.rule_id
+                GROUP BY day_index,o.city,COALESCE(r.vehicle_type,'UNKNOWN')
+                ORDER BY day_index,o.city,tier
+                """.formatted(day, EVENTS.formatted("AND l.created_at>=:start AND l.created_at<:stop"));
+        return db.queryForList(sql,params);
+    }
+
     Map<String,Object> overview() {
         String sql = "SELECT o.city," + SUMS + " FROM (" + EVENTS.formatted("") + ") e"
                 + " JOIN ride_orders o ON o.id=e.order_id GROUP BY o.city ORDER BY SUM(e.platform-e.platform_refund) DESC,o.city";

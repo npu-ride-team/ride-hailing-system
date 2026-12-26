@@ -37,7 +37,9 @@ public class BookingService {
 
     public record Booking(@NotBlank @Size(max=36) String quoteId, @NotBlank String routeId,
                           @NotBlank String carType, @NotBlank @Size(max=120) String originAddress,
-                          @NotBlank @Size(max=120) String destAddress) {}
+                          @NotBlank @Size(max=120) String destAddress,boolean usePin) {
+        public Booking(String q,String r,String t,String a,String b){ this(q,r,t,a,b,false); }
+    }
     public record Created(long id, boolean replay) {}
 
     public Map<String,Object> quote(User user,String routeId,String city,String type) {
@@ -74,6 +76,8 @@ public class BookingService {
         require(db.queryForList("SELECT order_id FROM fare_order_quotes WHERE quote_id=?",b.quoteId()).isEmpty(),
                 409,"报价已被其他订单使用");
         var created=orders.createQuoted(user,b.quoteId(),b.originAddress(),b.destAddress(),key);
+        if(b.usePin()) db.update("INSERT INTO ride_board_code(order_id,pin) VALUES(?,?)",created.get("id"),
+                String.format(java.util.Locale.ROOT,"%04d",new java.security.SecureRandom().nextInt(10000)));
         return new Created(((Number)created.get("id")).longValue(),false);
     }
 

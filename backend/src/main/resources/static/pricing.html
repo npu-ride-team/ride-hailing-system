@@ -6,7 +6,7 @@
   <title>城市计价 - 行间</title>
   <link rel="stylesheet" href="/app.css?v=20261221b">
   <link rel="stylesheet" href="/desk.css?v=20261221b">
-  <link rel="stylesheet" href="/pricing.css?v=20261226">
+  <link rel="stylesheet" href="/pricing.css?v=20261226b">
 </head>
 <body>
 <header id="appHeader" hidden></header>
@@ -63,6 +63,28 @@
           </div>
           <p id="prediction" role="status"></p>
         </form>
+        <section class="impact" aria-labelledby="impactTitle">
+          <div class="strip">
+            <h3 id="impactTitle">历史订单调价模拟</h3>
+            <div class="actions">
+              <label>样本量
+                <select id="impactLimit">
+                  <option value="30">最近 30 单</option>
+                  <option value="100" selected>最近 100 单</option>
+                  <option value="500">最近 500 单</option>
+                </select>
+              </label>
+              <button type="button" id="simulateImpact" class="secondary">对比历史账单</button>
+            </div>
+          </div>
+          <p class="muted">用本市同车型已出账行程的实际里程、时长和原分账比例试算。按应收车费比较，不扣退款，不改动订单或发布价格。</p>
+          <p id="impactStatus" role="status"></p>
+          <div id="impactResult" hidden>
+            <div id="impactBar" aria-hidden="true"></div>
+            <div id="impactCounts"></div>
+            <div id="impactTotals"></div>
+          </div>
+        </section>
         <h3>历史版本</h3>
         <div id="rules"></div>
       </article>
@@ -84,5 +106,5 @@
 </main>
 <script src="/ui.js?v=20261221b"></script>
 <script src="/desk.js?v=20261221b"></script>
-<script src="/pricing.js?v=20261226"></script>
+<script src="/pricing.js?v=20261226b"></script>
 </body></html>

@@ -39,6 +39,7 @@ function setupPersonal(user,identity) {
   get('copyId').onclick=run(async()=>{await navigator.clipboard.writeText(String(user.id));ui.notice('用户编号已复制')});
   get('customPhoto').onclick=()=>get('avatarFile').click();
   mountPortraits();
+  const travel=setupTravel(user,identity,{node,row,action,run,fail,day,today,drawStats});
   setRole('placesJump',rider);
   for(const id of ['prefsJump','statsJump','emergencyJump','mailJump'])setRole(id,!admin);
   setRole('riderOptions',rider);
@@ -56,7 +57,7 @@ function setupPersonal(user,identity) {
   }
   const wishes=['安静乘车','希望开空调','行李较多','需要后备箱'].map(s=>checkbox('wishes',s));
   function showProfile(data){
-    profile=data.profile;
+    profile=data.profile;travel.profile(profile);
     driverData=data.driver;
     if(profile.registered_at){
       const date=day(profile.registered_at);
@@ -64,7 +65,7 @@ function setupPersonal(user,identity) {
     }
     if(admin)return;
     for(const city of data.cities)get('homeCity').add(new Option(city.name,city.code));
-    get('birthday').max=today;
+    get('nickname').required=!!user.nickname;get('birthday').max=today;
     get('birthday').value=day(profile.birthday);
     get('homeCity').value=profile.home_city||'';
     if(get('homeCity').selectedIndex<0)get('homeCity').selectedIndex=0;
@@ -112,6 +113,7 @@ function setupPersonal(user,identity) {
     const form=basic?'personalForm':'preferenceForm';
     if(!get(form).reportValidity())return;
     const data={
+      ...(basic?{nickname:value("nickname").trim()}:{}),
       birthday:basic?value('birthday')||null:day(profile.birthday)||null,
       signature:basic?value('signature').trim():profile.signature||'',
       gender:basic?value('gender'):profile.gender||'',
@@ -123,7 +125,14 @@ function setupPersonal(user,identity) {
       routeMode:basic?profile.route_mode||'0':value('routeMode'),
       orderSort:basic?profile.order_sort||'NEAR':value('orderSort')
     };
+    if(basic){
+      const err=(user.nickname||data.nickname)?fields.nickname(data.nickname,false,12):'';
+      if(err){note('nickname',err);get('nickname').focus();return}
+    }
     await api('/personal','PUT',data);
+    if(basic){
+      user.nickname=data.nickname;text('username',data.nickname||user.username);note('nickname','');await ui.identity(user);
+    }
     profile={...profile,...data,home_city:data.homeCity,car_type:data.carType,wishes:data.wishes.join('、'),
       voice_alert:data.voiceAlert,sound_alert:data.soundAlert,route_mode:data.routeMode,order_sort:data.orderSort};
     text('motto',data.signature);
@@ -168,7 +177,11 @@ function setupPersonal(user,identity) {
       const link=node('a','去这里');link.href='/passenger/?place='+p.id;
       const edit=action('换地点',()=>editPlace(p));
       const line=row(p.label,ui.displayStop(p.address),link,edit,action('改名',async()=>{
-        const label=prompt('地址名称，最多 18 个字符',p.label)?.trim();
+        const dialog=get('renamePlace');get('newPlaceLabel').value=p.label;dialog.returnValue='';
+        const label=await new Promise(resolve=>{
+          dialog.onclose=()=>resolve(dialog.returnValue==='confirm'?value('newPlaceLabel').trim():'');
+          dialog.showModal();
+        });
         if(!label || label===p.label)return;
         await api('/places/'+p.id,'PUT',{label});await places();
       }));
@@ -281,7 +294,6 @@ function setupPersonal(user,identity) {
     });
   }
   api('/personal').then(showProfile).catch(fail);
-  if(!admin)api('/personal/stats').then(drawStats).catch(e=>{text('insights','暂时无法加载行程统计');fail(e)});
   function drawStats(data){
     const totals=data.totals,strip=get('summaryStrip'),root=get('insights');
     const dist=n=>n==null?'暂无':Number(n).toLocaleString('zh-CN',{maximumFractionDigits:2})+' 公里';
@@ -289,16 +301,16 @@ function setupPersonal(user,identity) {
     const metric=(name,n)=>{
       const box=node('div');box.append(node('strong',n),node('span',name));return box;
     };
-    strip.hidden=false;
+    root.querySelector(".personal-map")?.dispose?.();root.replaceChildren();strip.replaceChildren();strip.hidden=false;
     strip.append(metric(driver?'完成订单':'完成出行',totals.trips+' 次'),metric('账单里程',dist(totals.km)),
-      driver?metric('服务评分',score):metric('足迹城市',data.cities.length+' 座'),node('span','详情 →'));
+      driver?metric('服务评分',score):metric('足迹城市',data.cities.length+' 座'),metric('出行天数',data.days.length+' 天'),node('span','详情 →'));
     const details=node('div','','metric-grid');
     details.append(metric('最长行程',dist(totals.longest)),metric('累计时长',totals.minutes==null?'暂无':totals.minutes+' 分钟'));
     if(driver){
-      details.append(metric('名下订单',data.assigned+' 单'),metric('完成率',data.assigned?(100*totals.trips/data.assigned).toFixed(1)+'%':'暂无'),
-        metric('已结束的在线时段',(data.seconds/3600).toFixed(1)+' 小时'),metric('收到评价',totals.ratings+' 条'));
+      details.append(metric('名下订单',data.assigned+' 单'),metric('完成率',(totals.trips+data.cancelled)?(100*totals.trips/(totals.trips+data.cancelled)).toFixed(1)+'%':'暂无'),
+        metric('累计在线',(data.seconds/3600).toFixed(1)+' 小时'),metric('收到评价',totals.ratings+' 条'));
     }else details.append(metric('实付扣除退款',ui.money(data.spent)));
-    root.append(details,node('p','按已完成行程统计，含本地模拟订单。里程和时长仅计入有账单的 '+totals.measured+' 单。'+(driver?'完成率按名下全部订单计算。':''),'hint'));
+    root.append(details,node('p','按下单日期统计，历史未标记订单可能包含模拟行程。里程和时长仅计入有账单的 '+totals.measured+' 单。'+(driver?'完成率仅统计已完成及已取消订单。在线时长包含当前出车，不按来源拆分。':''),'hint'));
     const chart=node('div','','trip-trend');
     const [year,month]=data.firstMonth.split('-').map(Number);
     const peak=Math.max(1,...data.trend.map(d=>d.trips));
@@ -309,20 +321,24 @@ function setupPersonal(user,identity) {
       fill.style.height=(n/peak*95+2)+'px';
       bar.append(node('b',n),fill,node('span',(date.getMonth()+1)+' 月'));chart.append(bar);
     }
-    root.append(node('h3','近六个月完成行程'),chart,node('h3','城市足迹'));
+    if(value('period')==='all'||value('period')==='year')root.append(node('h3','所选范围内近六个月完成行程'),chart);
+    root.append(node('h3','城市足迹'));
     if(!data.cities.length)root.append(node('p','完成首单后，这里会记录你到过的城市。'));
     else {
       const points=data.cities.filter(c=>c.lng!=null && c.lat!=null);
       if(points.length){
         const canvas=node('div','','personal-map');root.append(canvas);
         const observer=new IntersectionObserver(async entries=>{
-          if(!entries[0].isIntersecting)return;
+          if(!canvas.isConnected){observer.disconnect();return}if(!entries[0].isIntersecting)return;
           observer.disconnect();
           try{
             const A=await (await import('/personal-map.js')).loadAmap();
-            const map=new A.Map(canvas,{zoom:10,center:[points[0].lng,points[0].lat]});
-            for(const c of points)map.add(new A.Marker({position:[c.lng,c.lat],title:c.city_name+' '+c.trips+' 次'}));
-            if(points.length>1)map.setFitView();
+            const map=new A.Map(canvas,{zoom:4,center:[105,35]});
+            for(const c of points){
+              const light=node('span',String(c.trips),'city-light');
+              map.add(new A.Marker({position:[c.lng,c.lat],content:light,anchor:'center',title:c.city_name+' '+c.trips+' 次'}));
+            }
+            const focus=action('聚焦足迹城市',()=>{if(points.length===1)map.setZoomAndCenter(10,[points[0].lng,points[0].lat]);else map.setFitView()});canvas.after(focus);canvas.dispose=()=>map.destroy();
           }catch{canvas.replaceChildren(node('p','地图暂时不可用，请查看下方城市记录。'));canvas.className='hint'}
         });observer.observe(canvas);
       }
@@ -337,18 +353,20 @@ function setupPersonal(user,identity) {
   function mountPortraits(){
     const library=get('portraits');
     const palette=[['唐小天','#f9dfba'],['青衫书生','#c4e1d8'],['飞花仕女','#f5d1c4'],['长安侠客','#f1dba4']];
+    palette.push(['踏青书生','#abd4c7'],['紫衣仕女','#f5cedf'],['青衣侠客','#8cb5bf']);
     for(const [i,[name,bg]] of palette.entries()){
       const button=action('',async()=>{
         if(!confirm('使用“'+name+'”作为你的头像？'))return;
         await image.decode();
         const canvas=document.createElement('canvas');canvas.width=canvas.height=384;
         const ctx=canvas.getContext('2d');ctx.fillStyle=bg;ctx.fillRect(0,0,384,384);
-        ctx.drawImage(image,0,0,384,384);
+        ctx.filter=image.style.filter||"none";ctx.drawImage(image,0,0,384,384);
         await ui.refreshAvatar(await api('/identity/avatar','PUT',{image:canvas.toDataURL('image/jpeg',.94)}));
         ui.notice('头像已更新');
       });
       const image=new Image();image.alt=name;button.title=name;
-      image.src=i?'/portrait-'+i+'.svg':'/tang/tang.png';
+      if(i>3)image.style.filter='hue-rotate('+[0,0,0,0,55,285,170][i]+'deg)';
+      image.src=i?'/portrait-'+((i-1)%3+1)+'.svg':'/tang/tang.png';
       image.style.backgroundColor=bg;button.append(image);library.append(button);
     }
   }

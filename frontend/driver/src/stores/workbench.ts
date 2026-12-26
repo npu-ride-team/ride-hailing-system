@@ -3,6 +3,7 @@ import { defineStore } from 'pinia';
 import { get, post, put, http, humanize, ApiError } from '@rh/api';
 import type { DispatchTask, OrderBrief, WorkStatusView } from '@rh/api';
 import { toast } from '@rh/ui-mobile';
+import { integrated } from './session';
 import { usePosition } from './position';
 
 export type Phase = 'BOOT' | 'OFFLINE' | 'IDLE' | 'PUSHED' | 'PICKUP' | 'ARRIVED' | 'TRIP' | 'SETTLE' | 'DONE';
@@ -55,6 +56,8 @@ export const useWorkbench = defineStore('workbench', () => {
   const eligibility = ref<Eligibility | null>(null);
   // 后台挂起的单（已到达终点/待支付/已完成）：不占用运力，仅用于角标与支付结果查看
   const backgroundOrders = ref<OrderBrief[]>([]);
+  const backgroundError = ref('');
+  const taskError = ref('');
   const lastError = ref<string | null>(null);
 
   const pendingCount = computed(() =>
@@ -104,25 +107,62 @@ export const useWorkbench = defineStore('workbench', () => {
     }
   });
 
+  // 收款列表可以晚于行程返回。刷新期间收到新事件时，再补读一次最新账单。
+  let readingBackground = false;
+  let repeatBackground = false;
+  async function refreshBackground() {
+    if (readingBackground) {
+      repeatBackground = true;
+      return;
+    }
+    readingBackground = true;
+    try {
+      backgroundOrders.value = await get<OrderBrief[]>('/api/order/background');
+      backgroundError.value = '';
+    } catch (error) {
+      backgroundError.value = humanize(error);
+    } finally {
+      readingBackground = false;
+      if (repeatBackground) {
+        repeatBackground = false;
+        void refreshBackground();
+      }
+    }
+  }
+
   let refreshVersion = 0;
+  async function refreshTask(version: number) {
+    try {
+      const offer = await get<DispatchTask | null>('/api/dispatch/tasks/current');
+      if (version !== refreshVersion || order.value || workStatus.value?.workStatus !== 'ONLINE') return;
+      task.value = offer && Date.parse(offer.expiresAt) - Date.now() >= 500 ? offer : null;
+      taskError.value = '';
+    } catch (error) {
+      if (version !== refreshVersion) return;
+      task.value = null;
+      taskError.value = humanize(error);
+    }
+  }
+
   async function refresh() {
     const version = ++refreshVersion;
     loading.value = true;
     try {
-      const [status, currentOrder, currentTask, pending] = await Promise.all([
+      const [status, currentOrder] = await Promise.all([
         get<WorkStatusView>('/api/work-status'),
         get<OrderBrief | null>('/api/order/current'),
-        get<DispatchTask | null>('/api/dispatch/tasks/current'),
-        get<OrderBrief[]>('/api/order/background'),
       ]);
       if (version !== refreshVersion) return;
       workStatus.value = status;
       order.value = currentOrder;
       position.syncTrip(currentOrder);
-      backgroundOrders.value = pending;
-      // 有进行中的订单时不再展示派单弹窗，避免 A 的停派回调延迟造成重复提示
-      task.value = !currentOrder && status.workStatus === 'ONLINE' && currentTask
-        && Date.parse(currentTask.expiresAt) - Date.now() >= 500 ? currentTask : null;
+      // 在途不依赖派单和收款查询。只有核心状态读取失败才暂停当前行程定位。
+      if (!currentOrder && status.workStatus === 'ONLINE') void refreshTask(version);
+      else {
+        task.value = null;
+        taskError.value = '';
+      }
+      void refreshBackground();
       // 统计和车辆信息单独刷新，不能让统计查询超时吞掉派单的响应时间。
       void get<DriverStats>('/api/bill/statistics').then(data => {
         if (version === refreshVersion) statistics.value = data;
@@ -285,6 +325,15 @@ export const useWorkbench = defineStore('workbench', () => {
         || primaryAction.value.disabled) return;
     actionPending.value = true;
     try {
+      if(integrated && action==='BOARD'){
+        const url='/api/travel/'+current.orderId;
+        if((await http.post(url+'/pin')).data.required){
+          const pin=window.prompt('请乘客出示四位乘车码');
+          if(pin===null)return;
+          if(!/^[0-9]{4}$/.test(pin))throw Error('请输入四位数字');
+          if(!(await http.post(url+'/verify',{pin})).data.ok)throw Error('乘车码错误，连续五次错误后请乘客换码');
+        }
+      }
       if (action === 'ARRIVE_PICKUP' || action === 'BOARD' || action === 'ARRIVE_DEST') {
         const sameTrip = () => isOnline.value && order.value?.orderId === current.orderId
           && order.value?.version === current.version;
@@ -357,6 +406,9 @@ export const useWorkbench = defineStore('workbench', () => {
     statistics,
     eligibility,
     backgroundOrders,
+    backgroundError,
+    taskError,
+    refreshBackground,
     pendingCount,
     phase,
     isOnline,

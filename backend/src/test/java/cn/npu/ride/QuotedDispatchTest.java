@@ -110,6 +110,15 @@ class QuotedDispatchTest extends CachedRouteTestSupport {
         assertEquals(1, db.queryForObject("SELECT COUNT(*) FROM fare_bills", Integer.class));
         assertEquals(7, call(driver, get("/api/order/" + id), null, 200).at("/data/status").asInt());
         assertEquals(10, call(pax, get("/api/orders/" + id), null, 200).get("amount").asInt());
+        var trace = call(admin, get("/api/admin/orders/" + id + "/trace"), null, 200);
+        assertEquals(3, trace.path("attempts").size());
+        assertEquals("REJECTED", trace.at("/attempts/0/status").asText());
+        assertEquals("DRIVER_REJECT", trace.at("/attempts/0/reason").asText());
+        assertEquals("EXPIRED", trace.at("/attempts/1/status").asText());
+        assertEquals("ACCEPTED", trace.at("/attempts/2/status").asText());
+        assertEquals(meter.get("distanceMeters").asLong(),trace.at("/meter/meters").asLong());
+        assertEquals(2,trace.at("/meter/samples").asInt());
+        assertEquals(10,trace.at("/bill/amount").asInt());
     }
 
     private void assertSameActiveOrder(String passenger, String driver, String id, int version) throws Exception {
@@ -136,7 +145,8 @@ class QuotedDispatchTest extends CachedRouteTestSupport {
         long driver = auth.register(username, PASSWORD, "DRIVER").id();
         IdentityFixture.submit(db,driver,"陕D" + String.format("%05d", driver),"ECONOMY");
         call(admin, post("/api/admin/drivers/" + driver + "/approve"),
-                Map.of("plateNo", "陕D" + String.format("%05d", driver), "vehicleType", "ECONOMY"), 200);
+                Map.of("applicationId",DriverDocuments.legacyApplication(driver),
+                        "plateNo", "陕D" + String.format("%05d", driver), "vehicleType", "ECONOMY"), 200);
         String token = login(username);
         call(token, put("/api/city/setting"), Map.of("cityCodes", new String[]{"XIAN"}, "expectedVersion", 0), 200);
         call(token, post("/api/point/upload"), Map.of("lng", lng, "lat", 34.341568, "accuracyM", 20, "seq", 1), 200);

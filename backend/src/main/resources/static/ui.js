@@ -1,3 +1,33 @@
+// 同一条消息从顶栏或收件箱进入同一个业务页面。仅服务端返回的编号参与路径拼接。
+window.rideMailTarget = (role, item) => {
+  const admin = role === 'ADMIN', driver = role === 'DRIVER';
+  const topic = item.topic || '';
+  const id = /^[1-9]\d{0,18}$/.test(item.order_id) ? item.order_id : null;
+  const target = (label, href) => ({label, href});
+  if (/^客服(咨询|回复)$/.test(topic)) return target('查看工单', '/inbox.html');
+  if (topic.includes('提现')) return target(admin ? '审核提现' : '查看提现', '/finance.html#withdrawalPanel');
+  if (topic === '余额变动') return target('查看流水', '/finance.html#ledgerPanel');
+  if (topic === '资质审核' && admin) return target('审核资料', '/admin/drivers/review?review=PENDING');
+  if (driver && /资质审核|运营资格|车辆档案/.test(topic)) return target('查看资质', '/drivers-docs.html');
+  if (admin && /^运行(告警|恢复)/.test(topic)) return target('查看运行状态', '/operations.html#health');
+  if (role === 'PASSENGER' && topic === '预约未发单') return target('重新叫车', '/passenger/');
+  if (role === 'PASSENGER' && topic === '预约已发单' && id) return target('查看进度', '/passenger/track/' + id);
+  if (item.category === 'WALLET' || /支付|账单|退款|结算/.test(topic)) {
+    if (admin) return target('核对资金', id ? '/finance.html?orderId=' + id + '#orders'
+      : '/finance.html#' + (topic.includes('退款') ? 'refunds' : 'payments'));
+    if (id && driver) return target('查看订单', '/history.html?orderId=' + id + '#detail');
+    return id ? target('查看账单', '/finance.html?orderId=' + id) : target('查看钱包', '/finance.html');
+  }
+  if (id) {
+    const journey = '/journey.html?id=' + id;
+    if (topic.includes('售后')) return target('查看售后', journey + '#casePanel');
+    if (topic.includes('评价')) return target('查看评价', journey + '#reviewPanel');
+    if (topic === '行程联系') return target('查看联系', journey + '#chatPanel');
+    return target('查看行程', journey);
+  }
+  return target('个人中心', '/account.html');
+};
+
 // 订单、城市和钱包页面的共用显示逻辑。动态内容始终用文本节点写入。
 const ui = (() => {
   const token = sessionStorage.getItem('ride.token');
@@ -140,7 +170,22 @@ const ui = (() => {
     location.replace('/login.html?reason=' + reason);
   }
 
+  // 只有明确列出的只读请求可以补查一次。写请求、鉴权失败、限流和用户取消均不重放。
   async function api(path, method = 'GET', body, options = {}) {
+    const resource=path.split('?')[0];
+    const safe=method==='GET' && body===undefined && [
+      '/finance/wallet','/finance/summary','/finance/passenger-statement','/finance/ledger','/finance/withdrawals',
+      '/operations','/operations/supply','/operations/business','/finance/reports/daily'
+    ].includes(resource);
+    try{return await request(path,method,body,options)}
+    catch(e){
+      if(!safe || !navigator.onLine || ![502,503,504].includes(e.status) && !e.transport)throw e;
+      await new Promise(resolve=>setTimeout(resolve,250+Math.random()*300));
+      if(!navigator.onLine)throw e;
+      return request(path,method,body,options);
+    }
+  }
+  async function request(path, method, body, options) {
     if (header && (!token || token !== sessionStorage.getItem('ride.token')))
       throw new DOMException('登录身份已改变', 'AbortError');
     let response, raw;
@@ -161,7 +206,8 @@ const ui = (() => {
       if (!navigator.onLine) throw Error('网络已断开，请在恢复后核对操作结果。');
       const timedOut = error.name === 'TimeoutError' || error.name === 'AbortError';
       const message = timedOut ? '请求超时' : '暂时无法连接服务';
-      throw Error(message + (method === 'GET' ? '，请检查网络后重试' : '，请先核对操作结果，勿重复提交。'));
+      throw Object.assign(Error(message + (method === 'GET' ? '，请检查网络后重试' : '，请先核对操作结果，勿重复提交。')),
+        {transport:error.name!=='AbortError'});
     }
     if (header && token !== sessionStorage.getItem('ride.token'))
       throw new DOMException('登录身份已改变', 'AbortError');
@@ -173,7 +219,7 @@ const ui = (() => {
     try {
       data = raw ? JSON.parse(raw) : null;
     } catch {
-      throw Error('服务响应异常，请稍后重试');
+      throw Object.assign(Error('服务响应异常，请稍后重试'),{status:response.status});
     }
     if (!response.ok) {
       const error = Error(data?.details?.[0]?.message || data?.message || '操作失败，请稍后重试');
@@ -338,6 +384,10 @@ const ui = (() => {
     }
     function position() {
       const bounds = button.getBoundingClientRect();
+      if (bounds.bottom <= 0 || bounds.top >= innerHeight) {
+        panel.hidePopover();
+        return;
+      }
       panel.style.top = bounds.bottom + 8 + 'px';
       panel.style.right = Math.max(12,innerWidth - bounds.right) + 'px';
     }
@@ -346,8 +396,10 @@ const ui = (() => {
       button.setAttribute('aria-expanded', String(open));
       if (open) position();
     });
-    window.addEventListener('resize', () => { if (panel.matches(':popover-open')) position(); });
-    window.addEventListener('scroll', () => panel.hidePopover(), {passive:true});
+    // 回到页首后可能还有延迟送达的滚动事件。头像仍在视口时保持菜单贴合头像。
+    const followButton = () => { if (panel.matches(':popover-open')) position(); };
+    window.addEventListener('resize', followButton);
+    window.addEventListener('scroll', followButton, {passive:true});
     return [button,panel];
   }
   async function identity(user, profileData) {
@@ -410,33 +462,57 @@ const ui = (() => {
         guide.className='settings';
         profile.append(guide);
       }
-      let last, polling=false;
-      let showBanners=false;
-      api('/personal/privacy').then(p=>{showBanners=p.banners}).catch(()=>{});
-      window.addEventListener('ride-privacy',e=>{showBanners=e.detail.banners;if(!showBanners)get('mailAlert')?.remove()});
+      let highestId, mailRequest, bannerTimer, showBanners;
+      const clearBanner = () => {
+        clearTimeout(bannerTimer);
+        get('mailAlert')?.remove();
+      };
+      const privacyReady = api('/personal/privacy').then(p => {
+        // 用户刚修改过偏好时，忽略页面加载时发出的旧请求。
+        showBanners ??= p.banners;
+      }).catch(() => {});
+      const mailPrivacy = e => {
+        showBanners = e.detail.banners;
+        if (!showBanners) clearBanner();
+      };
+      window.addEventListener('ride-privacy', mailPrivacy);
       const checkMail=async () => {
-        if (document.hidden || polling || header.hidden) return;
-        polling=true;
+        if (document.hidden || mailRequest || header.hidden) return;
+        const request = Symbol();
+        mailRequest = request;
         try {
           const data=await api('/inbox?unread=true&size=1');
-          const count = Number(data.unread) || 0;
+          if (request !== mailRequest || document.hidden || header.hidden) return;
+          const count = Math.max(0, Number(data.unread) || 0);
           unread.hidden = !count;
           unread.textContent = count ? (count > 99 ? '99+' : String(count)) : '';
           mail.setAttribute('aria-label', count ? '消息，未读 ' + count + ' 条' : '消息');
-          const item=data.items[0];
-          if (showBanners && item && item.id!==last && !location.pathname.endsWith('inbox.html')) {
-            const banner=get('mailAlert') || create('a');
-            banner.id='mailAlert';
-            banner.href=item.order_id?'/journey.html?id='+item.order_id:'/inbox.html';
-            banner.textContent=item.content+'　查看 →';
-            if (last!==undefined || item.topic==='支付提醒') {
-              header.append(banner);
-              setTimeout(()=>banner.remove(),9000);
-            }
+          const item = data.items[0];
+          const latestId = item?.id || 0;
+          window.dispatchEvent(new CustomEvent('inbox-snapshot', {detail: {unread: count, latestId}}));
+          // 标已读后，下一条旧消息可能成为未读列表首条，不能把它当成新通知。
+          const isNew = highestId === undefined ? item?.topic === '支付提醒' : latestId > highestId;
+          if (latestId !== highestId || !count) clearBanner();
+          highestId = Math.max(highestId || 0, latestId);
+          if (isNew && count && item && !location.pathname.endsWith('inbox.html')) {
+            await privacyReady;
+            if (!showBanners || request !== mailRequest || document.hidden || header.hidden) return;
+            const banner = create('a');
+            banner.id = 'mailAlert';
+            banner.href = /^客服/.test(item.topic) ? '/inbox.html' :
+              window.rideMailTarget?.(user.role, item)?.href || '/inbox.html';
+            banner.textContent = ui.displayStop(item.content) + '　查看 →';
+            header.append(banner);
+            bannerTimer = setTimeout(clearBanner, 9000);
           }
-          last=item?.id || 0;
         } catch { /* 断线自动重试，登录态由 api 统一处理 */ }
-        finally { polling=false; }
+        finally { if (mailRequest === request) mailRequest = undefined; }
+      };
+      // 普通轮询只允许一个在途请求。已读、重连和恢复可见时立即补查，作废此前的响应。
+      const refreshMail = () => {
+        mailRequest = undefined;
+        if (document.hidden) clearBanner();
+        else void checkMail();
       };
       const heartbeat=async () => {
         if (!header.hidden && !document.hidden) {
@@ -445,12 +521,17 @@ const ui = (() => {
       };
       const poll=window.setInterval(checkMail,10000);
       const beat=user.role==='DRIVER'?window.setInterval(heartbeat,20000):0;
-      window.addEventListener('online',checkMail);
-      window.addEventListener('inbox-change',checkMail);
+      window.addEventListener('online',refreshMail);
+      window.addEventListener('inbox-change',refreshMail);
+      document.addEventListener('visibilitychange',refreshMail);
       window.addEventListener('pagehide',()=>{
+        mailRequest = undefined;
+        clearBanner();
         clearInterval(poll); clearInterval(beat);
-        window.removeEventListener('online',checkMail);
-        window.removeEventListener('inbox-change',checkMail);
+        window.removeEventListener('ride-privacy',mailPrivacy);
+        window.removeEventListener('online',refreshMail);
+        window.removeEventListener('inbox-change',refreshMail);
+        document.removeEventListener('visibilitychange',refreshMail);
       },{once:true});
       queueMicrotask(checkMail);
       if (!integrated) {

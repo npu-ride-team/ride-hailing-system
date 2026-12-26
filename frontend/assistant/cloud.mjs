@@ -99,6 +99,12 @@ export function createCloud({backendPort,readKey=localKey(),request=fetch}){
       if(id&&(!order||String(order.id)!==String(id)))return send(404,{message:'无法查看该订单'})
       if(!limit(me.id))return local('limit')
       const input={role:me.role,question,previous:topics.has(data.previous)?data.previous:null,facts:facts(order)}
+      if(me.role==='ADMIN'&&data.operationsConsent===true){
+        const stats=(await get('operations'))?.stats
+        if(!stats)return local('offline')
+        input.operations=Object.fromEntries(['online','busy','waiting','warnings','unpaid','cancelled','total']
+          .filter(k=>Number.isSafeInteger(stats[k])).map(k=>[k,stats[k]]))
+      }
       const r=await request(endpoint,{method:'POST',redirect:'error',signal:AbortSignal.timeout(45000),
         headers:{authorization:'Bearer '+key,'content-type':'application/json'},
         body:JSON.stringify({model,stream:false,thinking:{type:'disabled'},max_tokens:420,temperature:0.25,

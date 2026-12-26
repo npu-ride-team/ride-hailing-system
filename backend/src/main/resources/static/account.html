@@ -7,6 +7,7 @@
     <link rel="stylesheet" href="/app.css?v=20261221b" />
     <link rel="stylesheet" href="/account.css?v=20261221b" />
     <link rel="stylesheet" href="/personal.css" />
+    <link rel="stylesheet" href="/travel.css">
   </head>
   <body>
     <header id="appHeader" hidden></header>
@@ -26,17 +27,21 @@
             <h1 id="username"></h1>
             <span id="roleName"></span> <button type="button" class="ink-link" id="copyId" title="复制用户编号">编号 <b id="identifier"></b> ⧉</button>
             <div id="tenure"></div>
-            <div id="motto"></div>
+            <div id="motto"></div><a id="worn" hidden href="#medals"></a>
           </div>
         </header>
         <a class="personal-strip" id="summaryStrip" hidden href="#footprints" aria-label="查看行程统计"></a>
+        <label class="mobile-menu">个人中心<select id="menuSelect"></select></label>
         <div class="settings-layout">
         <nav aria-label="个人中心" class="settings-nav">
+          <a href="#overview" id="homeJump">个人概览</a>
           <a href="#profileForm">个人资料</a>
           <a href="#placesPanel" id="placesJump" hidden>常用地址</a>
           <a href="#preferences" id="prefsJump" hidden>出行偏好</a>
           <a href="#driverDocs" id="docsJump" hidden>司机资质</a>
           <a href="#footprints" id="statsJump" hidden>我的足迹</a>
+          <a id="medalJump" href="#medals">我的勋章</a>
+          <a href="#wardrobe">唐小天衣橱</a>
           <span class="subnav-label">账号安全</span>
           <a href="#passwordForm">登录密码</a>
           <a href="#phoneForm">手机绑定</a>
@@ -47,6 +52,37 @@
           <a href="#contactForm" id="contactJump" hidden>联系方式</a>
         </nav>
         <div class="account-columns">
+          <article id="overview">
+            <div class="overview-heading"><h2>常用服务</h2><a href="#profileForm">编辑资料 →</a></div>
+            <div id="shortLinks"></div>
+            <a id="littleGuide" href="#wardrobe"><img src="/tang/tang.png" alt=""><div><strong>唐小天的衣橱</strong><p id="tripHint">选件新唐装，搭配喜欢的头饰，转一圈看看。</p></div><b>试穿 →</b></a>
+            <div id="recentBlock"><h2>最近行程</h2><div id="recentTrips"></div></div>
+          </article>
+          <article id="medals" hidden>
+            <h2>我的勋章</h2><p class="hint">按未标记模拟的历史行程计算，仅展示在个人名片上，不影响派单。</p>
+            <div id="medalGrid"></div>
+          </article>
+          <article id="wardrobe" hidden>
+            <h2>唐小天衣橱</h2>
+            <div class="atelier">
+              <div class="stage"><canvas id="fittingHorse" aria-label="唐小天试穿预览"></canvas><img id="flatHorse" src="/tang/tang.png" alt="唐小天" hidden>
+                <p role="status" id="reaction">左右拖动可以转身</p>
+                <div id="playActions"></div>
+              </div>
+              <div class="wardrobe-options">
+                <h3>唐装配色</h3><div id="swatches"></div>
+                <h3>头饰</h3><div id="hats"></div>
+                <h3>主页背景</h3><div id="themes"></div>
+              </div>
+            </div>
+            <div class="preferences-row">
+              <label>悬浮大小<select id="petSize"><option value="small">小巧</option><option value="medium">标准</option><option value="large">醒目</option></select></label>
+              <label>主动提醒<select id="petHints"><option value="normal">适时提醒</option><option value="daily">每天一次</option><option value="off">关闭</option></select></label>
+              <label><input id="petMotion" type="checkbox"> 开启动画</label>
+            </div>
+            <button id="dressSave" disabled>保存装扮</button> <button class="secondary" id="dressReset">恢复已保存</button>
+            <span id="dressStatus" role="status"></span>
+          </article>
           <article id="mailPanel" hidden>
             <h2>验证邮箱</h2><p id="mailStatus"></p>
             <form id="bindEmail">
@@ -128,7 +164,11 @@
           </article>
           <article id="footprints" hidden>
             <h2 id="statsTitle">我的足迹</h2>
-            <div id="insights"></div>
+            <div class="filters"><select aria-label="统计周期" id="period"><option value="all">全部时间</option><option value="day">今天</option><option value="week">本周</option><option value="month">本月</option><option value="year">本年</option></select>
+            <select id="source" aria-label="订单范围"><option value="normal">未标记模拟</option><option value="demo">模拟行程</option><option value="all">全部订单</option></select></div>
+            <div id="insights"></div><div id="moreStats"></div>
+            <label><input type="checkbox" id="hideAddress" checked> 导出时隐藏具体地点</label>
+            <button id="exportReport" class="secondary" disabled>下载出行报告长图</button>
             <a href="/history.html">查看行程记录 →</a>
           </article>
           <article class="profile-section">
@@ -250,6 +290,7 @@
             <button>保存地址</button> <button class="secondary" id="closePlace" type="button">取消</button>
           </form>
         </dialog>
+        <dialog id="renamePlace"><form method="dialog"><h2>修改地址名称</h2><input required maxlength="18" id="newPlaceLabel" aria-label="地址名称"><button value="confirm">保存</button><button value="cancel" formnovalidate class="secondary">取消</button></form></dialog>
         <dialog id="cropper">
           <h2>裁剪头像</h2>
           <canvas id="preview" width="384" height="384"></canvas>
@@ -266,6 +307,7 @@
     <script src="/account-fields.js?v=20261221b"></script>
     <script src="/phone.js?v=20261221b"></script>
     <script src="/account-avatar.js?v=20261221b"></script>
+    <script src="/travel.js"></script>
     <script src="/personal.js"></script>
     <script src="/account.js?v=20261226c"></script>
   </body>

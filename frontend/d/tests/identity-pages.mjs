@@ -3,6 +3,70 @@ import assert from 'node:assert/strict'
 const button = (page, name) => page.getByRole('button', { name, exact:true })
 const open = (page, path) => page.goto(new URL(path, page.url()).href)
 
+async function verifyMailFilters(page, message) {
+  const search = page.locator('#mailSearch')
+  const account = page.locator('#mailCategories button[data-category=ACCOUNT]')
+  const letters = page.locator('#letters li')
+  const ready = () => page.locator('#letters[aria-busy=false]').waitFor({state:'attached'})
+  // 同页导航角标也查询未读消息，不能用它的响应判断列表加载完成。
+  const matches = (url, category, q) => {
+    const params = url.searchParams
+    return url.pathname === '/api/inbox' && params.get('unread') === 'true' && params.get('size') !== '1' &&
+      (params.get('category') || 'ALL') === category && (params.get('q') || '') === q
+  }
+  async function load(category, q, action, status = 200) {
+    const [response] = await Promise.all([
+      page.waitForResponse(r => r.request().method() === 'GET' && matches(new URL(r.url()), category, q)),
+      action(),
+    ])
+    assert.equal(response.status(), status)
+    const data = await response.json()
+    await ready()
+    return data
+  }
+  await ready()
+  const byAccount = await load('ACCOUNT', '', () => account.click())
+  assert.equal(await account.getAttribute('aria-pressed'), 'true')
+  assert.ok(byAccount.items.some(item => item.content === '头像已更新'))
+  assert.ok(byAccount.items.every(item => item.category === 'ACCOUNT' && !item.read_at))
+  await search.fill('头像')
+  const found = await load('ACCOUNT', '头像', () => search.press('Enter'))
+  assert.ok(found.items.some(item => item.content === '头像已更新'))
+  assert.ok(found.matchedUnread > 0 && found.matchedUnread <= found.unread)
+  assert.ok(found.items.every(item => (item.topic + item.content).includes('头像')))
+  await message.waitFor()
+  const previous = await letters.allTextContents()
+  assert.equal(previous.length, found.items.length)
+
+  // 仅本次刷新失败，重试必须重新读取原条件下的真实接口。
+  await page.route(url => matches(url, 'ACCOUNT', '头像'), route =>
+    route.request().method() === 'GET'
+      ? route.fulfill({status:503, json:{message:'消息服务暂时不可用'}})
+      : route.fallback(), {times:1})
+  await load('ACCOUNT', '头像', () => page.click('#refreshMail'), 503)
+  await page.locator('#retryMail').waitFor()
+  assert.deepEqual(await letters.allTextContents(), previous)
+  const retried = await load('ACCOUNT', '头像', () => page.click('#retryMail'))
+  assert.deepEqual(retried.items.map(item => item.id), found.items.map(item => item.id))
+  await page.locator('#retryMail').waitFor({state:'hidden'})
+  await message.waitFor()
+
+  const missing = '本次隔离测试无匹配的消息'
+  await search.fill(missing)
+  const empty = await load('ACCOUNT', missing, () => search.press('Enter'))
+  assert.deepEqual(empty.items, [])
+  assert.equal(empty.matchedUnread, 0)
+  assert.ok(empty.unread > 0)
+  await page.locator('#mailStatus').filter({hasText:'没有符合条件的消息'}).waitFor()
+  assert.equal(await letters.count(), 0)
+  await load('ALL', '', () => page.click('#clearMailFilters'))
+  assert.equal(await search.inputValue(), '')
+  assert.equal(await account.getAttribute('aria-pressed'), 'false')
+  assert.equal(await page.getAttribute('#unreadMail','aria-pressed'), 'true')
+  await message.waitFor()
+  console.log('PASS 消息分类、关键字搜索、刷新失败保留列表、重试和空结果重置')
+}
+
 export async function exerciseIdentityPages({ admin, rider, password, plate }) {
   await rider.click('#switchPhone')
   await rider.fill('#phone', '10000000001')
@@ -17,7 +81,7 @@ export async function exerciseIdentityPages({ admin, rider, password, plate }) {
   await rider.click('#login')
   await rider.waitForURL('**/passenger/')
   await rider.click('#appHeader [href="/account.html"]')
-  await rider.waitForSelector('#profileForm')
+  await rider.click('.settings-nav a[href="#profileForm"]')
   const photo = await rider.evaluate(() => {
     const c = document.createElement('canvas')
     c.width = 350
@@ -71,6 +135,7 @@ export async function exerciseIdentityPages({ admin, rider, password, plate }) {
     }
   }
   await rider.setViewportSize(originalSize)
+  await verifyMailFilters(rider, message)
   await button(message,'标为已读').click()
   await message.waitFor({state:'hidden'})
   await rider.click('#allMail')

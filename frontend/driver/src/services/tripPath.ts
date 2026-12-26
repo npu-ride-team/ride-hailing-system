@@ -57,3 +57,23 @@ export function buildTripPath(start: Point, end: Point, polyline: Pair[]) {
 
   return { lengthMeters, pointAt, points, direct };
 }
+
+/** 将已上报的位置投影到规划折线。交叉路口优先选与已保存进度相近的线段。 */
+export function remainingLine(start: Point, line: Pair[], progress = 0): Pair[] {
+  const points = line.filter(valid);
+  const lengths = points.map((p,i)=>i ? meters(points[i-1],p) : 0);
+  const total = lengths.reduce((sum,n)=>sum+n,0);
+  const scale = Math.cos(start.lat*Math.PI/180);
+  let best = Infinity, offset = 0, index = 0;
+  for(let i=1;i<points.length;i++){
+    const a=points[i-1],b=points[i];
+    const x=(a[0]-start.lng)*scale, y=a[1]-start.lat;
+    const dx=(b[0]-a[0])*scale, dy=b[1]-a[1];
+    const t=Math.max(0,Math.min(1,-(x*dx+y*dy)/(dx*dx+dy*dy||1)));
+    const distance=Math.hypot(x+t*dx,y+t*dy)*111320;
+    const score=distance+Math.min(12,Math.abs(offset+lengths[i]*t-progress*total)*0.01);
+    if(score<best){best=score;index=i}
+    offset+=lengths[i];
+  }
+  return points.slice(index);
+}

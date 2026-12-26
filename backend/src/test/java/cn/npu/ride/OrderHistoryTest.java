@@ -182,6 +182,40 @@ class OrderHistoryTest {
     }
 
     @Test
+    void traceIsAdminOnlyAndKeepsIndependentPaymentAndRefundRecords() throws Exception {
+        paidOrderWithTwoRefunds();
+        db.update("INSERT INTO money_payment_splits(payment_id,platform_rate,platform_amount,driver_amount) VALUES('SUCCESS',20,3,12)");
+        db.update("INSERT INTO money_refund_splits(refund_id,platform_amount,driver_amount) VALUES('ref1',0.40,1.60)");
+        String path = "/api/admin/orders/1/trace";
+        http.perform(get(path)).andExpect(status().isUnauthorized());
+        for (var token : new String[]{riderToken,driverToken}) {
+            http.perform(get(path).header("Authorization",token)).andExpect(status().isForbidden());
+        }
+        http.perform(get(path).header("Authorization",adminToken)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.orderId").value("1"))
+                .andExpect(jsonPath("$.quote.amount").value(14.0))
+                .andExpect(jsonPath("$.bill.amount").value(15.0))
+                .andExpect(jsonPath("$.events[0].action").value("accept"))
+                .andExpect(jsonPath("$.payments",hasSize(2)))
+                .andExpect(jsonPath("$.payments[0].status").value("FAILED"))
+                .andExpect(jsonPath("$.payments[0].split").doesNotExist())
+                .andExpect(jsonPath("$.payments[1].split.driver").value(12.0))
+                .andExpect(jsonPath("$.refunds",hasSize(2)))
+                .andExpect(jsonPath("$.refunds[0].paymentId").value("SUCCESS"))
+                .andExpect(jsonPath("$.refunds[0].reversal.platform").value(0.4))
+                .andExpect(jsonPath("$.refunds[1].reversal").doesNotExist());
+        // 无报价、派单、计量或支付记录的历史订单不应冒用其他订单的快照。
+        order(2,other,null,"CANCELLED",Times.startOfDay(Times.today().minusMonths(14)));
+        http.perform(get("/api/admin/orders/2/trace").header("Authorization",adminToken))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.quote").doesNotExist())
+                .andExpect(jsonPath("$.meter").doesNotExist()).andExpect(jsonPath("$.bill").doesNotExist())
+                .andExpect(jsonPath("$.attempts",hasSize(0))).andExpect(jsonPath("$.events",hasSize(0)))
+                .andExpect(jsonPath("$.payments",hasSize(0))).andExpect(jsonPath("$.refunds",hasSize(0)));
+        http.perform(get("/api/admin/orders/3/trace").header("Authorization",adminToken))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
     void refundFiltersRespectOwnershipAndRunBeforePagination() throws Exception {
         paidOrderWithTwoRefunds();
         order(2, rider, driver, "PAID", Instant.now().minusSeconds(1));

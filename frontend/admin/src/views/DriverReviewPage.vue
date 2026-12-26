@@ -19,6 +19,7 @@ interface Driver {
   plateNo?:string; vehicleType?:string; cityCode?:string; brand?:string; color?:string; model?:string;
 }
 interface Application {
+  applicationId?:string; state:string;
   realName:string; identityNumber:string; licenceNumber:string; registrationNumber:string;
   identityExpiry:string; licenceExpiry:string; registrationExpiry:string; vehicle?:Vehicle;
   photos?:Record<string,string>; feedback?:string; submittedAt?:string;
@@ -115,6 +116,10 @@ async function open(row:Driver, operation:Mode) {
   try {
     if (operation==='details'||operation==='review') {
       const {data}=await http.get<Application>('/api/admin/drivers/'+row.id+'/documents');
+      if (operation==='review' && (data.state!=='PENDING'||!data.applicationId)) {
+        error.value='申请状态已更新，请刷新后重新查看资料。';
+        return;
+      }
       app.value=data;
       for(const [key,id] of Object.entries(data.photos||{})) {
         const response=await http.get<Blob>('/api/identity/documents/'+id,{responseType:'blob'});
@@ -139,13 +144,15 @@ async function save(reject=false) {
   let saved=false;
   try {
     if(mode.value==='review'){
+      const applicationId=app.value?.applicationId;
+      if (!applicationId) throw Error('请关闭窗口并重新查看最新资料。');
       if (reject){
         if(!message.value.trim()) throw Error('请说明需要修改的内容。');
-        await http.post(path+'/reject',{feedback:message.value});
+        await http.post(path+'/reject',{applicationId,feedback:message.value});
       } else {
         const vehicle=app.value?.vehicle;
         if(!vehicle||Object.keys(photos.value).length!==6) throw Error('资料不完整，请驳回并说明原因。');
-        await http.post(path+'/approve',{plateNo:vehicle.plateNo,vehicleType:vehicle.vehicleType,feedback:message.value});
+        await http.post(path+'/approve',{applicationId,plateNo:vehicle.plateNo,vehicleType:vehicle.vehicleType,feedback:message.value});
       }
     } else if(mode.value==='bind') {
       const vehicle=vehicles.value.find(v=>v.plateNo===plate.value);

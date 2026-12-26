@@ -51,6 +51,7 @@ public class JourneyService {
                   FROM ride_events e LEFT JOIN ride_audit a ON a.event_id=e.id
                   LEFT JOIN ride_users u ON u.id=e.actor_id WHERE e.order_id=? ORDER BY e.id
                 """,id));
+        data.put("driverReviews",db.queryForList("SELECT rating,comment_text,created_at FROM ride_driver_reviews WHERE order_id=?",id));
         data.put("reviews",db.queryForList("SELECT rating,comment_text,created_at FROM ride_reviews WHERE order_id=?",id));
         data.put("cases",admin ? db.queryForList("SELECT * FROM ride_cases WHERE order_id=? ORDER BY id DESC",id)
                 :db.queryForList("SELECT * FROM ride_cases WHERE order_id=? AND submitter=? ORDER BY id DESC",id,user.id()));
@@ -87,10 +88,17 @@ public class JourneyService {
 
     @Transactional
     public void review(User user,long id,int rating,String text) {
-        role(user,"PASSENGER");
+        require(java.util.Set.of("PASSENGER","DRIVER").contains(user.role()),403,"仅行程双方可评价");
         orders.locked(id);
         var o=orders.detail(user,id);
-        require("PAID".equals(o.get("status")) && o.get("driver_id")!=null,409,"请在完成支付后评价司机");
+        require("PAID".equals(o.get("status")) && o.get("driver_id")!=null,409,"请在完成支付后评价");
+        if ("DRIVER".equals(user.role())) {
+            require(db.queryForList("SELECT order_id FROM ride_driver_reviews WHERE order_id=?",id).isEmpty(),409,"本单已经评价");
+            db.update("INSERT INTO ride_driver_reviews(order_id,rating,comment_text) VALUES (?,?,?)",id,rating,text.strip());
+            inbox.send(((Number)o.get("passenger_id")).longValue(),"乘车评价","行程 #"+id+" 收到 "+rating+" 星评价",id);
+            journal.record(id,user.id(),"review","PAID",null);
+            return;
+        }
         require(db.queryForList("SELECT order_id FROM ride_reviews WHERE order_id=?",id).isEmpty(),409,"本单已经评价");
         db.update("INSERT INTO ride_reviews(order_id,rating,comment_text) VALUES (?,?,?)",id,rating,text.strip());
         inbox.send(((Number)o.get("driver_id")).longValue(),"服务评价","行程 #"+id+" 收到 "+rating+" 星评价",id);

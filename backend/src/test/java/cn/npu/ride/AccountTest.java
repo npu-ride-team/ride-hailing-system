@@ -58,7 +58,8 @@ class AccountTest {
         http.perform(post(approval).header("Authorization", login("review_admin", PASSWORD)))
                 .andExpect(status().isConflict());
         IdentityFixture.submit(db,driver.id(),"陕A18290","ECONOMY");
-        http.perform(post(approval).header("Authorization", login("review_admin", PASSWORD)))
+        request(post(approval).header("Authorization", login("review_admin", PASSWORD)),
+                Map.of("applicationId", DriverDocuments.legacyApplication(driver.id())))
                 .andExpect(status().isOk());
         http.perform(get("/api/auth/me").header("Authorization", bearer))
                 .andExpect(jsonPath("$.approved").value(true));

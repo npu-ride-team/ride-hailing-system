@@ -200,8 +200,40 @@ function prepareCancellation(order, version) {
   };
 }
 
+// 只有管理员展开追踪时才请求全链路记录。关闭、刷新或换单后丢弃旧请求。
+function prepareTrace(id, version) {
+  const panel = $('orderTrace');
+  const body = $('traceBody');
+  let loading = false;
+  let ready = false;
+  panel.hidden = false;
+  panel.ontoggle = async () => {
+    if (!panel.open || loading || ready || !detail.open || version !== detailVersion) return;
+    loading = true;
+    body.replaceChildren(node('p', '正在核对订单记录…', 'muted'));
+    try {
+      const [{ renderTrace }, trace] = await Promise.all([
+        import('/order-trace.js?v=20261226c'), api('/admin/orders/' + id + '/trace'),
+      ]);
+      if (!detail.open || version !== detailVersion) return;
+      if (trace.orderId !== String(id)) throw Error('订单编号不一致，请刷新再试。');
+      renderTrace(body, trace, { node, date, money, actions, orderStates, paymentStates, vehicles });
+      ready = true;
+    } catch (error) {
+      if (!detail.open || version !== detailVersion) return;
+      body.replaceChildren(node('p', '追踪记录暂时不可用，可收起后重试。' + error.message, 'muted'));
+    } finally {
+      loading = false;
+    }
+  };
+}
+
 async function openDetail(id) {
   const version = ++detailVersion;
+  $('orderTrace').ontoggle = null;
+  $('orderTrace').open = false;
+  $('orderTrace').hidden = true;
+  $('traceBody').replaceChildren();
   $('detailHeading').textContent = '订单 #' + id;
   $('detailStatus').textContent = '正在查询…';
   $('journeyLink').hidden=true;
@@ -226,6 +258,7 @@ async function openDetail(id) {
     const current = list.querySelector('[data-order-id="' + id + '"]');
     current?.closest('section').replaceWith(renderRow(order));
     $('detailStatus').textContent = orderStates[order.status] || order.status;
+    if (role === 'ADMIN') prepareTrace(id, version);
     fact('下单时间', date(order.createdAt));
     fact('行程', order.city + '　' + ui.displayStop(order.origin) + ' → ' + ui.displayStop(order.destination));
     if (order.serviceType) fact('下单车型', vehicles[order.serviceType] ?? order.serviceType);

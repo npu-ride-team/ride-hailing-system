@@ -75,6 +75,9 @@ public class FinanceService {
         if ("DRIVER".equals(user.role())) {
             var reserved = splits.reserved(user.id());
             wallet.put("pending_refunds", reserved);
+            wallet.put("withdrawal_hold",db.queryForObject(
+                    "SELECT COALESCE(SUM(amount),0) FROM money_withdrawals WHERE owner_id=? AND status='PENDING'",
+                    BigDecimal.class,user.id()));
             wallet.put("withdrawable", ((BigDecimal)wallet.get("balance")).subtract(reserved).max(BigDecimal.ZERO));
             var today = FundsIncome.today(db, user.id(), clock.instant());
             wallet.put("today_income", today.income());
@@ -291,7 +294,12 @@ public class FinanceService {
         var payment = lockedPayment(id);
         long orderId = number(payment, "order_id");
         if ("SUCCESS".equals(payment.get("status"))) {
-            if (evidence(payment) == Evidence.COMPLETE) orders.confirmPayment(orderId);
+            if (evidence(payment) == Evidence.COMPLETE) {
+                orders.confirmPayment(orderId);
+                db.update("DELETE FROM money_payment_sync_retries WHERE payment_id=?", id);
+            } else {
+                alertPaymentSync(id,orderId);
+            }
             return;
         }
         if (!Set.of("PENDING","UNKNOWN").contains(payment.get("status"))) return;
@@ -307,6 +315,16 @@ public class FinanceService {
                 """, id) == 1) {
             inbox.admins("支付待核对", conflict ? "流水不符，已暂停入账，请核查。" : "支付超过 15 分钟仍待核对，请及时处理。", orderId);
             inbox.parties(orderId, "支付待核对", "支付已转交管理员核对，请勿重复支付。");
+        }
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void alertPaymentSync(String id, long orderId) {
+        if (db.update("""
+                UPDATE money_payment_sync_retries SET alerted=TRUE WHERE payment_id=? AND alerted=FALSE
+                AND EXISTS (SELECT 1 FROM ride_orders WHERE id=? AND status='PAYMENT_REQUESTED')
+                """,id,orderId) == 1) {
+            inbox.admins("支付同步待核对", "支付记录已成功，订单仍待支付。请核对账单与原始流水，勿重复扣款。", orderId);
         }
     }
 
@@ -403,6 +421,17 @@ public class FinanceService {
         return withdrawal(id);
     }
 
+    @Transactional(readOnly=true)
+    public Map<String,Object> lookupWithdrawal(AuthService.User user,String key) {
+        role(user,"DRIVER");
+        var rows=db.queryForList("""
+                SELECT id,amount,status,created_at FROM money_withdrawals
+                WHERE owner_id=? AND request_key=?
+                """,user.id(),key);
+        // 事务未提交时也可能查不到，不能据此认定失败或发起另一笔申请。
+        return rows.isEmpty() ? Map.of("found",false) : Map.of("found",true,"withdrawal",rows.getFirst());
+    }
+
     private Map<String,Object> withdrawal(String id) {
         return db.queryForMap(FinanceQueries.WITHDRAWAL + " WHERE w.id=?", id);
     }
@@ -415,15 +444,18 @@ public class FinanceService {
     public Object reviewWithdrawal(AuthService.User admin, String id, boolean approve, String password, String reason) {
         role(admin, "ADMIN");
         reauth(admin, password);
-        var rows = db.queryForList("SELECT * FROM money_withdrawals WHERE id=? FOR UPDATE", id);
+        // 与申请和同键重试一致，先锁钱包再锁申请，避免审核与重试相互等待。
+        var owners=db.queryForList("SELECT owner_id FROM money_withdrawals WHERE id=?",Long.class,id);
+        require(!owners.isEmpty(),404,"提现不存在");
+        long owner=owners.getFirst();
+        lockWallet(owner);
+        var rows = db.queryForList("SELECT * FROM money_withdrawals WHERE id=? AND owner_id=? FOR UPDATE", id, owner);
         require(!rows.isEmpty(), 404, "提现不存在");
         var w = rows.getFirst();
         String status = approve ? "PAID" : "REJECTED";
         if (status.equals(w.get("status"))) return withdrawal(id);
         require("PENDING".equals(w.get("status")), 409, "提现已处理");
         String comment = reviewNote(approve, reason, "审核通过");
-        long owner = number(w, "owner_id");
-        lockWallet(owner);
         if (!approve) move(owner, (BigDecimal) w.get("amount"), "WITHDRAW_RELEASE", id);
         else require(available(owner).compareTo(splits.reserved(owner)) >= 0, 409, "待退款金额不足，请先处理冲突或驳回提现解冻");
         db.update("UPDATE money_withdrawals SET status=?,reviewer_id=? WHERE id=?", status, admin.id(), id);

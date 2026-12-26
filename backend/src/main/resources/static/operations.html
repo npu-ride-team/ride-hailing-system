@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="/app.css?v=20261221b">
   <link rel="stylesheet" href="/desk.css?v=20261221b">
   <link rel="stylesheet" href="/operations.css">
+  <link rel="stylesheet" href="/analytics.css">
 </head>
 <body>
 <header id="appHeader" hidden></header>
@@ -14,6 +15,46 @@
   <div id="notice" role="status"></div>
   <section id="workspace" class="desk" hidden>
 
+    <nav class="ops-nav" aria-label="运营视图">
+      <a href="#today">今日运营</a><a href="#map">实时运营地图</a><a href="#report">经营分析</a><a href="#health">系统健康</a><a href="http://127.0.0.1:8085/lab.html" target="_blank" rel="noopener">隔离演示中心 ↗</a>
+    </nav>
+    <section id="map" hidden>
+      <div class="strip"><h1>区域供需</h1><div class="actions">
+        <select id="mapCity" aria-label="运营城市"></select>
+        <select id="mapLayer" aria-label="热力图图层"><option value="gap">供需差额</option><option value="waiting">等单需求</option><option value="idle">空闲运力</option><option value="busy">服务中车辆</option></select>
+        <button id="projection">投屏模式</button><button id="mapReload">刷新</button></div></div>
+      <div id="cityMetrics" class="screen-row"></div><div id="liveTime" role="status"></div>
+      <div class="geo-layout">
+        <div class="geo-stage">
+          <div id="baseMap" hidden></div><div id="geoGrid"></div>
+          <div class="map-tools"><button id="centerMap" class="secondary">回到全城</button><button id="switchMap" class="secondary">网格视图</button></div>
+          <div id="mapLegend"></div>
+        </div>
+        <aside><h2>区域分布</h2><div id="geoTotals"></div><p id="regionHelp" class="muted"></p>
+          <div id="hotspots"></div><a href="/admin/dispatch/monitor">查看派单监控 →</a></aside>
+      </div>
+      <div class="screen-row"><article><h2>订单动态</h2><div id="cityFeed"></div></article><article><h2>异常订单中心</h2><div id="cityWarnings"></div></article></div>
+      <p id="geoNote" class="muted" role="status"></p>
+      <p class="muted">每格约 1 平方公里，位置为网格中心。差额为等待接单数减空闲司机数，未考虑车型和跨区接驾。仅统计选定城市范围内、最近 60 秒有有效定位的出车司机。</p>
+    </section>
+    <section id="report" hidden>
+      <div class="strip"><h1>经营分析</h1><button id="exportReport" disabled>导出 CSV</button></div>
+      <form id="reportFilters">
+        <label>开始日期<input type="date" name="from" required></label>
+        <label>结束日期<input type="date" name="to" required></label>
+        <label>城市<select name="city"><option value="">全部城市</option></select></label>
+        <label>服务类型<select name="tier"><option value="">全部车型</option></select></label>
+        <button>查询</button>
+      </form>
+      <div class="actions" id="reportRanges"><button class="secondary" data-days="1">今天</button><button class="secondary" data-days="7">近 7 天</button><button class="secondary" data-days="30">近 30 天</button><span id="reportTime" role="status"></span></div>
+      <div id="businessKpis"></div>
+      <div class="strip"><h2>每日走势</h2><select id="chartMode" aria-label="趋势指标"><option value="gross">成交额</option><option value="platform_net">平台净收入</option><option value="driver_net">司机净收入</option><option value="placed">下单量</option><option value="cancelled">取消单量</option></select></div>
+      <div class="chart-scroll"><div id="dailyBars"></div></div>
+      <div class="strip"><h2>经营明细</h2><select id="groupMode" aria-label="汇总维度"><option value="day">按日期</option><option value="city">按城市</option><option value="tier">按服务类型</option></select></div>
+      <div class="chart-scroll"><table id="businessTable"></table></div>
+      <p class="muted">按北京时间统计，单次最多 31 天。订单按下单日期及当前状态统计，送达即计完单。收款和退款按成功入账日分别统计，净收入已扣各自承担的退款。客单价为成交额除以支付笔数。旧订单未记录车型时单列。</p>
+    </section>
+    <div id="today">
     <div class="strip"><h1>今日运营</h1><div class="actions"><span class="muted" id="asOf"></span><button id="refresh">刷新</button></div></div>
     <div id="metrics" class="ledger"></div>
     <p class="muted">按北京时间统计。下单量含取消单，成交额按支付入账日计算，平台净收入已扣除平台承担的退款。</p>
@@ -37,9 +78,11 @@
       <p class="muted">最近 5 分钟的接口访问包含页面自动查询。耗时达到 2 秒计为慢请求，拒绝访问包括登录失效和权限不足。</p>
       <div id="runtime"></div>
     </details>
+    </div>
   </section>
 </main>
 <script src="/ui.js?v=20261221b"></script>
 <script src="/desk.js?v=20261221b"></script>
-<script src="/operations.js?v=ops2"></script>
+<script src="/analytics.js"></script>
+<script src="/operations.js?v=ops3"></script>
 </body></html>

@@ -103,6 +103,21 @@ public class DispatchEngine {
                 "当前城市暂无可用司机，请稍后再试", Map.of("cityCode", command.cityCode())));
     }
 
+    @org.springframework.transaction.annotation.Transactional
+    public void claim(CreateCommand c,String driver) {
+        validate(c);
+        if(!taskRepository.lockWaitingOrder(c.orderId(),c.passengerId()) || taskRepository.windowExpired(c.orderId()))
+            throw new BizException(ErrorCode.ORDER_STATE_CONFLICT,"接单窗口已关闭");
+        var active=taskRepository.findActiveByOrderId(c.orderId());
+        if(active.isPresent() && active.get().driverId().equals(driver)) return;
+        String type=taskRepository.requiredVehicleType(c.orderId());
+        if(active.isPresent() || !candidateFilter.lockCandidate(driver,c.cityCode(),type)
+                || taskRepository.findPushedForDriver(driver).isPresent())
+            throw new BizException(ErrorCode.ORDER_STATE_CONFLICT,"派单已变化，请刷新大厅或更新定位");
+        var chosen=candidateFilter.claimed(driver,c.pickupLng(),c.pickupLat(),type);
+        offer(c,1,chosen,1).orElseThrow(()->new BizException(ErrorCode.ORDER_STATE_CONFLICT,"接单失败"));
+    }
+
     private Optional<CreateResult> nextRound(CreateCommand command, int round) {
         if (round > properties.getMaxRounds() || taskRepository.windowExpired(command.orderId())) return Optional.empty();
         Set<String> tried = new HashSet<>(taskRepository.triedDrivers(command.orderId()));

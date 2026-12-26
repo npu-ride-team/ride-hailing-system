@@ -12,6 +12,7 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.BiConsumer;
 
 /**
  * 位置点持久化。
@@ -60,13 +61,16 @@ public class LocationRepository {
         }
     }
 
-    public List<LocationFix> findByOrder(String orderId, int limit) {
-        return jdbcTemplate.query("""
-                SELECT * FROM t_driver_location
+    /** 总数与轨迹使用同一查询快照，避免查询过程中追加的新点改变抽样边界。 */
+    public void visitOrder(String orderId, BiConsumer<LocationFix, Integer> visitor) {
+        jdbcTemplate.query("""
+                SELECT driver_id,order_id,city_code,lng,lat,accuracy_m,collected_at,seq,
+                       COUNT(*) OVER () AS point_count FROM t_driver_location
                 WHERE order_id = ? AND (accuracy_m IS NULL OR accuracy_m BETWEEN 0 AND ?)
                 ORDER BY seq ASC
-                LIMIT ?
-                """, MAPPER, orderId, LocationFix.MAX_ACCURACY_METERS, limit);
+                """, rs -> {
+            visitor.accept(MAPPER.mapRow(rs, 0), rs.getInt("point_count"));
+        }, orderId, LocationFix.MAX_ACCURACY_METERS);
     }
 
     public Optional<LocationFix> findLastByOrder(String orderId) {

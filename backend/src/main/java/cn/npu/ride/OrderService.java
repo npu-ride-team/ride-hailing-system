@@ -293,6 +293,9 @@ public class OrderService {
                     || (action.equals("arrive") && o.get("quote_id") != null)) {
                 // 先锁订单再锁司机，延迟到达的重复请求应报告状态冲突，不误报定位失效。
                 require(from.equals(prior),409,"订单状态不允许此操作，请刷新");
+                if ("start".equals(action)) require(db.queryForList(
+                    "SELECT order_id FROM ride_board_code WHERE order_id=? AND (verified_by IS NULL OR verified_by<>?)",
+                    id,user.id()).isEmpty(),409,"请先核对乘车码");
                 dispatch.validateLocation(o,action);
             }
             // 只有不绑定报价的旧订单允许省略接驾动作。

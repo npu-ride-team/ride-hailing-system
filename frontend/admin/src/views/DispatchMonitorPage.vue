@@ -103,6 +103,7 @@ onBeforeUnmount(() => {
     <p v-if="error" class="error" role="alert">{{ error }}</p>
 
     <nav class="inspect">
+      <a href="/operations.html#map">实时运营地图 →</a>
       <a href="/history.html?status=WAITING">查看等待接单的订单 →</a>
       <a href="/operations.html#warningList">行程预警 →</a>
       <span>一次叫车可能多次派单，任务数与订单数会有差异。</span>

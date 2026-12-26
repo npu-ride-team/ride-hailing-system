@@ -91,9 +91,9 @@ desk.start(async user=>{
     pager(byId('issuePager'),issues,data.cases.length>15,n=>{issues=n;return load()});
   }
   byId('refresh').onclick=()=>run(load);
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden)run(load)});
-  setInterval(()=>{if(!document.hidden)run(load)},30000);
-  await load();
-  if(['#caseList','#warningList','#health'].includes(location.hash))
-    byId(location.hash.slice(1)).scrollIntoView({block:'start'});
+  analytics(async(scroll=true)=>{
+    await load();
+    if(scroll&&['#caseList','#warningList','#health'].includes(location.hash))
+      byId(location.hash.slice(1)).scrollIntoView({block:'start'});
+  });
 });

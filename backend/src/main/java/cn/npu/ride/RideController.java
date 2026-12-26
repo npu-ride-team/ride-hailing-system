@@ -122,12 +122,15 @@ public class RideController {
         role(auth.user(bearer),"ADMIN");
         return eligibility.drivers();
     }
+    public record Approval(String plateNo, String vehicleType, @Size(max=240) String feedback,
+                           @Size(max=36) String applicationId) {}
     @PostMapping("/admin/drivers/{id}/approve")
     public Object approve(@RequestHeader(value="Authorization",required=false) String bearer,
-                          @PathVariable long id, @Valid @RequestBody(required=false) DriverEligibilityController.Vehicle vehicle) {
+                          @PathVariable long id, @Valid @RequestBody(required=false) Approval vehicle) {
         var reviewer=auth.user(bearer);
         role(reviewer,"ADMIN");
         return eligibility.approveAndBind(id,vehicle==null?null:vehicle.plateNo(),
-                vehicle==null?null:vehicle.vehicleType(),reviewer.id(),vehicle==null?null:vehicle.feedback());
+                vehicle==null?null:vehicle.vehicleType(),reviewer.id(),vehicle==null?null:vehicle.feedback(),
+                vehicle==null?null:vehicle.applicationId());
     }
 }

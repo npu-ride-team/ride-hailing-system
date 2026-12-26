@@ -3,6 +3,7 @@ package com.rh.dispatch.api.dto;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 
 import java.util.List;
 
@@ -28,7 +29,13 @@ public final class Requests {
             @NotNull(message = "lat 不能为空") Double lat,
             Integer accuracyM,
             String collectedAt,
-            @NotNull(message = "seq 不能为空") Long seq) {
+            @NotNull(message = "seq 不能为空") Long seq,
+            @Pattern(regexp = "DEVICE|SIMULATION", message = "定位来源无效") String source,
+            @Pattern(regexp = "[A-Za-z0-9_-]{1,64}", message = "定位窗口标识无效") String reporterId,
+            Boolean takeover) {
+        public UploadRequest(String orderId, Double lng, Double lat, Integer accuracyM, String collectedAt, Long seq) {
+            this(orderId, lng, lat, accuracyM, collectedAt, seq, null, null, null);
+        }
     }
 
     public record RejectRequest(String reasonCode) {

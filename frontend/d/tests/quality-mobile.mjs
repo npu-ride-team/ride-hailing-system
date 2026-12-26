@@ -241,6 +241,8 @@ try {
   await rider.waitForSelector('#cancel-trip', { state: 'hidden' })
   await rider.goto(origin + '/finance.html')
   await rider.locator('#balance').filter({ hasText: '¥6.25' }).waitFor()
+  await rider.click('#bookNav [aria-controls="ledgerPanel"]')
+  await rider.waitForSelector('#ledger tbody tr')
   await shot(rider, 'rider-wallet')
   assert.equal(await rider.locator('#ledger tbody tr').count(), 1)
   assert.ok(

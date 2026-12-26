@@ -60,6 +60,37 @@ class WorkspaceFlowTest {
                 .andReturn().getResponse().getContentAsByteArray();
         return json.readTree(response);
     }
+    @Test void onlyAdminSeesAggregatedSupplyAndBusiness() throws Exception {
+        order(301,"WAITING");
+        order(302,"CANCELLED");
+        var center=areas.one("XIAN");
+        db.update("UPDATE ride_orders SET city=?,origin_lng=?,origin_lat=? WHERE id=301",center.name(),center.lng(),center.lat());
+        var now=com.rh.common.time.Times.toDb(java.time.Instant.now());
+        for(int i=0;i<3;i++) db.update("""
+                INSERT INTO t_driver_work_status(driver_id,work_status,operating_city_codes,last_lng,last_lat,last_fix_at,created_at,updated_at)
+                VALUES(?,?,?,?,?,?,?,?)
+                ""","map-test-"+i,i==1?"BUSY":"ONLINE","[\"XIAN\"]",center.lng(),center.lat(),i==2?now.minusMinutes(5):now,now,now);
+        String map="/api/operations/supply?city=XIAN";
+        call(driver,get(map),null,403);
+        var supply=call(admin,get(map),null,200);
+        assertEquals(1,supply.at("/cells/0/idle").asInt());
+        assertEquals(1,supply.at("/cells/0/busy").asInt());
+        assertEquals(1,supply.at("/cells/0/waiting").asInt());
+        assertEquals(1,supply.path("excludedDrivers").asInt());
+        assertFalse(supply.toString().contains("map-test"));
+        String report="/api/operations/business";
+        call(rider,get(report),null,403);
+        call(admin,get(report+"?from=2020-01-01&to=2020-03-01"),null,400);
+        var data=call(admin,get(report),null,200);
+        int placed=0,cancelled=0;
+        for(var row:data.path("rows")){
+            placed+=row.path("placed").asInt();
+            cancelled+=row.path("cancelled").asInt();
+        }
+        assertEquals(2,placed);
+        assertEquals(1,cancelled);
+    }
+
     private void order(long id,String status){
         db.update("""
                 INSERT INTO ride_orders(id,passenger_id,driver_id,city,origin_name,destination_name,distance_km,amount,status)
@@ -377,7 +408,10 @@ class WorkspaceFlowTest {
         var review=Map.of("rating",5,"comment","顺利到达");
         call(rider,post("/api/journeys/21/review"),review,200);
         call(rider,post("/api/journeys/21/review"),review,409);
-        call(driver,post("/api/journeys/21/review"),review,403);
+        call(other,post("/api/journeys/21/review"),review,403);
+        call(driver,post("/api/journeys/21/review"),review,200);
+        call(driver,post("/api/journeys/21/review"),review,409);
+        assertEquals(1,call(rider,get("/api/journeys/21"),null,200).path("driverReviews").size());
     }
     @Test void pendingWorkIsIndependentOfHistoryPagination() throws Exception {
         order(1,"PAYMENT_REQUESTED");

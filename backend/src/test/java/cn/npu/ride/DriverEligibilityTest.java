@@ -119,7 +119,8 @@ class DriverEligibilityTest {
         IdentityFixture.submit(db,id,"陕A12345","ECONOMY");
         call(admin, post(root + "/approve"), Map.of("plateNo", "无效", "vehicleType", "STANDARD"), 400);
         assertFalse(auth.find(id).approved());
-        var approved = call(admin, post(root + "/approve"), null, 200);
+        call(admin, post(root + "/approve"), null, 409);
+        var approved = call(admin, post(root + "/approve"), Map.of("applicationId",DriverDocuments.legacyApplication(id)), 200);
         assertTrue(approved.path("approved").asBoolean());
         assertFalse(approved.path("eligible").asBoolean());
         assertFalse(approved.hasNonNull("plateNo"));

@@ -104,6 +104,15 @@ class IdentityWorkflowTest extends CachedRouteTestSupport {
         journal.record(order,uid,"CREATE",null,null);
         settings.put("wishes",List.of());
         request(rider,put("/api/personal"),settings,200);
+        var style=Map.of("theme","night","outfit","jade","hat","flower","motion",true,"size","medium","hints","daily","medal","");
+        request(rider,put("/api/personal/style"),style,200);
+        assertEquals("jade",request(rider,get("/api/personal/style"),null,200).path("outfit").asText());
+        assertEquals("red",request(other,get("/api/personal/style"),null,200).path("outfit").asText());
+        db.update("UPDATE ride_orders SET status='IN_PROGRESS' WHERE id=?",order);
+        String simulation="/api/personal/orders/"+order+"/simulation";
+        request(stranger,put(simulation),null,404);
+        request(driver,put(simulation),null,200);
+        request(driver,put(simulation),null,200);
         String path="/api/personal/orders/"+order+"/wishes";
         assertEquals("安静乘车",request(driver,get(path),null,200).path("wishes").asText());
         request(stranger,get(path),null,404);
@@ -112,6 +121,8 @@ class IdentityWorkflowTest extends CachedRouteTestSupport {
         for(String account:List.of(rider,driver)) {
             var stats=request(account,get("/api/personal/stats"),null,200);
             assertEquals(1,stats.at("/totals/trips").asInt());
+            assertEquals(0,request(account,get("/api/personal/stats?source=normal"),null,200).at("/totals/trips").asInt());
+            assertEquals(1,request(account,get("/api/personal/stats?source=demo&period=month"),null,200).at("/totals/trips").asInt());
             assertEquals(0,stats.at("/totals/measured").asInt());
         }
         assertEquals(0,request(other,get("/api/personal/stats"),null,200).at("/totals/trips").asInt());
@@ -271,6 +282,9 @@ class IdentityWorkflowTest extends CachedRouteTestSupport {
         request(driver,post(path),form,409);
         request(passenger,get(root+"/documents"),null,403);
         var inspection=request(admin,get(root+"/documents"),null,200);
+        String oldId=inspection.get("applicationId").asText();
+        assertFalse(oldId.isBlank());
+        assertEquals(oldId,request(admin,get(root+"/documents"),null,200).get("applicationId").asText());
         assertEquals("TEST-LEARNER",inspection.get("licenceNumber").asText());
         assertEquals(6,inspection.get("photos").size());
         String imageId=inspection.get("photos").get("identityFront").asText();
@@ -281,14 +295,23 @@ class IdentityWorkflowTest extends CachedRouteTestSupport {
                 .andReturn().getResponse().getContentAsByteArray();
         assertFalse(Arrays.equals(jpeg,db.queryForObject("SELECT photo FROM ride_images WHERE id=?",byte[].class,imageId)));
         request(admin,post(root+"/reject"),Map.of("feedback",""),400);
-        request(admin,post(root+"/reject"),Map.of("feedback","请拍摄完整页面"),200);
+        request(admin,post(root+"/reject"),Map.of("feedback","请拍摄完整页面"),409);
+        request(admin,post(root+"/reject"),Map.of("applicationId",oldId,"feedback","请拍摄完整页面"),200);
         request(admin,post(root+"/approve"),null,409);
         assertEquals("请拍摄完整页面",request(driver,get(path),null,200).get("feedback").asText());
         request(driver,post(path),form,200);
         request(admin,get(imagePath),null,404);
+        // 两个窗口曾打开同一份申请。即使重提时照片、车牌和车型完全没变，旧窗口也不能处理这一批。
+        String currentId=request(admin,get(root+"/documents"),null,200).get("applicationId").asText();
+        assertNotEquals(oldId,currentId);
+        request(admin,post(root+"/approve"),Map.of("plateNo","陕A01998","vehicleType","ECONOMY"),409);
+        request(admin,post(root+"/approve"),Map.of("applicationId",oldId,"plateNo","陕A01998","vehicleType","ECONOMY"),409);
+        request(admin,post(root+"/reject"),Map.of("applicationId",oldId,"feedback","旧意见"),409);
+        assertEquals(1,request(admin,get(root+"/documents"),null,200).get("reviews").size());
         var pending=request(admin,get("/api/admin/drivers/page").param("review","PENDING"),null,200);
         assertEquals(1,pending.get("total").asInt());
-        request(admin,post(root+"/approve"),Map.of("plateNo","陕A01998","vehicleType","ECONOMY"),200);
+        request(admin,post(root+"/approve"),Map.of("applicationId",currentId,"plateNo","陕A01998","vehicleType","ECONOMY"),200);
+        request(admin,post(root+"/reject"),Map.of("applicationId",currentId,"feedback","重复操作"),409);
         eligibility.requireEligible(id,"ECONOMY","XIAN");
         assertThrows(ApiError.Failure.class,()->eligibility.requireEligible(id,"ECONOMY","OTHER"));
         String cars="/api/admin/vehicles";
