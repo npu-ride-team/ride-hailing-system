@@ -166,6 +166,10 @@ export async function verifyAftercare({admin,rider,driver,url,shot,id}) {
     const size=rider.viewportSize()
     for (const width of [1280,390,320]) {
       await rider.setViewportSize({width,height:820})
+      // 等待媒体查询把助手从浮窗移入移动端导航，再核对整页和列表的实际宽度。
+      await rider.waitForFunction(w => innerWidth===w &&
+        document.getElementById('tang-xiaotian')?.hasAttribute('docked')===(w<=740),width)
+      await rider.waitForFunction(()=>document.documentElement.scrollWidth<=innerWidth,undefined,{timeout:3000})
       await shot(rider,'inbox-'+width)
       assert.ok(await rider.locator('.mailbox').evaluate(box=>box.scrollWidth<=box.clientWidth))
     }
