@@ -49,7 +49,7 @@ desk.start(async user=>{
   function row(item,q){
     const {order_id:id,topic}=item;
     const kind=(item.category || 'NOTICE').toLowerCase();
-    const li=el('li',null,'mail-row'), badge=el('span',null,'mail-icon '+kind);
+    const li=el('li',null,'mail-row'), badge=el('span',null,'mail-icon mail-'+kind);
     badge.append(icon(kind));
     const target=window.rideMailTarget(user.role,item);
     const body=el('div',null,'mail-body'), view=link(target.label,target.href);
@@ -83,7 +83,7 @@ desk.start(async user=>{
     list.setAttribute('aria-busy',String(busy));
     const dirty=input.value.trim()!==applied.q;
     bulk.disabled=busy || !newest || matched===0 || dirty || !error.hidden;
-    bulk.lastChild.textContent=filtered(applied)?'本组已读':'全部已读';
+    bulk.lastChild.textContent=filtered(applied)?'标记结果已读':'全部已读';
     bulk.title=dirty?'请先搜索，再标记结果':filtered(applied)?'将所有符合当前筛选的消息标为已读':'将所有消息标为已读';
     byId('mailCount').textContent=matched>99?'99+':String(matched);
     unread.setAttribute('aria-label','未读 '+matched+' 条');
