@@ -142,6 +142,8 @@ class BookingFlowTest extends CachedRouteTestSupport {
     @Autowired
     Reservations reservations;
 
+    private static final String RESERVATIONS = "/api/travel/reservations";
+
     @org.springframework.transaction.annotation.Transactional
     @Test
     void reserveAndRoute() throws Exception {
@@ -150,12 +152,80 @@ class BookingFlowTest extends CachedRouteTestSupport {
         String leg = cacheRoute(108.948, 34.334, 108.962, 34.332, 1600, 340);
         var route = call(p, get("/api/travel/via?city=XIAN&legs=" + b.get("routeId") + "," + leg), null, 200);
         assertEquals(3100, route.get("distanceMeters").asInt());
-        String path = "/api/travel/reservations";
-        direct(p, post(path + "?due=" + (System.currentTimeMillis() + 130000)), b, 200);
-        db.update("UPDATE ride_reservation SET due_ms=? WHERE quote_id=?", System.currentTimeMillis() - 1,
-            b.get("quoteId"));
+        String quote = (String)b.get("quoteId");
+        direct(p, post(RESERVATIONS + "?due=" + (System.currentTimeMillis() + 130000)), b, 200);
+        db.update("UPDATE ride_reservation SET due_ms=? WHERE quote_id=?", System.currentTimeMillis() - 1, quote);
         reservations.tick();
-        assertEquals("SENT", direct(p, get(path), null, 200).get(0).get("state").asText());
+        direct(p, post(RESERVATIONS + "/" + quote + "/cancel"), null, 409);
+        var sent = direct(p, get(RESERVATIONS).param("quoteId", quote), null, 200);
+        assertEquals("SENT", sent.at("/0/state").asText());
+        assertTrue(sent.at("/0/order_id").asLong() > 0);
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    @Test
+    void pendingAndJustCancelledReservationsStayVisibleAmongLaterCancelledTrips() throws Exception {
+        String rider = user("PASSENGER");
+        long passenger = auth.user(rider).id();
+        var body = booking(rider);
+        String quote = (String)body.get("quoteId");
+        long due = System.currentTimeMillis() + 130000;
+        for (int i = 1; i <= 20; i++) {
+            db.update("""
+                INSERT INTO ride_reservation(quote_id,passenger_id,due_ms,state) VALUES(?,?,?,'CANCELLED')
+                """, "previous-" + i, passenger, due + i * 1000);
+        }
+        var created = direct(rider, post(RESERVATIONS + "?due=" + due), body, 200);
+        assertEquals(20, created.size());
+        assertEquals(quote, created.at("/0/quote_id").asText());
+        assertEquals("PENDING", created.at("/0/state").asText());
+        assertEquals(created, direct(rider, get(RESERVATIONS), null, 200));
+        assertEquals("previous-20", created.at("/1/quote_id").asText());
+        direct(rider, post(RESERVATIONS + "?due=" + due), body, 409);
+        var cancelled = direct(rider, post(RESERVATIONS + "/" + quote + "/cancel"), null, 200);
+        assertEquals(20, cancelled.size());
+        assertEquals(quote, cancelled.at("/0/quote_id").asText());
+        assertEquals("CANCELLED", cancelled.at("/0/state").asText());
+        direct(rider, post(RESERVATIONS + "/" + quote + "/cancel"), null, 409);
+        var recent = direct(rider, get(RESERVATIONS), null, 200);
+        assertEquals(20, recent.size());
+        assertEquals("previous-1", recent.at("/19/quote_id").asText());
+        var exact = direct(rider, get(RESERVATIONS).param("quoteId", quote), null, 200);
+        assertEquals(1, exact.size());
+        assertEquals(cancelled.get(0), exact.get(0));
+        assertEquals(0, direct(rider, get(RESERVATIONS).param("quoteId", "previous-"), null, 200).size());
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    @Test
+    void reservationAccessRequiresThePassengerAndAnExactValidQuote() throws Exception {
+        String rider = user("PASSENGER"), other = user("PASSENGER");
+        var body = booking(rider);
+        String quote = (String)body.get("quoteId");
+        String reserve = RESERVATIONS + "?due=" + (System.currentTimeMillis() + 130000);
+        String cancel = RESERVATIONS + "/" + quote + "/cancel";
+        direct(rider, post(reserve), body, 200);
+        direct("", get(RESERVATIONS), null, 401);
+        for (String token : new String[] {user("DRIVER"), user("ADMIN")}) {
+            direct(token, get(RESERVATIONS), null, 403);
+            direct(token, get(RESERVATIONS).param("quoteId", quote), null, 403);
+            direct(token, post(reserve), body, 403);
+            direct(token, post(cancel), null, 403);
+        }
+        assertEquals(0, direct(other, get(RESERVATIONS).param("quoteId", quote), null, 200).size());
+        direct(other, post(reserve), body, 409);
+        direct(other, post(cancel), null, 409);
+        direct(rider, post(RESERVATIONS + "/missing/cancel"), null, 409);
+        String tooLong = "x".repeat(37);
+        for (String invalid : new String[] {"", " ", "bad quote", tooLong}) {
+            direct(rider, get(RESERVATIONS).param("quoteId", invalid), null, 400);
+        }
+        direct(rider, get(RESERVATIONS).param("quoteId", quote, quote), null, 400);
+        direct(rider, get(RESERVATIONS).param("quoteId[]", quote), null, 400);
+        direct(rider, post(RESERVATIONS + "/" + tooLong + "/cancel"), null, 400);
+        var unchanged = direct(rider, get(RESERVATIONS).param("quoteId", quote), null, 200);
+        assertEquals(1, unchanged.size());
+        assertEquals("PENDING", unchanged.at("/0/state").asText());
     }
 
     @Test

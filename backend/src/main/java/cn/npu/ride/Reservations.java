@@ -2,6 +2,8 @@ package cn.npu.ride;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
+import java.util.Map;
 
 import jakarta.validation.Valid;
 
@@ -9,6 +11,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -44,45 +47,75 @@ public class Reservations {
         this.inbox = inbox;
     }
 
+    private long passengerId(String token) {
+        var user = auth.user(token);
+        role(user, "PASSENGER");
+        return user.id();
+    }
+
+    private static void validateQuote(String quote) {
+        require(quote != null && quote.matches("[A-Za-z0-9_-]{1,36}"), 400, "报价编号无效");
+    }
+
+    private List<Map<String, Object>> recent(long passenger, String changed) {
+        return db.queryForList("""
+            SELECT * FROM ride_reservation WHERE passenger_id=?
+            ORDER BY CASE WHEN state='PENDING' THEN 0 WHEN quote_id=? THEN 1 ELSE 2 END,
+                     due_ms DESC, quote_id DESC LIMIT 20
+            """, passenger, changed);
+    }
+
     @GetMapping
-    public Object list(@RequestHeader("Authorization") String token) {
-        return db.queryForList("SELECT * FROM ride_reservation WHERE passenger_id=? ORDER BY due_ms DESC LIMIT 20",
-            auth.user(token).id());
+    public Object list(@RequestHeader("Authorization") String token,
+        @RequestParam MultiValueMap<String, String> params) {
+        long passenger = passengerId(token);
+        require(!params.containsKey("quoteId[]"), 400, "请只提供一个报价编号");
+        var ids = params.get("quoteId");
+        if (ids == null) {
+            return recent(passenger, null);
+        }
+        require(ids.size() == 1, 400, "请只提供一个报价编号");
+        String quote = ids.getFirst();
+        validateQuote(quote);
+        return db.queryForList("SELECT * FROM ride_reservation WHERE passenger_id=? AND quote_id=?", passenger, quote);
     }
 
     @Transactional
     @PostMapping
     public Object reserve(@RequestHeader("Authorization") String token, @RequestParam long due,
         @Valid @RequestBody BookingService.Booking b) {
-        var user = auth.user(token);
-        role(user, "PASSENGER");
+        long passenger = passengerId(token);
+        validateQuote(b.quoteId());
         long delay = due - System.currentTimeMillis();
         require(delay >= 60000 && delay <= 86400000, 400, "请选择 1 分钟到 24 小时内的发单时间");
-        db.queryForMap("SELECT id FROM ride_users WHERE id=? FOR UPDATE", user.id());
+        db.queryForMap("SELECT id FROM ride_users WHERE id=? FOR UPDATE", passenger);
         var rows = db.queryForList("""
             SELECT r.city_code,q.amount FROM fare_quotes q JOIN fare_rules r ON r.id=q.rule_id
             WHERE q.id=? AND q.owner_id=? AND q.route_id=? AND r.vehicle_type=? AND q.expires_at>?
-            """, b.quoteId(), user.id(), b.routeId(), b.carType(), java.sql.Timestamp.from(Instant.now()));
+            """, b.quoteId(), passenger, b.routeId(), b.carType(), java.sql.Timestamp.from(Instant.now()));
         require(!rows.isEmpty(), 409, "请重新预估");
         var q = rows.getFirst();
         var city = (String)q.get("city_code");
         require(routes.load(b.routeId(), city).route().expiresAt().isAfter(Instant.ofEpochMilli(due + 60000)), 409,
             "该路线将在预约前过期，请更换路线");
-        require(db.queryForList("SELECT 1 FROM ride_reservation WHERE passenger_id=? AND state='PENDING'", user.id())
+        require(db.queryForList("SELECT 1 FROM ride_reservation WHERE passenger_id=? AND state='PENDING'", passenger)
             .isEmpty(), 409, "已有预约，请先取消");
         require(db.queryForList("SELECT 1 FROM ride_reservation WHERE quote_id=?", b.quoteId()).isEmpty(), 409,
             "请刷新报价");
-        db.update("INSERT INTO ride_reservation VALUES(?,?,?,?,?,?,?,?,?,?,'PENDING',NULL)", b.quoteId(), user.id(),
+        db.update("INSERT INTO ride_reservation VALUES(?,?,?,?,?,?,?,?,?,?,'PENDING',NULL)", b.quoteId(), passenger,
             due, b.originAddress(), b.destAddress(), city, b.carType(), b.routeId(), q.get("amount"), b.usePin());
-        return list(token);
+        return recent(passenger, b.quoteId());
     }
 
+    @Transactional
     @PostMapping("/{quote}/cancel")
     public Object cancel(@RequestHeader("Authorization") String token, @PathVariable String quote) {
+        long passenger = passengerId(token);
+        validateQuote(quote);
         require(db.update(
             "UPDATE ride_reservation SET state='CANCELLED' WHERE quote_id=? AND passenger_id=? AND state='PENDING'",
-            quote, auth.user(token).id()) == 1, 409, "预约已处理，请刷新");
-        return list(token);
+            quote, passenger) == 1, 409, "预约不存在或已处理，请刷新");
+        return recent(passenger, quote);
     }
 
     @Scheduled(fixedDelay = 5000, initialDelay = 5000)

@@ -1,5 +1,6 @@
 import { computed, onMounted, onUnmounted, ref, watch, type Ref } from 'vue';
 import { ApiError, http, post, humanize, type ApiEnvelope, type TrackView } from '@rh/api';
+import { useReservations } from './useReservations';
 import { checkStops, stopLabel, isAmapRoute } from './places';
 
 export interface PlaceItem {
@@ -166,16 +167,9 @@ export function useBooking(
   let plannedOrderId: number | undefined;
   let planRetries = 0;
   const track = ref<TrackView | null>(null);
-  const usePin = ref(false),
-    due = ref('');
-  type Reservation = { state: string; quote_id: string; due_ms: number; destination_name: string };
-  const reservations = ref<Reservation[]>([]);
-  async function scheduleList(key?: string) {
-    reservations.value = await request<Reservation[]>(
-      'travel/reservations' + (key ? '/' + key + '/cancel' : ''),
-      key ? {} : undefined,
-    );
-  }
+  const usePin = ref(false);
+  const schedule = useReservations(request, clearFares);
+  watch(passenger, schedule.resetReservations, { flush: 'sync' });
   const unpaid = ref<Order[]>([]);
   const busy = ref(false);
   const error = ref('');
@@ -514,17 +508,9 @@ export function useBooking(
           // 页面挂起期间定位可能已经失效，发送之前再次核验。
           const input = tripInput(plan, origin.value, destination.value);
           if (input.routeId !== routeId) throw Error('路线已变更，请重新预估');
-          if (due.value) {
-            const time = new Date(due.value).getTime();
-            if (!confirm('确认在 ' + new Date(time).toLocaleString() + ' 自动叫车？预估价上涨时不会发单。')) return;
-            reservations.value = await request<Reservation[]>('travel/reservations?due=' + time, {
-              quoteId,
-              carType,
-              ...input,
-              usePin: usePin.value,
-            });
-            clearFares();
-            due.value = '';
+          if (schedule.reservationBusy.value || schedule.reservationCheck.value) return;
+          if (schedule.due.value) {
+            await schedule.createReservation({ quoteId, carType, ...input, usePin: usePin.value });
             return;
           }
           const created = await request<CreatedOrder>(
@@ -649,6 +635,7 @@ export function useBooking(
     window.addEventListener('pageshow', onShow);
   });
   onUnmounted(() => {
+    schedule.resetReservations();
     ++revision;
     ++pollRevision;
     resetTrack();
@@ -686,9 +673,7 @@ export function useBooking(
     orderAction,
     request,
     usePin,
-    due,
-    reservations,
-    scheduleList,
+    ...schedule,
     reloadFares: () => run(loadFares),
     changeCity,
     saved,
