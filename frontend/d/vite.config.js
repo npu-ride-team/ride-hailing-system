@@ -1,7 +1,7 @@
-import { defineConfig } from 'vitest/config'
-import vue from '@vitejs/plugin-vue'
+import { defineConfig } from 'vitest/config';
+import vue from '@vitejs/plugin-vue';
 
-const gateway = process.env.D_GATEWAY_URL || 'http://127.0.0.1:8080'
+const gateway = process.env.D_GATEWAY_URL || 'http://127.0.0.1:8080';
 export default defineConfig({
   base: './',
   plugins: [vue()],
@@ -14,4 +14,4 @@ export default defineConfig({
     },
   },
   test: { environment: 'jsdom', restoreMocks: true },
-})
+});

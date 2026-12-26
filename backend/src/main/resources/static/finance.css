@@ -65,13 +65,15 @@
   color: var(--muted);
   font-size: 13px;
 }
-.finance-page button, .data .finance-row-action {
+.finance-page button,
+.data .finance-row-action {
   min-height: 32px;
   padding: 5px 11px;
   font-size: 13px;
   white-space: nowrap;
 }
-#reconcileRows td, #withdrawalList td {
+#reconcileRows td,
+#withdrawalList td {
   min-width: 90px;
   max-width: 215px;
   overflow-wrap: anywhere;
@@ -84,7 +86,8 @@
 #reconcileRows td:nth-child(3) {
   min-width: 145px;
 }
-#reconcileRows td:first-child, #withdrawalList td:first-child {
+#reconcileRows td:first-child,
+#withdrawalList td:first-child {
   position: sticky;
   left: 0;
   background-color: white;
@@ -100,244 +103,861 @@
   }
 }
 @media (max-width: 560px) {
-  .finance-page button, .data .finance-row-action, #refresh {min-height:42px}
-  .finance-page span {margin-right:auto}
+  .finance-page button,
+  .data .finance-row-action,
+  #refresh {
+    min-height: 42px;
+  }
+  .finance-page span {
+    margin-right: auto;
+  }
   /* 小屏把每行收支明细按字段排开，保留完整凭证编号及复制能力。 */
-  .data table, .data tbody, .data tr {display:block; width:100%}
-  .data thead {position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%)}
-  .data tr {padding:10px 0; border-bottom:1px solid var(--line)}
-  :is(#ledger,#withdrawalList,#reconcileRows) .data tr td[data-label] {
-    display:block; position:static; padding:5px 0 5px 34%; min-width:0; max-width:none;
-    border:0; white-space:normal; text-align:right; overflow-wrap:anywhere; line-height:1.55;
+  .data table,
+  .data tbody,
+  .data tr {
+    display: block;
+    width: 100%;
+  }
+  .data thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .data tr {
+    padding: 10px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  :is(#ledger, #withdrawalList, #reconcileRows) .data tr td[data-label] {
+    display: block;
+    position: static;
+    padding: 5px 0 5px 34%;
+    min-width: 0;
+    max-width: none;
+    border: 0;
+    white-space: normal;
+    text-align: right;
+    overflow-wrap: anywhere;
+    line-height: 1.55;
   }
   .data tr td[data-label]::before {
-    content:attr(data-label); float:left; margin-left:-51%; width:48%;
-    color:var(--muted); text-align:left; font-weight:400;
+    content: attr(data-label);
+    float: left;
+    margin-left: -51%;
+    width: 48%;
+    color: var(--muted);
+    text-align: left;
+    font-weight: 400;
   }
-  #ledger .data td:nth-child(3) {font-weight:650; font-size:15px}
-  #ledger .data td:last-child {font-family:var(--numbers);font-size:12px}
+  #ledger .data td:nth-child(3) {
+    font-weight: 650;
+    font-size: 15px;
+  }
+  #ledger .data td:last-child {
+    font-family: var(--numbers);
+    font-size: 12px;
+  }
 }
 
 /* 管理工作台与司乘钱包共用主题色。所有收付动作从具体记录打开。 */
-body[data-role=ADMIN] main.container {
+body[data-role='ADMIN'] main.container {
   max-width: 1280px;
   padding-top: 25px;
 }
-#moneyAdmin { --emerald:#116e5e; --muted:#66727c; --light:#f7f8f8; }
-#moneyAdmin article, #driverSplits {
+#moneyAdmin {
+  --emerald: #116e5e;
+  --muted: #66727c;
+  --light: #f7f8f8;
+}
+#moneyAdmin article,
+#driverSplits {
   border-radius: 15px;
   box-shadow: 0 2px 5px #28262003;
   padding: 21px 25px;
   margin-bottom: 18px;
 }
-.money-title, .money-actions, #moneyNav, .money-segment, .money-stats dt,
-#inboxTasks a, .record-line, .city-income, .dialog-actions {
-  display:flex;
-  align-items:center;
+.money-title,
+.money-actions,
+#moneyNav,
+.money-segment,
+.money-stats dt,
+#inboxTasks a,
+.record-line,
+.city-income,
+.dialog-actions {
+  display: flex;
+  align-items: center;
 }
-.money-title { justify-content:space-between; gap:14px; margin-bottom:14px; flex-wrap:wrap }
-.money-title > div:first-child { display:flex; align-items:center; flex-wrap:wrap; gap:6px 10px }
-.money-title h1 { font-size:25px; letter-spacing:.02em; margin:0 }
-.money-title p { font-size:12px; margin:0 }
-.money-actions { gap:10px }
-.money-actions button, #moneyReport {
-  font-weight:550; font-size:14px; min-height:38px; border-radius:9px;
-  padding:7px 14px; display:inline-flex; gap:7px; align-items:center;
+.money-title {
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
 }
-#moneyReport { background:#fff; border:1px solid #d9d9d4; color:var(--ink) }
-#moneyReport:hover { border-color:#d98b7d; color:var(--pressed) }
+.money-title > div:first-child {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+.money-title h1 {
+  font-size: 25px;
+  letter-spacing: 0.02em;
+  margin: 0;
+}
+.money-title p {
+  font-size: 12px;
+  margin: 0;
+}
+.money-actions {
+  gap: 10px;
+}
+.money-actions button,
+#moneyReport {
+  font-weight: 550;
+  font-size: 14px;
+  min-height: 38px;
+  border-radius: 9px;
+  padding: 7px 14px;
+  display: inline-flex;
+  gap: 7px;
+  align-items: center;
+}
+#moneyReport {
+  background: #fff;
+  border: 1px solid #d9d9d4;
+  color: var(--ink);
+}
+#moneyReport:hover {
+  border-color: #d98b7d;
+  color: var(--pressed);
+}
 #moneyAdmin svg {
-  width:18px; height:18px; stroke:currentColor; stroke-width:1.8; fill:none;
-  stroke-linejoin:round; stroke-linecap:round; flex:none;
+  width: 18px;
+  height: 18px;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  fill: none;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  flex: none;
 }
-#moneyNav { gap:32px; border-bottom:1px solid #dedfdb; margin-bottom:20px; flex-wrap:wrap }
+#moneyNav {
+  gap: 32px;
+  border-bottom: 1px solid #dedfdb;
+  margin-bottom: 20px;
+  flex-wrap: wrap;
+}
 #moneyNav a {
-  padding:11px 1px 13px; color:#56636e; font-size:15px;
-  font-weight:500; position:relative;
+  padding: 11px 1px 13px;
+  color: #56636e;
+  font-size: 15px;
+  font-weight: 500;
+  position: relative;
 }
-#moneyNav a:is([aria-current],:hover) { color:var(--pressed); font-weight:650 }
+#moneyNav a:is([aria-current], :hover) {
+  color: var(--pressed);
+  font-weight: 650;
+}
 #moneyNav a[aria-current]::after {
-  position:absolute; content:''; inset:auto 0 -1px; height:3px; background:var(--primary); border-radius:4px;
+  position: absolute;
+  content: '';
+  inset: auto 0 -1px;
+  height: 3px;
+  background: var(--primary);
+  border-radius: 4px;
 }
-#moneyAdmin .section-title { gap:10px; margin-bottom:15px }
-#moneyAdmin .section-title>a { font-size:13px; font-weight:550 }
-#moneyAdmin h2 { font-size:17px; line-height:1.55 }
-.money-segment { background:#f3f4f3; border-radius:8px; padding:3px; gap:2px }
+#moneyAdmin .section-title {
+  gap: 10px;
+  margin-bottom: 15px;
+}
+#moneyAdmin .section-title > a {
+  font-size: 13px;
+  font-weight: 550;
+}
+#moneyAdmin h2 {
+  font-size: 17px;
+  line-height: 1.55;
+}
+.money-segment {
+  background: #f3f4f3;
+  border-radius: 8px;
+  padding: 3px;
+  gap: 2px;
+}
 #moneyAdmin .money-segment button {
-  background:transparent; min-height:27px; color:var(--muted); font-size:13px; line-height:20px;
-  padding:3px 14px; border-radius:6px; font-weight:500;
+  background: transparent;
+  min-height: 27px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 20px;
+  padding: 3px 14px;
+  border-radius: 6px;
+  font-weight: 500;
 }
-#moneyAdmin .money-segment [aria-pressed=true] {
-  color:var(--ink); font-weight:600; background:white; box-shadow:0 1px 4px #172e4621;
+#moneyAdmin .money-segment [aria-pressed='true'] {
+  color: var(--ink);
+  font-weight: 600;
+  background: white;
+  box-shadow: 0 1px 4px #172e4621;
 }
 #moneyAdmin #balance {
-  display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); align-items:stretch;
-  margin:0 -1px 1px; gap:0; max-width:none;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: stretch;
+  margin: 0 -1px 1px;
+  gap: 0;
+  max-width: none;
 }
-#moneyAdmin #balance>div { padding:3px 18px 2px clamp(18px,3vw,42px); border-left:1px solid var(--line) }
-#moneyAdmin #balance>div:first-child { padding-left:0; border:0 }
-#moneyAdmin #balance dt { font-size:14px; color:#45525d; font-weight:500; gap:8px }
-#moneyAdmin #balance dt svg { color:#43699c }
-#moneyAdmin #balance div:nth-child(2) svg { color:#b46b13 }
-#moneyAdmin #balance div:nth-child(3) svg { color:var(--emerald) }
-#moneyAdmin #balance div:last-child :is(svg,dd),.money-value { color:var(--pressed) }
-#moneyAdmin #balance dd { margin:9px 0 5px; font:600 clamp(23px,2.4vw,32px)/1.1 var(--numbers); letter-spacing:-.015em }
-#moneyAdmin small,.split-list small { color:var(--muted); font-weight:400; display:block; font-size:12px; margin-top:3px }
-.money-panels { display:grid; grid-template-columns:minmax(0,1.65fr) minmax(305px,1fr); gap:18px }
+#moneyAdmin #balance > div {
+  padding: 3px 18px 2px clamp(18px, 3vw, 42px);
+  border-left: 1px solid var(--line);
+}
+#moneyAdmin #balance > div:first-child {
+  padding-left: 0;
+  border: 0;
+}
+#moneyAdmin #balance dt {
+  font-size: 14px;
+  color: #45525d;
+  font-weight: 500;
+  gap: 8px;
+}
+#moneyAdmin #balance dt svg {
+  color: #43699c;
+}
+#moneyAdmin #balance div:nth-child(2) svg {
+  color: #b46b13;
+}
+#moneyAdmin #balance div:nth-child(3) svg {
+  color: var(--emerald);
+}
+#moneyAdmin #balance div:last-child :is(svg, dd),
+.money-value {
+  color: var(--pressed);
+}
+#moneyAdmin #balance dd {
+  margin: 9px 0 5px;
+  font: 600 clamp(23px, 2.4vw, 32px) / 1.1 var(--numbers);
+  letter-spacing: -0.015em;
+}
+#moneyAdmin small,
+.split-list small {
+  color: var(--muted);
+  font-weight: 400;
+  display: block;
+  font-size: 12px;
+  margin-top: 3px;
+}
+.money-panels {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(305px, 1fr);
+  gap: 18px;
+}
 #moneyAdmin #taskCount {
-  font:600 13px/22px var(--numbers); min-width:22px; padding:0 5px; text-align:center;
-  color:var(--pressed); border-radius:7px; background:var(--tint);
+  font: 600 13px/22px var(--numbers);
+  min-width: 22px;
+  padding: 0 5px;
+  text-align: center;
+  color: var(--pressed);
+  border-radius: 7px;
+  background: var(--tint);
 }
 #inboxTasks a {
-  gap:12px; color:var(--ink); font-weight:600; padding:10px 0;
+  gap: 12px;
+  color: var(--ink);
+  font-weight: 600;
+  padding: 10px 0;
 }
-#inboxTasks a+a { border-top:1px solid #eee }
-#inboxTasks a:last-child { padding-bottom:0 }
-#inboxTasks a:hover { color:var(--pressed) }
-#inboxTasks b { margin-left:auto; font-weight:500; font-size:14px; color:#596872; white-space:nowrap }
-#inboxTasks b.waiting { color:var(--pressed); font-weight:650 }
-#inboxTasks a svg:first-child { width:38px; height:38px; padding:9px; border-radius:11px; color:#147063; background:#e6f4ee }
-#inboxTasks a:nth-child(2) svg:first-child { color:#af6720; background:#fff3df }
-#inboxTasks a:nth-child(3) svg:first-child { color:#4d6b9e; background:#ebf2ff }
-#inboxTasks a svg:last-child { color:#919aa0; width:15px }
-#trend { height:177px; padding-top:1px; overflow:auto; position:relative }
+#inboxTasks a + a {
+  border-top: 1px solid #eee;
+}
+#inboxTasks a:last-child {
+  padding-bottom: 0;
+}
+#inboxTasks a:hover {
+  color: var(--pressed);
+}
+#inboxTasks b {
+  margin-left: auto;
+  font-weight: 500;
+  font-size: 14px;
+  color: #596872;
+  white-space: nowrap;
+}
+#inboxTasks b.waiting {
+  color: var(--pressed);
+  font-weight: 650;
+}
+#inboxTasks a svg:first-child {
+  width: 38px;
+  height: 38px;
+  padding: 9px;
+  border-radius: 11px;
+  color: #147063;
+  background: #e6f4ee;
+}
+#inboxTasks a:nth-child(2) svg:first-child {
+  color: #af6720;
+  background: #fff3df;
+}
+#inboxTasks a:nth-child(3) svg:first-child {
+  color: #4d6b9e;
+  background: #ebf2ff;
+}
+#inboxTasks a svg:last-child {
+  color: #919aa0;
+  width: 15px;
+}
+#trend {
+  height: 177px;
+  padding-top: 1px;
+  overflow: auto;
+  position: relative;
+}
 .money-bars {
-  display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); height:118px; margin-top:24px;
-  background:repeating-linear-gradient(to top,#e8edea 0 1px,transparent 1px 33.33%);
-  position:relative; border-top:1px solid #e8edea; font:13px/1.35 var(--numbers);
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  height: 118px;
+  margin-top: 24px;
+  background: repeating-linear-gradient(to top, #e8edea 0 1px, transparent 1px 33.33%);
+  position: relative;
+  border-top: 1px solid #e8edea;
+  font: 13px/1.35 var(--numbers);
 }
-.money-bars::before { position:absolute; content:''; bottom:var(--base); height:1px; width:100%; background:#cfd9d5 }
-.money-bars div { position:relative; text-align:center; min-width:0 }
+.money-bars::before {
+  position: absolute;
+  content: '';
+  bottom: var(--base);
+  height: 1px;
+  width: 100%;
+  background: #cfd9d5;
+}
+.money-bars div {
+  position: relative;
+  text-align: center;
+  min-width: 0;
+}
 .money-bars i {
-  position:absolute; bottom:var(--base); left:50%; transform:translateX(-50%); width:35%; max-width:36px;
-  border-radius:5px 5px 0 0; background:#279882; font-style:normal; min-height:2px;
+  position: absolute;
+  bottom: var(--base);
+  left: 50%;
+  transform: translateX(-50%);
+  width: 35%;
+  max-width: 36px;
+  border-radius: 5px 5px 0 0;
+  background: #279882;
+  font-style: normal;
+  min-height: 2px;
 }
-.money-bars i.negative { bottom:auto; top:calc(100% - var(--base)); border-radius:0 0 5px 5px }
-.money-bars i.negative, .city-income i.negative { background:#cf654e }
-.money-bars b, .money-bars span {
-  position:absolute; left:50%; transform:translateX(-50%); display:block; white-space:nowrap; color:#536470; font-weight:500;
+.money-bars i.negative {
+  bottom: auto;
+  top: calc(100% - var(--base));
+  border-radius: 0 0 5px 5px;
 }
-.money-bars b { bottom:calc(100% + 3px); font-size:clamp(10px,1vw,13px) }
-.money-bars .negative b { bottom:auto; top:calc(100% + 1px) }
-.money-bars span { top:calc(100% + 17px); color:var(--muted) }
-.trend-zero { position:absolute; inset:30% 0 auto; margin:auto; width:fit-content; padding:6px 12px; background:white; color:var(--muted); font-size:13px }
-.city-income { gap:16px; min-height:38px; font-size:13px }
-.city-income span { width:23%; overflow-wrap:anywhere }
-.city-income div { flex:1; border-radius:6px; background:#f2f4f4 }
-.city-income i { display:block; height:9px; border-radius:6px; background:#279882 }
-.city-income b { min-width:85px; text-align:right; font-family:var(--numbers) }
-#moneyAdmin .data, #driverSplits .data { margin:0; max-height:none; font-size:14px }
-#moneyAdmin .data table, #driverSplits table { width:100%; white-space:normal }
-#moneyAdmin :is(td,th),#driverSplits :is(td,th) { padding:13px 12px; line-height:1.5; overflow-wrap:anywhere; vertical-align:middle }
-#moneyAdmin th,#driverSplits th { font-size:13px; color:#5f6c78; background:var(--light); white-space:nowrap }
-#moneyAdmin td a, #driverSplits td a { font-weight:550 }
-#moneyAdmin td:first-child a { color:#2e4e69 }
-#moneyAdmin a:hover, #driverSplits a:hover { text-decoration:underline; text-underline-offset:3px }
-#moneyAdmin :is(#moneyNav,#inboxTasks,.money-actions) a:hover { text-decoration:none }
-#moneyAdmin tbody tr:last-child td,#driverSplits tr:last-child td { border:0 }
-#moneyAdmin tbody tr:hover td,#driverSplits tbody tr:hover td { background:#faf9f6 }
-#moneyAdmin :is(td,th):last-child, #driverSplits :is(td,th):last-child { text-align:right }
-#moneyAdmin .split-list td { width:12% }
-#moneyAdmin .split-list td:nth-child(2) { width:16% }
-.money-empty { padding:30px 12px; color:var(--muted); text-align:center; background:#fafaf8; border-radius:10px }
-#moneyAdmin .money-button { background:none; padding:5px 8px; font-size:14px; color:var(--pressed); font-weight:600 }
-#moneyAdmin .money-button:hover { background:var(--tint) }
-#moneyAdmin .money-state { display:inline-block; color:var(--emerald); background:#e9f7f1; padding:3px 8px; border-radius:6px; font-size:13px }
-#moneyAdmin .pending { background:#fff4df; color:#975513 }
-#moneyAdmin :is(#withdrawalList,#reconcileRows) td { position:static; min-width:0; max-width:260px }
-#moneyAdmin :is(#withdrawalList,#reconcileRows) td:last-child { min-width:106px }
-#moneyAdmin .inline { margin-bottom:16px }
-#moneyAdmin #queryForm { margin-bottom:0; align-items:center; gap:10px; max-width:100% }
-#queryForm label { display:flex; gap:12px; align-items:center; white-space:nowrap }
-#queryForm input { margin:0; min-height:36px; padding:7px 10px; max-width:210px }
-#rates label { margin:0; min-width:200px }
-#moneyAdmin .order-line { background:#f7f8f7; justify-content:flex-start; padding:13px 15px; border-radius:9px; gap:14px }
-#moneyAdmin .order-line button { margin-left:auto; background:var(--primary); color:white; border-color:transparent; min-height:38px }
-#moneyAdmin h3 { font-size:15px; margin:22px 0 10px }
-.record-line { font-size:14px; padding:12px 0; gap:14px; flex-wrap:wrap; border-bottom:1px solid var(--line) }
-.record-line>div { margin-right:auto }
+.money-bars i.negative,
+.city-income i.negative {
+  background: #cf654e;
+}
+.money-bars b,
+.money-bars span {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  display: block;
+  white-space: nowrap;
+  color: #536470;
+  font-weight: 500;
+}
+.money-bars b {
+  bottom: calc(100% + 3px);
+  font-size: clamp(10px, 1vw, 13px);
+}
+.money-bars .negative b {
+  bottom: auto;
+  top: calc(100% + 1px);
+}
+.money-bars span {
+  top: calc(100% + 17px);
+  color: var(--muted);
+}
+.trend-zero {
+  position: absolute;
+  inset: 30% 0 auto;
+  margin: auto;
+  width: fit-content;
+  padding: 6px 12px;
+  background: white;
+  color: var(--muted);
+  font-size: 13px;
+}
+.city-income {
+  gap: 16px;
+  min-height: 38px;
+  font-size: 13px;
+}
+.city-income span {
+  width: 23%;
+  overflow-wrap: anywhere;
+}
+.city-income div {
+  flex: 1;
+  border-radius: 6px;
+  background: #f2f4f4;
+}
+.city-income i {
+  display: block;
+  height: 9px;
+  border-radius: 6px;
+  background: #279882;
+}
+.city-income b {
+  min-width: 85px;
+  text-align: right;
+  font-family: var(--numbers);
+}
+#moneyAdmin .data,
+#driverSplits .data {
+  margin: 0;
+  max-height: none;
+  font-size: 14px;
+}
+#moneyAdmin .data table,
+#driverSplits table {
+  width: 100%;
+  white-space: normal;
+}
+#moneyAdmin :is(td, th),
+#driverSplits :is(td, th) {
+  padding: 13px 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  vertical-align: middle;
+}
+#moneyAdmin th,
+#driverSplits th {
+  font-size: 13px;
+  color: #5f6c78;
+  background: var(--light);
+  white-space: nowrap;
+}
+#moneyAdmin td a,
+#driverSplits td a {
+  font-weight: 550;
+}
+#moneyAdmin td:first-child a {
+  color: #2e4e69;
+}
+#moneyAdmin a:hover,
+#driverSplits a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+#moneyAdmin :is(#moneyNav, #inboxTasks, .money-actions) a:hover {
+  text-decoration: none;
+}
+#moneyAdmin tbody tr:last-child td,
+#driverSplits tr:last-child td {
+  border: 0;
+}
+#moneyAdmin tbody tr:hover td,
+#driverSplits tbody tr:hover td {
+  background: #faf9f6;
+}
+#moneyAdmin :is(td, th):last-child,
+#driverSplits :is(td, th):last-child {
+  text-align: right;
+}
+#moneyAdmin .split-list td {
+  width: 12%;
+}
+#moneyAdmin .split-list td:nth-child(2) {
+  width: 16%;
+}
+.money-empty {
+  padding: 30px 12px;
+  color: var(--muted);
+  text-align: center;
+  background: #fafaf8;
+  border-radius: 10px;
+}
+#moneyAdmin .money-button {
+  background: none;
+  padding: 5px 8px;
+  font-size: 14px;
+  color: var(--pressed);
+  font-weight: 600;
+}
+#moneyAdmin .money-button:hover {
+  background: var(--tint);
+}
+#moneyAdmin .money-state {
+  display: inline-block;
+  color: var(--emerald);
+  background: #e9f7f1;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 13px;
+}
+#moneyAdmin .pending {
+  background: #fff4df;
+  color: #975513;
+}
+#moneyAdmin :is(#withdrawalList, #reconcileRows) td {
+  position: static;
+  min-width: 0;
+  max-width: 260px;
+}
+#moneyAdmin :is(#withdrawalList, #reconcileRows) td:last-child {
+  min-width: 106px;
+}
+#moneyAdmin .inline {
+  margin-bottom: 16px;
+}
+#moneyAdmin #queryForm {
+  margin-bottom: 0;
+  align-items: center;
+  gap: 10px;
+  max-width: 100%;
+}
+#queryForm label {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  white-space: nowrap;
+}
+#queryForm input {
+  margin: 0;
+  min-height: 36px;
+  padding: 7px 10px;
+  max-width: 210px;
+}
+#rates label {
+  margin: 0;
+  min-width: 200px;
+}
+#moneyAdmin .order-line {
+  background: #f7f8f7;
+  justify-content: flex-start;
+  padding: 13px 15px;
+  border-radius: 9px;
+  gap: 14px;
+}
+#moneyAdmin .order-line button {
+  margin-left: auto;
+  background: var(--primary);
+  color: white;
+  border-color: transparent;
+  min-height: 38px;
+}
+#moneyAdmin h3 {
+  font-size: 15px;
+  margin: 22px 0 10px;
+}
+.record-line {
+  font-size: 14px;
+  padding: 12px 0;
+  gap: 14px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--line);
+}
+.record-line > div {
+  margin-right: auto;
+}
 #moneyDialog {
-  width:min(455px,94vw); border:none; color:var(--ink); max-height:92dvh; padding:22px 25px;
-  border-radius:17px; box-shadow:0 24px 80px #182c4033; overflow-y:auto;
+  width: min(455px, 94vw);
+  border: none;
+  color: var(--ink);
+  max-height: 92dvh;
+  padding: 22px 25px;
+  border-radius: 17px;
+  box-shadow: 0 24px 80px #182c4033;
+  overflow-y: auto;
 }
-#moneyDialog::backdrop { background:rgba(18,31,43,.4); backdrop-filter:blur(3px) }
-#moneyDialog .section-title { margin-bottom:10px }
-#moneyDialog #closeMoney { font:25px/1 Arial; padding:4px; min-height:32px; width:32px }
-#moneyDialog .dialog-summary { background:#f5f6f5; font-size:14px; padding:12px 15px; border-radius:10px; margin:4px 0 18px }
-#moneyDialog input[readonly] { background:#f8f8f6; font-size:13px; color:var(--muted); font-family:var(--numbers) }
-#moneyDialog p, #moneyDialog dd { overflow-wrap:anywhere }
-#moneyDialog dl { display:grid; grid-template-columns:70px 1fr; gap:12px; margin-block:18px }
-#moneyDialog dt { color:var(--muted) }
-#moneyDialog .plain { color:var(--pressed) }
-#refundForm>button { margin-top:-12px; padding:2px 0; min-height:28px; display:block }
-#moneyDialog .muted { margin-bottom:16px }
-.dialog-actions { gap:10px; justify-content:flex-end; padding-top:5px }
-#dialogError { color:var(--pressed); margin:10px 0 0 }
-#dialogError:empty { display:none }
-@media(max-width:900px) {
-  .money-panels { grid-template-columns:1fr }
-  #moneyAdmin #balance>div { padding-left:12px; padding-right:8px }
-  #moneyAdmin .data, #driverSplits .data { font-size:13px }
-  #moneyAdmin :is(td,th),#driverSplits :is(td,th) { padding:10px 6px }
+#moneyDialog::backdrop {
+  background: rgba(18, 31, 43, 0.4);
+  backdrop-filter: blur(3px);
 }
-@media(max-width:760px) {
-  #moneyAdmin article,#driverSplits { padding:16px; margin-bottom:14px }
-  #moneyAdmin #balance { grid-template-columns:1fr 1fr; row-gap:18px }
-  #moneyAdmin #balance>div:nth-child(3) { padding-left:0; border:none }
-  #moneyAdmin #balance dt { font-size:13px }
-  #moneyAdmin #balance dt svg { width:15px }
-  .money-panels { display:block }
-  #moneyNav { gap:6px 19px; margin-bottom:14px }
-  #moneyNav a { font-size:14px }
-  #moneyAdmin .money-segment button { padding:4px 10px }
-  .money-actions { gap:7px }
-  .money-actions button, #moneyReport { padding:7px 11px; font-size:13px; gap:5px; min-height:40px }
-  #moneyAdmin .split-list table, #moneyAdmin table, #driverSplits table { table-layout:fixed }
-  #moneyAdmin :is(.data,#withdrawalList,#reconcileRows) :is(tbody,table,tr), #driverSplits :is(tbody,table,tr) { display:block; width:100% }
-  #moneyAdmin .data thead,#driverSplits thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
-  #moneyAdmin .data tr,#driverSplits tr { padding:8px 0; border-bottom:1px solid var(--line) }
-  #moneyAdmin .data tr:last-child,#driverSplits tr:last-child { border:0 }
-  #moneyAdmin :is(.data,#reconcileRows,#withdrawalList) tbody tr td[data-label],
+#moneyDialog .section-title {
+  margin-bottom: 10px;
+}
+#moneyDialog #closeMoney {
+  font: 25px/1 Arial;
+  padding: 4px;
+  min-height: 32px;
+  width: 32px;
+}
+#moneyDialog .dialog-summary {
+  background: #f5f6f5;
+  font-size: 14px;
+  padding: 12px 15px;
+  border-radius: 10px;
+  margin: 4px 0 18px;
+}
+#moneyDialog input[readonly] {
+  background: #f8f8f6;
+  font-size: 13px;
+  color: var(--muted);
+  font-family: var(--numbers);
+}
+#moneyDialog p,
+#moneyDialog dd {
+  overflow-wrap: anywhere;
+}
+#moneyDialog dl {
+  display: grid;
+  grid-template-columns: 70px 1fr;
+  gap: 12px;
+  margin-block: 18px;
+}
+#moneyDialog dt {
+  color: var(--muted);
+}
+#moneyDialog .plain {
+  color: var(--pressed);
+}
+#refundForm > button {
+  margin-top: -12px;
+  padding: 2px 0;
+  min-height: 28px;
+  display: block;
+}
+#moneyDialog .muted {
+  margin-bottom: 16px;
+}
+.dialog-actions {
+  gap: 10px;
+  justify-content: flex-end;
+  padding-top: 5px;
+}
+#dialogError {
+  color: var(--pressed);
+  margin: 10px 0 0;
+}
+#dialogError:empty {
+  display: none;
+}
+@media (max-width: 900px) {
+  .money-panels {
+    grid-template-columns: 1fr;
+  }
+  #moneyAdmin #balance > div {
+    padding-left: 12px;
+    padding-right: 8px;
+  }
+  #moneyAdmin .data,
+  #driverSplits .data {
+    font-size: 13px;
+  }
+  #moneyAdmin :is(td, th),
+  #driverSplits :is(td, th) {
+    padding: 10px 6px;
+  }
+}
+@media (max-width: 760px) {
+  #moneyAdmin article,
+  #driverSplits {
+    padding: 16px;
+    margin-bottom: 14px;
+  }
+  #moneyAdmin #balance {
+    grid-template-columns: 1fr 1fr;
+    row-gap: 18px;
+  }
+  #moneyAdmin #balance > div:nth-child(3) {
+    padding-left: 0;
+    border: none;
+  }
+  #moneyAdmin #balance dt {
+    font-size: 13px;
+  }
+  #moneyAdmin #balance dt svg {
+    width: 15px;
+  }
+  .money-panels {
+    display: block;
+  }
+  #moneyNav {
+    gap: 6px 19px;
+    margin-bottom: 14px;
+  }
+  #moneyNav a {
+    font-size: 14px;
+  }
+  #moneyAdmin .money-segment button {
+    padding: 4px 10px;
+  }
+  .money-actions {
+    gap: 7px;
+  }
+  .money-actions button,
+  #moneyReport {
+    padding: 7px 11px;
+    font-size: 13px;
+    gap: 5px;
+    min-height: 40px;
+  }
+  #moneyAdmin .split-list table,
+  #moneyAdmin table,
+  #driverSplits table {
+    table-layout: fixed;
+  }
+  #moneyAdmin :is(.data, #withdrawalList, #reconcileRows) :is(tbody, table, tr),
+  #driverSplits :is(tbody, table, tr) {
+    display: block;
+    width: 100%;
+  }
+  #moneyAdmin .data thead,
+  #driverSplits thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  #moneyAdmin .data tr,
+  #driverSplits tr {
+    padding: 8px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  #moneyAdmin .data tr:last-child,
+  #driverSplits tr:last-child {
+    border: 0;
+  }
+  #moneyAdmin :is(.data, #reconcileRows, #withdrawalList) tbody tr td[data-label],
   #driverSplits tbody tr td[data-label] {
-    display:flex; align-items:center; gap:10px; justify-content:space-between; text-align:right;
-    min-width:0; max-width:none; width:100%; border:0; padding:5px 0; position:static;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    justify-content: space-between;
+    text-align: right;
+    min-width: 0;
+    max-width: none;
+    width: 100%;
+    border: 0;
+    padding: 5px 0;
+    position: static;
   }
-  #moneyAdmin :is(.data,#reconcileRows,#withdrawalList) td[data-label]::before, #driverSplits td[data-label]::before {
-    content:attr(data-label); color:var(--muted); float:none; margin:0; text-align:left; width:auto; max-width:48%; flex:none;
+  #moneyAdmin :is(.data, #reconcileRows, #withdrawalList) td[data-label]::before,
+  #driverSplits td[data-label]::before {
+    content: attr(data-label);
+    color: var(--muted);
+    float: none;
+    margin: 0;
+    text-align: left;
+    width: auto;
+    max-width: 48%;
+    flex: none;
   }
-  #moneyAdmin #balance small { font-size:11px }
-  #moneyAdmin .inline { width:100% }
-  #moneyAdmin #queryForm label { flex:1 1 100% }
-  #moneyAdmin #queryForm input { max-width:none; min-width:0 }
-  #moneyAdmin #queryForm button { flex:1; width:auto; min-height:40px }
-  #rates label { width:100% }
-  #moneyAdmin .order-line button { width:100% }
-  #moneyAdmin h2 { font-size:16px }
-  #moneyAdmin .section-title>a { font-size:12px }
-  .money-bars { font-size:11px }
-  .money-bars b { display:none }
+  #moneyAdmin #balance small {
+    font-size: 11px;
+  }
+  #moneyAdmin .inline {
+    width: 100%;
+  }
+  #moneyAdmin #queryForm label {
+    flex: 1 1 100%;
+  }
+  #moneyAdmin #queryForm input {
+    max-width: none;
+    min-width: 0;
+  }
+  #moneyAdmin #queryForm button {
+    flex: 1;
+    width: auto;
+    min-height: 40px;
+  }
+  #rates label {
+    width: 100%;
+  }
+  #moneyAdmin .order-line button {
+    width: 100%;
+  }
+  #moneyAdmin h2 {
+    font-size: 16px;
+  }
+  #moneyAdmin .section-title > a {
+    font-size: 12px;
+  }
+  .money-bars {
+    font-size: 11px;
+  }
+  .money-bars b {
+    display: none;
+  }
 }
-@media(max-width:480px) {
-  #moneyNav { display:grid; grid-template-columns:repeat(3,1fr); gap:4px; border:none; background:#eaeae6; border-radius:12px; padding:4px }
-  #moneyNav a { font-size:13px; padding:8px 2px; text-align:center; border-radius:9px }
-  #moneyNav a[aria-current] { background:white; box-shadow:0 2px 6px #2435400c }
-  #moneyNav a[aria-current]::after { display:none }
-  #moneyAdmin #balance dd { font-size:21px }
-  #moneyAdmin .money-segment button { padding:4px 7px }
-  #moneyAdmin #balance>div { padding-right:0 }
-  .money-title h1 { font-size:22px }
-  #moneyAdmin .money-actions { flex-wrap:wrap }
-  #moneyAdmin .money-stats dt { gap:5px }
+@media (max-width: 480px) {
+  #moneyNav {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
+    border: none;
+    background: #eaeae6;
+    border-radius: 12px;
+    padding: 4px;
+  }
+  #moneyNav a {
+    font-size: 13px;
+    padding: 8px 2px;
+    text-align: center;
+    border-radius: 9px;
+  }
+  #moneyNav a[aria-current] {
+    background: white;
+    box-shadow: 0 2px 6px #2435400c;
+  }
+  #moneyNav a[aria-current]::after {
+    display: none;
+  }
+  #moneyAdmin #balance dd {
+    font-size: 21px;
+  }
+  #moneyAdmin .money-segment button {
+    padding: 4px 7px;
+  }
+  #moneyAdmin #balance > div {
+    padding-right: 0;
+  }
+  .money-title h1 {
+    font-size: 22px;
+  }
+  #moneyAdmin .money-actions {
+    flex-wrap: wrap;
+  }
+  #moneyAdmin .money-stats dt {
+    gap: 5px;
+  }
 }
 
-#financeAssistant { display:inline-flex; align-items:center; flex:none }
-.wallet .section-title { gap:10px }
-@media(max-width:480px) {
-  #moneyNav { grid-template-columns:repeat(6,1fr) }
-  #moneyNav a { grid-column:span 2 }
-  #moneyNav a:nth-child(n+4) { grid-column:span 3 }
-  .wallet .section-title { gap:7px }
-  .wallet .section-title button { padding-inline:8px }
-  .money-title>div:first-child { width:100% }
-  #asOf { margin-left:auto }
+#financeAssistant {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+.wallet .section-title {
+  gap: 10px;
+}
+@media (max-width: 480px) {
+  #moneyNav {
+    grid-template-columns: repeat(6, 1fr);
+  }
+  #moneyNav a {
+    grid-column: span 2;
+  }
+  #moneyNav a:nth-child(n + 4) {
+    grid-column: span 3;
+  }
+  .wallet .section-title {
+    gap: 7px;
+  }
+  .wallet .section-title button {
+    padding-inline: 8px;
+  }
+  .money-title > div:first-child {
+    width: 100%;
+  }
+  #asOf {
+    margin-left: auto;
+  }
 }

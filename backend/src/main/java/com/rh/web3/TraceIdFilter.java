@@ -1,24 +1,26 @@
 package com.rh.web3;
 
-import com.rh.common.id.Ulid;
-import com.rh.common.trace.TraceContext;
+import java.io.IOException;
+import java.util.concurrent.ThreadLocalRandom;
+
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+
 import org.slf4j.MDC;
 import org.springframework.web.filter.OncePerRequestFilter;
 
-import java.io.IOException;
-import java.util.concurrent.ThreadLocalRandom;
+import com.rh.common.id.Ulid;
+import com.rh.common.trace.TraceContext;
 
 /**
  * 注入全链路追踪标识（service-catalog §4.8）。
  *
  * <ul>
- *   <li>{@code X-Trace-Id}：32 位 hex，上游有则透传，无则生成；</li>
- *   <li>{@code requestId}：ULID，每次请求唯一，便于用户报障时定位；</li>
- *   <li>两者写入 MDC 与 {@link TraceContext}，并回传 {@code X-Trace-Id} 响应头。</li>
+ * <li>{@code X-Trace-Id}：32 位 hex，上游有则透传，无则生成；</li>
+ * <li>{@code requestId}：ULID，每次请求唯一，便于用户报障时定位；</li>
+ * <li>两者写入 MDC 与 {@link TraceContext}，并回传 {@code X-Trace-Id} 响应头。</li>
  * </ul>
  */
 public class TraceIdFilter extends OncePerRequestFilter {
@@ -28,7 +30,7 @@ public class TraceIdFilter extends OncePerRequestFilter {
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
-            throws ServletException, IOException {
+        throws ServletException, IOException {
         String traceId = request.getHeader(TRACE_HEADER);
         if (traceId == null || !traceId.matches("[a-fA-F0-9]{32}")) {
             traceId = randomHex32();

@@ -1,10 +1,13 @@
 package com.rh.web3;
 
 import java.io.IOException;
+
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletResponse;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 class StreamResponseTest {
     private final GlobalExceptionHandler handler = new GlobalExceptionHandler();

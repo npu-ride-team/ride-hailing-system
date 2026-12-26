@@ -1,8 +1,9 @@
 package com.rh.dispatch.infra.redis;
 
-import com.rh.common.cache.RedisGate;
-import com.rh.dispatch.config.DispatchProperties;
-import com.rh.dispatch.domain.model.DriverWorkStatus;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+
 import org.springframework.data.geo.Circle;
 import org.springframework.data.geo.Distance;
 import org.springframework.data.geo.Point;
@@ -11,9 +12,9 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Component;
 
-import java.time.Instant;
-import java.util.ArrayList;
-import java.util.List;
+import com.rh.common.cache.RedisGate;
+import com.rh.dispatch.config.DispatchProperties;
+import com.rh.dispatch.domain.model.DriverWorkStatus;
 
 /** 按城市维护可重建的位置索引。派单时仍要在数据库中复核位置、资格和司机状态。 */
 @Component
@@ -24,29 +25,29 @@ public class DriverGeoIndex {
 
     // 按采集时间防止迟到的提交/补写覆盖新位置，清理批量有上限，避免一次大扫描阻塞 Redis。
     private static final DefaultRedisScript<Long> UPSERT = new DefaultRedisScript<>("""
-            local expired = redis.call('ZRANGEBYSCORE', KEYS[2], '-inf', ARGV[1], 'LIMIT', 0, 64)
-            if #expired > 0 then
-              redis.call('ZREM', KEYS[1], unpack(expired))
-              redis.call('ZREM', KEYS[2], unpack(expired))
-            end
-            local changed = 0
-            for i = 3, #ARGV, 4 do
-              local driver, stamp = ARGV[i], tonumber(ARGV[i+1])
-              local previous = tonumber(redis.call('ZSCORE', KEYS[2], driver) or '0')
-              if stamp > tonumber(ARGV[1]) and stamp >= previous then
-                redis.call('GEOADD', KEYS[1], ARGV[i+2], ARGV[i+3], driver)
-                redis.call('ZADD', KEYS[2], stamp, driver)
-                changed = changed + 1
-              end
-            end
-            redis.call('EXPIRE', KEYS[1], ARGV[2])
-            redis.call('EXPIRE', KEYS[2], ARGV[2])
-            return changed
-            """, Long.class);
+        local expired = redis.call('ZRANGEBYSCORE', KEYS[2], '-inf', ARGV[1], 'LIMIT', 0, 64)
+        if #expired > 0 then
+          redis.call('ZREM', KEYS[1], unpack(expired))
+          redis.call('ZREM', KEYS[2], unpack(expired))
+        end
+        local changed = 0
+        for i = 3, #ARGV, 4 do
+          local driver, stamp = ARGV[i], tonumber(ARGV[i+1])
+          local previous = tonumber(redis.call('ZSCORE', KEYS[2], driver) or '0')
+          if stamp > tonumber(ARGV[1]) and stamp >= previous then
+            redis.call('GEOADD', KEYS[1], ARGV[i+2], ARGV[i+3], driver)
+            redis.call('ZADD', KEYS[2], stamp, driver)
+            changed = changed + 1
+          end
+        end
+        redis.call('EXPIRE', KEYS[1], ARGV[2])
+        redis.call('EXPIRE', KEYS[2], ARGV[2])
+        return changed
+        """, Long.class);
     private static final DefaultRedisScript<Long> REMOVE = new DefaultRedisScript<>("""
-            redis.call('ZREM', KEYS[2], ARGV[1])
-            return redis.call('ZREM', KEYS[1], ARGV[1])
-            """, Long.class);
+        redis.call('ZREM', KEYS[2], ARGV[1])
+        return redis.call('ZREM', KEYS[1], ARGV[1])
+        """, Long.class);
 
     public DriverGeoIndex(StringRedisTemplate redis, RedisGate gate, DispatchProperties properties) {
         this.redis = redis;
@@ -64,14 +65,18 @@ public class DriverGeoIndex {
     }
 
     public void add(String cityCode, String driverId, double lng, double lat, Instant fixAt) {
-        if (cityCode == null || cityCode.isBlank() || fixAt == null) return;
-        update(cityCode, "geo.add", List.of(driverId, Long.toString(fixAt.toEpochMilli()),
-                Double.toString(lng), Double.toString(lat)));
+        if (cityCode == null || cityCode.isBlank() || fixAt == null) {
+            return;
+        }
+        update(cityCode, "geo.add",
+            List.of(driverId, Long.toString(fixAt.toEpochMilli()), Double.toString(lng), Double.toString(lat)));
     }
 
     /** 单条 Redis 请求补回当次数据库验出的合格候选，最多 candidate-limit 人。 */
     public void repair(String cityCode, List<DriverWorkStatus> fresh) {
-        if (fresh.isEmpty()) return;
+        if (fresh.isEmpty()) {
+            return;
+        }
         List<String> args = new ArrayList<>();
         for (var driver : fresh) {
             args.add(driver.driverId());
@@ -94,9 +99,11 @@ public class DriverGeoIndex {
     }
 
     public void remove(String cityCode, String driverId) {
-        if (cityCode == null || cityCode.isBlank()) return;
-        RedisGate.afterCommit(() -> gate.execute("geo.remove",
-                () -> redis.execute(REMOVE, keys(cityCode), driverId), 0L));
+        if (cityCode == null || cityCode.isBlank()) {
+            return;
+        }
+        RedisGate
+            .afterCommit(() -> gate.execute("geo.remove", () -> redis.execute(REMOVE, keys(cityCode), driverId), 0L));
     }
 
     public List<String> nearby(String cityCode, double lng, double lat, int radiusMeters, int limit) {
@@ -105,8 +112,8 @@ public class DriverGeoIndex {
             var circle = new Circle(new Point(lng, lat), radius);
             var options = RedisGeoCommands.GeoRadiusCommandArgs.newGeoRadiusArgs().sortAscending().limit(limit);
             var result = redis.opsForGeo().radius(key(cityCode), circle, options);
-            return result == null ? List.<String>of() :
-                    result.getContent().stream().map(item -> item.getContent().getName()).toList();
+            return result == null ? List.<String>of()
+                : result.getContent().stream().map(item -> item.getContent().getName()).toList();
         }, List.of());
     }
 }

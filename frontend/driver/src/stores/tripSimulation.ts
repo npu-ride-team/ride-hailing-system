@@ -104,7 +104,10 @@ export function createTripSimulation(
       let route = buildTripPath(start, end, []);
       if (route.lengthMeters >= 10) {
         const result = await get<Route>('/api/route', {
-          originLng: start.lng, originLat: start.lat, destLng: end.lng, destLat: end.lat,
+          originLng: start.lng,
+          originLat: start.lat,
+          destLng: end.lng,
+          destLat: end.lat,
         }).catch(() => null);
         if (trip !== order) return;
         if (result?.polyline) route = buildTripPath(start, end, result.polyline);
@@ -128,10 +131,21 @@ export function createTripSimulation(
   }
 
   return reactive({
-    stage, speed, active, arrived, progress, remaining, line, direct, error,
-    start, pause, resume, clear,
+    stage,
+    speed,
+    active,
+    arrived,
+    progress,
+    remaining,
+    line,
+    direct,
+    error,
+    start,
+    pause,
+    resume,
+    clear,
     matches: (orderId?: string) => !!orderId && trip?.orderId === orderId,
     saved: (id: string) => sessionStorage.getItem(sessionKey) === id,
-    endpoint: () => arrived.value ? path.value?.pointAt(1) : undefined,
+    endpoint: () => (arrived.value ? path.value?.pointAt(1) : undefined),
   });
 }

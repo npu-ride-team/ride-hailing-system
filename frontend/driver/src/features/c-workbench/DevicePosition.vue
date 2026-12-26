@@ -11,8 +11,15 @@ const simulation = position.simulation;
 const emit = defineEmits<{ update: [] }>();
 const reported = ref(false);
 
-watch([() => workbench.phase, () => workbench.order?.orderId], () => { reported.value = false; });
-watch(() => simulation?.arrived, arrived => { if (arrived) emit('update'); });
+watch([() => workbench.phase, () => workbench.order?.orderId], () => {
+  reported.value = false;
+});
+watch(
+  () => simulation?.arrived,
+  (arrived) => {
+    if (arrived) emit('update');
+  },
+);
 
 function startSimulation() {
   if (workbench.order && !workbench.actionPending && !workbench.lastError) {
@@ -57,55 +64,155 @@ async function update() {
     <p v-else-if="position.issue" role="alert">{{ position.issue }}</p>
     <p v-else-if="reported && position.located" role="status">已上报设备位置</p>
     <p v-else-if="workbench.order" class="muted">到达上车点、接到乘客和到达目的地时会重新定位。</p>
-    <p v-else class="muted">{{ position.located ? '等待附近派单，请保持页面打开。' : '允许浏览器使用当前位置后，系统会自动匹配附近订单。' }}</p>
+    <p v-else class="muted">{{
+      position.located ? '等待附近派单，请保持页面打开。' : '允许浏览器使用当前位置后，系统会自动匹配附近订单。'
+    }}</p>
   </div>
   <section v-if="simulation && workbench.isOnline && workbench.phase === 'TRIP'" class="sim" aria-label="本机模拟行程">
     <div class="row">
       <strong>模拟定位（本机演示）</strong>
-      <button v-if="!simulation.active || simulation.stage === 'failed'" type="button" id="start-simulation"
-        :disabled="workbench.actionPending || position.sending || !!workbench.lastError" @click="startSimulation">
+      <button
+        v-if="!simulation.active || simulation.stage === 'failed'"
+        type="button"
+        id="start-simulation"
+        :disabled="workbench.actionPending || position.sending || !!workbench.lastError"
+        @click="startSimulation"
+      >
         {{ simulation.active ? '重试' : '开始模拟行程' }}
       </button>
       <span v-else-if="simulation.stage === 'loading'" role="status">正在规划路线…</span>
-      <span v-else>{{ simulation.arrived ? '已到终点' : simulation.stage === 'paused' ? '已暂停' : '行驶中' }}　{{ Math.floor(simulation.progress * 100) }}%</span>
+      <span v-else
+        >{{ simulation.arrived ? '已到终点' : simulation.stage === 'paused' ? '已暂停' : '行驶中' }}　{{
+          Math.floor(simulation.progress * 100)
+        }}%</span
+      >
     </div>
     <p v-if="!simulation.active">仅用于测试订单。模拟位置会写入本单轨迹并参与计费，到终点后由你确认送达。</p>
     <p v-else-if="simulation.error" role="alert">{{ simulation.error }}</p>
     <template v-else-if="simulation.stage !== 'loading'">
       <progress :value="simulation.progress" max="1" aria-label="模拟行程进度"></progress>
-      <p v-if="simulation.arrived" id="simulation-arrived" role="status">模拟车辆已停在目的地。请手动点击「到达目的地」。</p>
+      <p v-if="simulation.arrived" id="simulation-arrived" role="status"
+        >模拟车辆已停在目的地。请手动点击「到达目的地」。</p
+      >
       <template v-else>
-        <p>{{ simulation.direct ? '无道路路线，按直线模拟' : '沿规划路线模拟' }}　剩余 {{ formatDistance(simulation.remaining) }}</p>
+        <p
+          >{{ simulation.direct ? '无道路路线，按直线模拟' : '沿规划路线模拟' }}　剩余
+          {{ formatDistance(simulation.remaining) }}</p
+        >
         <div class="row">
           <div class="speeds" role="group" aria-label="模拟速度">
-            <button v-for="rate in [1, 2, 4]" :key="rate" type="button" :id="rate === 4 ? 'simulation-fast' : undefined"
-              :aria-pressed="simulation.speed === rate" @click="simulation.speed = rate">{{ rate }}×</button>
+            <button
+              v-for="rate in [1, 2, 4]"
+              :key="rate"
+              type="button"
+              :id="rate === 4 ? 'simulation-fast' : undefined"
+              :aria-pressed="simulation.speed === rate"
+              @click="simulation.speed = rate"
+              >{{ rate }}×</button
+            >
           </div>
-          <button v-if="simulation.stage === 'paused'" id="resume-simulation" type="button" @click="simulation.resume()">继续模拟</button>
+          <button v-if="simulation.stage === 'paused'" id="resume-simulation" type="button" @click="simulation.resume()"
+            >继续模拟</button
+          >
           <button v-else id="pause-simulation" type="button" @click="simulation.pause()">暂停模拟</button>
         </div>
       </template>
       <p v-if="position.issue" role="alert">位置上报失败。{{ position.issue }}</p>
     </template>
-    <button v-if="simulation.stage === 'failed' || simulation.stage === 'paused'" type="button" class="exit" @click="stopSimulation">退出模拟</button>
+    <button
+      v-if="simulation.stage === 'failed' || simulation.stage === 'paused'"
+      type="button"
+      class="exit"
+      @click="stopSimulation"
+      >退出模拟</button
+    >
   </section>
 </template>
 
 <style scoped>
-.location { display: grid; gap: 6px; font-size: 13px; background: var(--rh-bg-page); padding: 12px 14px; border-radius: 12px; }
-.location p { margin: 0; line-height: 1.55; }
-.location .row { flex-wrap: wrap; }
-.sim { display: grid; gap: 9px; padding: 12px 14px; background: #eef8f5; color: #115d4f; border: 1px solid #bddfd4; border-radius: 12px; font-size: 13px; }
-.sim .row { flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center; }
-.sim p { margin: 0; line-height: 1.55; }
-.sim strong, .sim button { font-size: 14px; font-weight: 600; }
-.sim progress { width: 100%; height: 8px; accent-color: #08745d; }
-.sim button { min-height: 38px; padding: 7px 13px; border-radius: 8px; background: #08745d; color: white; }
-.sim .exit { color: #115d4f; background: transparent; justify-self: end; }
-.speeds { display: flex; gap: 4px; }
-.speeds button[aria-pressed="false"] { background: white; color: #115d4f; }
-#use-gps { display: inline-flex; align-items: center; gap: 5px; color: white; background: var(--rh-primary); border-radius: 9px; padding: 12px 14px; font-size: 14px; font-weight: 600; }
-button:disabled { opacity: .6; }
-[role="status"] { color: var(--rh-success); }
-[role="alert"] { color: var(--rh-primary-press); }
+.location {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  background: var(--rh-bg-page);
+  padding: 12px 14px;
+  border-radius: 12px;
+}
+.location p {
+  margin: 0;
+  line-height: 1.55;
+}
+.location .row {
+  flex-wrap: wrap;
+}
+.sim {
+  display: grid;
+  gap: 9px;
+  padding: 12px 14px;
+  background: #eef8f5;
+  color: #115d4f;
+  border: 1px solid #bddfd4;
+  border-radius: 12px;
+  font-size: 13px;
+}
+.sim .row {
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: space-between;
+  align-items: center;
+}
+.sim p {
+  margin: 0;
+  line-height: 1.55;
+}
+.sim strong,
+.sim button {
+  font-size: 14px;
+  font-weight: 600;
+}
+.sim progress {
+  width: 100%;
+  height: 8px;
+  accent-color: #08745d;
+}
+.sim button {
+  min-height: 38px;
+  padding: 7px 13px;
+  border-radius: 8px;
+  background: #08745d;
+  color: white;
+}
+.sim .exit {
+  color: #115d4f;
+  background: transparent;
+  justify-self: end;
+}
+.speeds {
+  display: flex;
+  gap: 4px;
+}
+.speeds button[aria-pressed='false'] {
+  background: white;
+  color: #115d4f;
+}
+#use-gps {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: white;
+  background: var(--rh-primary);
+  border-radius: 9px;
+  padding: 12px 14px;
+  font-size: 14px;
+  font-weight: 600;
+}
+button:disabled {
+  opacity: 0.6;
+}
+[role='status'] {
+  color: var(--rh-success);
+}
+[role='alert'] {
+  color: var(--rh-primary-press);
+}
 </style>

@@ -1,6 +1,10 @@
 package cn.npu.ride;
 
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 public class TripMeterController {
@@ -16,12 +20,12 @@ public class TripMeterController {
 
     @GetMapping("/api/orders/{id}/meter")
     public TripMeter.Reading read(@RequestHeader("Authorization") String token, @PathVariable long id) {
-        orders.detail(auth.user(token),id);
+        orders.detail(auth.user(token), id);
         return meter.read(id);
     }
 
     @PostMapping("/api/orders/{id}/meter/recover")
     public TripMeter.Reading recover(@RequestHeader("Authorization") String token, @PathVariable long id) {
-        return meter.recoverFinished(id,auth.user(token));
+        return meter.recoverFinished(id, auth.user(token));
     }
 }

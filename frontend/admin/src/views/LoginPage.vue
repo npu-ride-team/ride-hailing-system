@@ -42,17 +42,18 @@ async function signIn() {
 }
 </script>
 
-
 <template>
   <main class="login">
     <div class="entry">
       <form @submit.prevent="signIn">
         <span class="xj-brand">行间</span>
         <h1>管理端登录</h1>
-        <label>管理员账号
+        <label
+          >管理员账号
           <input v-model="username" autocomplete="username" placeholder="输入账号" />
         </label>
-        <label>密码
+        <label
+          >密码
           <input v-model="password" type="password" autocomplete="current-password" placeholder="输入密码" />
         </label>
         <p v-if="error || session.message" role="alert">{{ error || session.message }}</p>
@@ -84,9 +85,19 @@ async function signIn() {
 .city {
   background: url(../../../d/src/brand/xian.webp) no-repeat 77% center / cover;
 }
-form { padding: clamp(24px, 3.4vw, 50px); }
-h1 { margin: 36px 0 22px; font-size: 18px; }
-label { display: grid; gap: 8px; font-size: 14px; margin-bottom: 18px; }
+form {
+  padding: clamp(24px, 3.4vw, 50px);
+}
+h1 {
+  margin: 36px 0 22px;
+  font-size: 18px;
+}
+label {
+  display: grid;
+  gap: 8px;
+  font-size: 14px;
+  margin-bottom: 18px;
+}
 input {
   width: 100%;
   min-width: 0;
@@ -96,8 +107,13 @@ input {
   padding-inline: 12px;
   color: var(--rh-text-1);
 }
-input::placeholder { color: var(--rh-text-3); }
-p { font-size: 13px; color: var(--rh-danger); }
+input::placeholder {
+  color: var(--rh-text-3);
+}
+p {
+  font-size: 13px;
+  color: var(--rh-danger);
+}
 button {
   background: var(--rh-primary);
   color: white;
@@ -108,8 +124,12 @@ button {
   width: 100%;
   min-height: 46px;
 }
-button:hover { background: var(--rh-primary-press); }
-button:disabled { cursor: progress; }
+button:hover {
+  background: var(--rh-primary-press);
+}
+button:disabled {
+  cursor: progress;
+}
 small {
   display: flex;
   align-items: center;
@@ -119,11 +139,21 @@ small {
   font-size: 12px;
   color: var(--rh-text-3);
 }
-small svg { width: 14px; }
+small svg {
+  width: 14px;
+}
 @media (max-width: 800px) {
-  .login { padding: 16px; }
-  .entry { grid-template-columns: minmax(0, 1fr); max-width: 440px; }
-  .city { grid-row: 1; aspect-ratio: 2.2; }
+  .login {
+    padding: 16px;
+  }
+  .entry {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 440px;
+  }
+  .city {
+    grid-row: 1;
+    aspect-ratio: 2.2;
+  }
   h1 {
     display: inline;
     padding-left: 12px;
@@ -131,6 +161,8 @@ small svg { width: 14px; }
     border-left: 1px solid var(--rh-line);
     font-size: 15px;
   }
-  label:first-of-type { margin-top: 22px; }
+  label:first-of-type {
+    margin-top: 22px;
+  }
 }
 </style>

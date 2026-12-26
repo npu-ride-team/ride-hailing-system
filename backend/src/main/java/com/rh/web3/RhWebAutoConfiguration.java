@@ -1,10 +1,9 @@
 package com.rh.web3;
 
-import com.fasterxml.jackson.annotation.JsonInclude;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.module.SimpleModule;
-import com.rh.common.api.ApiResponse;
+import java.util.List;
+
 import jakarta.annotation.PostConstruct;
+
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -18,14 +17,18 @@ import org.springframework.core.env.Environment;
 import org.springframework.web.method.support.HandlerMethodArgumentResolver;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
-import java.util.List;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.module.SimpleModule;
+import com.rh.common.api.ApiResponse;
 
 /**
- * Web 横切自动装配。三个 C 侧服务只需引入 {@code rh-web3} 依赖并在 yml 中配置
- * {@code rh.auth.*} / {@code rh.internal.*} 即可获得：traceId、统一异常、身份解析、内部令牌守卫。
+ * Web 横切自动装配。三个 C 侧服务只需引入 {@code rh-web3} 依赖并在 yml 中配置 {@code rh.auth.*} / {@code rh.internal.*}
+ * 即可获得：traceId、统一异常、身份解析、内部令牌守卫。
  *
- * <p>安全兜底：{@code prod} profile 下若仍配置为 {@code dev-headers} 模式，启动直接失败，
- * 避免把"任意伪造身份"的调试入口带上线（service-catalog §4.2、§9）。</p>
+ * <p>
+ * 安全兜底：{@code prod} profile 下若仍配置为 {@code dev-headers} 模式，启动直接失败， 避免把"任意伪造身份"的调试入口带上线（service-catalog §4.2、§9）。
+ * </p>
  */
 @AutoConfiguration
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
@@ -53,26 +56,24 @@ public class RhWebAutoConfiguration {
     }
 
     @Bean
-    public FilterRegistrationBean<InternalTokenFilter> rhInternalTokenFilterRegistration(
-            RhInternalProperties properties, ObjectMapper objectMapper) {
+    public FilterRegistrationBean<InternalTokenFilter>
+        rhInternalTokenFilterRegistration(RhInternalProperties properties, ObjectMapper objectMapper) {
         FilterRegistrationBean<InternalTokenFilter> registration =
-                new FilterRegistrationBean<>(new InternalTokenFilter(properties, objectMapper));
+            new FilterRegistrationBean<>(new InternalTokenFilter(properties, objectMapper));
         registration.addUrlPatterns("/internal/*");
         registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 15);
         return registration;
     }
 
     @Bean
-    public FilterRegistrationBean<AuthFilter> rhAuthFilterRegistration(
-            RhAuthProperties properties, ObjectMapper objectMapper,
-            ObjectProvider<IdentityTokenResolver> tokenResolvers) {
+    public FilterRegistrationBean<AuthFilter> rhAuthFilterRegistration(RhAuthProperties properties,
+        ObjectMapper objectMapper, ObjectProvider<IdentityTokenResolver> tokenResolvers) {
         FilterRegistrationBean<AuthFilter> registration =
-                new FilterRegistrationBean<>(new AuthFilter(properties, objectMapper,
-                        tokenResolvers.getIfAvailable()));
+            new FilterRegistrationBean<>(new AuthFilter(properties, objectMapper, tokenResolvers.getIfAvailable()));
         registration.addUrlPatterns("/api/order", "/api/order/*", "/api/work-status", "/api/bill/statistics",
-                "/api/driver-user-work-status", "/api/city/*", "/api/dispatch/*", "/api/point/*",
-                "/api/sse/*", "/api/connect", "/api/close", "/api/notify/*", "/api/cities",
-                "/api/integration/*", "/api/passenger/*", "/api/map/*", "/api/address/*", "/api/route/*");
+            "/api/driver-user-work-status", "/api/city/*", "/api/dispatch/*", "/api/point/*", "/api/sse/*",
+            "/api/connect", "/api/close", "/api/notify/*", "/api/cities", "/api/integration/*", "/api/passenger/*",
+            "/api/map/*", "/api/address/*", "/api/route/*");
         registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 20);
         return registration;
     }
@@ -90,8 +91,7 @@ public class RhWebAutoConfiguration {
     @Bean
     public Jackson2ObjectMapperBuilderCustomizer rhJacksonCustomizer() {
         return builder -> {
-            builder.serializationInclusion(JsonInclude.Include.NON_NULL)
-                    .failOnUnknownProperties(false);
+            builder.serializationInclusion(JsonInclude.Include.NON_NULL).failOnUnknownProperties(false);
 
             // 全局 NON_NULL 会把成功但无数据时的 data 字段整个吞掉，
             // 而契约要求显式 "data": null（缺字段会让调用方 undefined.property 直接抛错）。
@@ -105,8 +105,9 @@ public class RhWebAutoConfiguration {
     /**
      * 只约束 {@code data} 组件：始终序列化，null 也输出。
      *
-     * <p>刻意不加类级 {@code @JsonInclude}：否则会把 {@code details} 等其余可空字段一起带出来，
-     * 让成功响应里出现一堆 {@code null}。</p>
+     * <p>
+     * 刻意不加类级 {@code @JsonInclude}：否则会把 {@code details} 等其余可空字段一起带出来， 让成功响应里出现一堆 {@code null}。
+     * </p>
      */
     abstract static class ApiResponseDataAlwaysMixin {
         @JsonInclude(JsonInclude.Include.ALWAYS)
@@ -133,8 +134,7 @@ public class RhWebAutoConfiguration {
         void verify() {
             boolean prod = List.of(environment.getActiveProfiles()).contains("prod");
             if (prod && authProperties.getMode() == RhAuthProperties.Mode.DEV_HEADERS) {
-                throw new IllegalStateException(
-                        "prod profile 禁止使用 rh.auth.mode=dev-headers（可伪造任意身份），请改为 gateway");
+                throw new IllegalStateException("prod profile 禁止使用 rh.auth.mode=dev-headers（可伪造任意身份），请改为 gateway");
             }
         }
     }

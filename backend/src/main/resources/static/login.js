@@ -24,8 +24,7 @@ function setMode(create) {
   username.value = name;
   feedback();
   for (const id of ['username', 'password', 'confirmPassword', 'nickname']) note(id);
-  for (const id of ['role', 'nicknameField', 'confirmField', 'usernameHint', 'passwordHint'])
-    get(id).hidden = !create;
+  for (const id of ['role', 'nicknameField', 'confirmField', 'usernameHint', 'passwordHint']) get(id).hidden = !create;
   for (const input of [get('role'), nickname, confirmInput]) input.disabled = !create;
   get('driverHint').hidden = true;
   password.autocomplete = create ? 'new-password' : 'current-password';
@@ -44,8 +43,7 @@ function setMode(create) {
 
 function nameError(name) {
   if (!name) return '请输入用户名';
-  if (registering && !/^[A-Za-z0-9_]{3,40}$/.test(name))
-    return '请用 3–40 位英文字母、数字或下划线';
+  if (registering && !/^[A-Za-z0-9_]{3,40}$/.test(name)) return '请用 3–40 位英文字母、数字或下划线';
   return name.length > 40 ? '用户名不能超过 40 个字符' : '';
 }
 
@@ -119,9 +117,7 @@ form.onsubmit = async (event) => {
   if (!fields.validate(checks)) return;
   clearTimeout(timer);
   checkVersion++;
-  const controls = [...form.querySelectorAll('input, button')].filter(
-    (c) => !c.disabled && !c.closest('[hidden]'),
-  );
+  const controls = [...form.querySelectorAll('input, button')].filter((c) => !c.disabled && !c.closest('[hidden]'));
   const credentials = { username: name, password: secret };
   const role = form.elements.role.value;
   controls.forEach((control) => (control.disabled = true));

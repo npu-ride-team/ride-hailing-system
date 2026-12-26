@@ -1,11 +1,11 @@
 package com.rh.common.api;
 
+import java.util.List;
+
 import com.rh.common.error.ErrorCode;
 import com.rh.common.error.FieldViolation;
 import com.rh.common.time.Times;
 import com.rh.common.trace.TraceContext;
-
-import java.util.List;
 
 /**
  * 统一响应体（service-catalog §4.3）：
@@ -22,20 +22,14 @@ import java.util.List;
  * }</pre>
  *
  * <ul>
- *   <li>{@code code}：字符串业务码，{@code "0"} 表示成功；失败为 {@code DOMAIN_REASON}；</li>
- *   <li>{@code message}：可直接展示给用户的中文；</li>
- *   <li>{@code data}：失败时为 {@code null}；分页固定为 {@link PageResult}；</li>
- *   <li>{@code details}：字段级校验错误，成功时为 {@code null}。</li>
+ * <li>{@code code}：字符串业务码，{@code "0"} 表示成功；失败为 {@code DOMAIN_REASON}；</li>
+ * <li>{@code message}：可直接展示给用户的中文；</li>
+ * <li>{@code data}：失败时为 {@code null}；分页固定为 {@link PageResult}；</li>
+ * <li>{@code details}：字段级校验错误，成功时为 {@code null}。</li>
  * </ul>
  */
-public record ApiResponse<T>(
-        String code,
-        String message,
-        T data,
-        String traceId,
-        String requestId,
-        String timestamp,
-        List<FieldViolation> details) {
+public record ApiResponse<T>(String code, String message, T data, String traceId, String requestId, String timestamp,
+    List<FieldViolation> details) {
 
     public static final String SUCCESS = "0";
 
@@ -44,8 +38,7 @@ public record ApiResponse<T>(
     }
 
     public static <T> ApiResponse<T> ok(T data) {
-        return new ApiResponse<>(SUCCESS, "ok", data,
-                TraceContext.traceId(), TraceContext.requestId(), nowIso(), null);
+        return new ApiResponse<>(SUCCESS, "ok", data, TraceContext.traceId(), TraceContext.requestId(), nowIso(), null);
     }
 
     public static ApiResponse<Void> ok() {
@@ -60,10 +53,9 @@ public record ApiResponse<T>(
         return fail(errorCode, message, null, null);
     }
 
-    public static <T> ApiResponse<T> fail(ErrorCode errorCode, String message, T data,
-                                          List<FieldViolation> details) {
-        return new ApiResponse<>(errorCode.code(), message, data,
-                TraceContext.traceId(), TraceContext.requestId(), nowIso(), details);
+    public static <T> ApiResponse<T> fail(ErrorCode errorCode, String message, T data, List<FieldViolation> details) {
+        return new ApiResponse<>(errorCode.code(), message, data, TraceContext.traceId(), TraceContext.requestId(),
+            nowIso(), details);
     }
 
     public boolean success() {

@@ -1,5 +1,11 @@
 package com.rh.dispatch.api;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RestController;
+
 import com.rh.common.api.ApiResponse;
 import com.rh.common.error.BizException;
 import com.rh.common.error.ErrorCode;
@@ -8,17 +14,13 @@ import com.rh.dispatch.infra.persistence.DispatchTaskRepository;
 import com.rh.dispatch.infra.persistence.OutboxRepository;
 import com.rh.dispatch.infra.persistence.WorkStatusRepository;
 import com.rh.web3.AuthContext;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RestController;
-
-import java.util.LinkedHashMap;
-import java.util.Map;
 
 /**
  * 派单监控（{@code [补充]}，仅管理端）。
  *
- * <p>实时链路的"眼睛"：在线司机数、各状态任务数、发件箱积压与死信。演示时用来证明
- * 派单与推送不是"看起来成功了"。</p>
+ * <p>
+ * 实时链路的"眼睛"：在线司机数、各状态任务数、发件箱积压与死信。演示时用来证明 派单与推送不是"看起来成功了"。
+ * </p>
  */
 @RestController
 public class DispatchMonitorController {
@@ -27,9 +29,8 @@ public class DispatchMonitorController {
     private final DispatchTaskRepository taskRepository;
     private final OutboxRepository outboxRepository;
 
-    public DispatchMonitorController(WorkStatusRepository workStatusRepository,
-                                     DispatchTaskRepository taskRepository,
-                                     OutboxRepository outboxRepository) {
+    public DispatchMonitorController(WorkStatusRepository workStatusRepository, DispatchTaskRepository taskRepository,
+        OutboxRepository outboxRepository) {
         this.workStatusRepository = workStatusRepository;
         this.taskRepository = taskRepository;
         this.outboxRepository = outboxRepository;

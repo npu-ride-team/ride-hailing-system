@@ -10,20 +10,20 @@ tests:
       - series: 'd_reconciliation_mismatches{service="payment"}'
         values: '0 2 0'
     alert_rule_test:
-      - {eval_time: 30s, alertname: DPaymentProblems, exp_alerts: []}
+      - { eval_time: 30s, alertname: DPaymentProblems, exp_alerts: [] }
       - eval_time: 40s
         alertname: DPaymentProblems
         exp_alerts:
-          - exp_labels: {instance: local}
-            exp_annotations: {summary: "近 15 分钟至少 3 笔支付失败或待确认"}
-      - {eval_time: 1m, alertname: DPaymentProblems, exp_alerts: []}
+          - exp_labels: { instance: local }
+            exp_annotations: { summary: '近 15 分钟至少 3 笔支付失败或待确认' }
+      - { eval_time: 1m, alertname: DPaymentProblems, exp_alerts: [] }
       - eval_time: 1m
         alertname: DOutboxBacklog
         exp_alerts:
-          - exp_labels: {service: payment}
-            exp_annotations: {summary: "资金通知积压或投递失败"}
+          - exp_labels: { service: payment }
+            exp_annotations: { summary: '资金通知积压或投递失败' }
       - eval_time: 10s
         alertname: DBookMismatch
         exp_alerts:
-          - exp_labels: {service: payment}
-            exp_annotations: {summary: "最近一次对账不一致"}
+          - exp_labels: { service: payment }
+            exp_annotations: { summary: '最近一次对账不一致' }

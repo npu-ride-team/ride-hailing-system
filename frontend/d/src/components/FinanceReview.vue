@@ -1,15 +1,15 @@
 <script setup>
-import { onMounted, ref } from 'vue'
-import RiskReview from './RiskReview.vue'
-import { useAction } from '../action.js'
-import { channels, ledgerLabel, money, statusLabel, withdrawalStatus } from '../api.js'
+import { onMounted, ref } from 'vue';
+import RiskReview from './RiskReview.vue';
+import { useAction } from '../action.js';
+import { channels, ledgerLabel, money, statusLabel, withdrawalStatus } from '../api.js';
 
-const props = defineProps({ client: { type: Object, required: true } })
-const { busy, failed, message, run } = useAction()
-const differences = ref(null)
-const referenceId = ref('')
-const audit = ref(null)
-const journal = ref(null)
+const props = defineProps({ client: { type: Object, required: true } });
+const { busy, failed, message, run } = useAction();
+const differences = ref(null);
+const referenceId = ref('');
+const audit = ref(null);
+const journal = ref(null);
 const operations = {
   ACCOUNT: '收款账户',
   PREFERENCE: '默认支付方式',
@@ -18,7 +18,7 @@ const operations = {
   PAYMENT: '支付',
   REFUND: '退款',
   WITHDRAWAL: '提现',
-}
+};
 const sources = {
   ADMIN: '管理员',
   DRIVER: '司机',
@@ -26,45 +26,45 @@ const sources = {
   CALLBACK: '渠道回调',
   POLL: '渠道补查',
   SAGA: '打款任务',
-}
+};
 const accounts = {
   AVAILABLE: '可用余额',
   FROZEN: '冻结余额',
   CLEARING: '清算账户',
   EXTERNAL: '外部账户',
-}
+};
 const states = {
   NEW: '新建',
   UNBOUND: '未绑定',
   BOUND: '已绑定',
   DEAD: '投递失败',
   READY: '待投递',
-}
+};
 function state(operation, code) {
-  if (code === 'NEW') return states.NEW
-  if (operation === 'WITHDRAWAL') return withdrawalStatus(code)
-  return states[code] || channels[code] || statusLabel(code)
+  if (code === 'NEW') return states.NEW;
+  if (operation === 'WITHDRAWAL') return withdrawalStatus(code);
+  return states[code] || channels[code] || statusLabel(code);
 }
 async function reconcile() {
-  differences.value = null
-  differences.value = await props.client.finance('/reconciliation/items')
+  differences.value = null;
+  differences.value = await props.client.finance('/reconciliation/items');
 }
 function clearRecords() {
-  audit.value = null
-  journal.value = null
+  audit.value = null;
+  journal.value = null;
 }
 async function search(id) {
-  referenceId.value = id
-  clearRecords()
-  const query = id ? '?referenceId=' + encodeURIComponent(id) : ''
+  referenceId.value = id;
+  clearRecords();
+  const query = id ? '?referenceId=' + encodeURIComponent(id) : '';
   const [history, postings] = await Promise.all([
     props.client.finance('/audit' + query),
     id ? props.client.finance('/journal' + query) : null,
-  ])
-  audit.value = history
-  journal.value = postings
+  ]);
+  audit.value = history;
+  journal.value = postings;
 }
-onMounted(() => run(() => search('')))
+onMounted(() => run(() => search('')));
 </script>
 <template>
   <div class="grid">
@@ -82,8 +82,8 @@ onMounted(() => run(() => search('')))
             <template v-if="item.orderId != null">　订单 {{ item.orderId }}</template>
           </small>
           <p>
-            应记 {{ money(item.expectedFen) }}　实记 {{ money(item.actualFen) }}
-           　差额 {{ item.differenceFen > 0 ? '+' : '' }}{{ money(item.differenceFen) }}
+            应记 {{ money(item.expectedFen) }}　实记 {{ money(item.actualFen) }} 　差额
+            {{ item.differenceFen > 0 ? '+' : '' }}{{ money(item.differenceFen) }}
           </p>
           <button class="text" :disabled="busy" @click="run(() => search(item.referenceId))">
             查看单据 {{ item.referenceId }}
@@ -129,7 +129,7 @@ onMounted(() => run(() => search('')))
             <small>
               {{ sources[row.source] || row.source }}
               <template v-if="row.actorId != null"> #{{ row.actorId }}</template>
-             　{{ row.createdAt }}
+              　{{ row.createdAt }}
             </small>
             <button v-if="!referenceId" class="text" :disabled="busy" @click="run(() => search(row.referenceId))">
               查看记录 {{ row.referenceId }}

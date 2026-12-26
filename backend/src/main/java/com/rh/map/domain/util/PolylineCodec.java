@@ -1,24 +1,24 @@
 package com.rh.map.domain.util;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.rh.map.domain.model.GeoPoint;
 
-import java.util.ArrayList;
-import java.util.List;
-
 /**
  * polyline 编解码：统一使用 {@code [[lng,lat],...]} 的 JSON 数组，并做等距抽稀。
  *
- * <p>抽稀是必要的：高德驾车路线动辄几千个点，直接下发会让首屏与 SSE 负载不可控。
- * 只抽稀展示点，<b>不改变</b> {@code distanceMeters}/{@code durationSeconds} 的原始值。</p>
+ * <p>
+ * 抽稀是必要的：高德驾车路线动辄几千个点，直接下发会让首屏与 SSE 负载不可控。 只抽稀展示点，<b>不改变</b> {@code distanceMeters}/{@code durationSeconds} 的原始值。
+ * </p>
  */
 public final class PolylineCodec {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
-    private PolylineCodec() {
-    }
+    private PolylineCodec() {}
 
     public static String encode(List<GeoPoint> points, int maxPoints) {
         List<List<Double>> payload = new ArrayList<>();
@@ -37,8 +37,7 @@ public final class PolylineCodec {
             return List.of();
         }
         try {
-            List<List<Double>> payload = MAPPER.readValue(json, new TypeReference<>() {
-            });
+            List<List<Double>> payload = MAPPER.readValue(json, new TypeReference<>() {});
             List<GeoPoint> points = new ArrayList<>(payload.size());
             for (List<Double> pair : payload) {
                 if (pair != null && pair.size() >= 2) {
@@ -58,7 +57,7 @@ public final class PolylineCodec {
         if (maxPoints <= 0 || points.size() <= maxPoints) {
             return points;
         }
-        int step = (int) Math.ceil(points.size() / (double) maxPoints);
+        int step = (int)Math.ceil(points.size() / (double)maxPoints);
         List<GeoPoint> sampled = new ArrayList<>(maxPoints + 1);
         for (int i = 0; i < points.size(); i += step) {
             sampled.add(points.get(i));

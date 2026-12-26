@@ -25,9 +25,17 @@ let locationPoll: number | undefined;
 let reporting = false;
 async function updateLocation() {
   const orderId = workbench.order?.orderId;
-  const active = () => !unmounted && navigator.onLine && !document.hidden && Boolean(session.identity) && workbench.isOnline
-    && position.tracking && !position.simulation?.active && !workbench.actionPending && !workbench.lastError
-    && workbench.order?.orderId === orderId;
+  const active = () =>
+    !unmounted &&
+    navigator.onLine &&
+    !document.hidden &&
+    Boolean(session.identity) &&
+    workbench.isOnline &&
+    position.tracking &&
+    !position.simulation?.active &&
+    !workbench.actionPending &&
+    !workbench.lastError &&
+    workbench.order?.orderId === orderId;
   if (reporting || !active()) return;
   reporting = true;
   try {
@@ -174,7 +182,9 @@ async function acceptOffer() {
       <router-link to="/workbench"><RhIcon name="car" />工作台</router-link>
       <router-link to="/cities"><RhIcon name="pin" />运营城市</router-link>
       <router-link to="/realtime"><RhIcon name="pulse" />实时链路</router-link>
-      <FinanceEntry v-if="!integrated" terminal="driver" :token="session.identity?.token"><RhIcon name="wallet" />钱包</FinanceEntry>
+      <FinanceEntry v-if="!integrated" terminal="driver" :token="session.identity?.token"
+        ><RhIcon name="wallet" />钱包</FinanceEntry
+      >
     </nav>
     <OrderPushSheet
       :key="workbench.task?.attemptId"
@@ -191,11 +201,14 @@ async function acceptOffer() {
 <style scoped>
 .layout {
   display: grid;
-  grid-template-rows: auto minmax(0,1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr) auto;
   background: white;
   height: 100%;
 }
-.top, .tabbar, .sse, .tabbar > * {
+.top,
+.tabbar,
+.sse,
+.tabbar > * {
   display: flex;
   align-items: center;
 }
@@ -206,17 +219,44 @@ async function acceptOffer() {
   font-size: 13px;
   border-bottom: 1px solid var(--rh-line);
 }
-.top button { min-height: 40px; font-size: inherit; }
-.terminal, .city { display: none; }
-.phase { margin-left: auto; font-weight: 600; }
-.sse { gap: 5px; color: var(--rh-text-2); }
-.sse.connected { color: var(--rh-success); }
-.integrated .phase { margin-left: auto; }
-.integrated .back { color: var(--rh-primary-press); text-decoration: none; }
-.source { color: var(--rh-text-2); }
-.integrated .top { height: 44px; }
-.integrated .sse { min-height: 34px; }
-.content { overflow: auto; }
+.top button {
+  min-height: 40px;
+  font-size: inherit;
+}
+.terminal,
+.city {
+  display: none;
+}
+.phase {
+  margin-left: auto;
+  font-weight: 600;
+}
+.sse {
+  gap: 5px;
+  color: var(--rh-text-2);
+}
+.sse.connected {
+  color: var(--rh-success);
+}
+.integrated .phase {
+  margin-left: auto;
+}
+.integrated .back {
+  color: var(--rh-primary-press);
+  text-decoration: none;
+}
+.source {
+  color: var(--rh-text-2);
+}
+.integrated .top {
+  height: 44px;
+}
+.integrated .sse {
+  min-height: 34px;
+}
+.content {
+  overflow: auto;
+}
 .tabbar {
   height: calc(62px + var(--rh-safe-bottom));
   padding-bottom: var(--rh-safe-bottom);
@@ -232,36 +272,85 @@ async function acceptOffer() {
   font-size: 12px;
   text-decoration: none;
 }
-.tabbar .router-link-active, .tabbar > *:hover { color: var(--rh-primary); font-weight: 600; }
+.tabbar .router-link-active,
+.tabbar > *:hover {
+  color: var(--rh-primary);
+  font-weight: 600;
+}
 @media (max-width: 365px) {
-  .top { padding: 0 12px; gap: 9px; font-size: 12px; }
-  .sse svg { display: none; }
+  .top {
+    padding: 0 12px;
+    gap: 9px;
+    font-size: 12px;
+  }
+  .sse svg {
+    display: none;
+  }
 }
 @media (min-width: 820px) {
   .layout {
     max-width: 1140px;
     margin: auto;
     height: min(100%, 574px);
-    grid-template-rows: 68px minmax(0,1fr);
+    grid-template-rows: 68px minmax(0, 1fr);
     grid-template-columns: auto 1fr;
     border: 1px solid var(--rh-line);
     border-radius: var(--rh-radius-l);
     box-shadow: var(--rh-shadow-card);
     overflow: hidden;
   }
-  .top, .tabbar { grid-area: 1/1/2/3; height: 68px; }
-  .top { padding: 0 26px; gap: 18px; }
-  .terminal { display: inline; padding-left: 14px; border-left: 1px solid var(--rh-line); color: var(--rh-text-2); }
-  .tabbar { margin-left: 208px; border: 0; justify-self: start; gap: 25px; }
-  .tabbar > * { flex: none; font-size: 14px; border-bottom: 3px solid transparent; padding-top: 3px; }
-  .tabbar svg { display: none; }
-  .tabbar .router-link-active { color: var(--rh-text-1); border-color: var(--rh-primary); }
-  .content { grid-column: span 2; }
-  .layout.integrated { grid-template-rows: 48px minmax(0,1fr); height: min(100%, 820px); }
-  .integrated .top { height: 48px; }
+  .top,
+  .tabbar {
+    grid-area: 1/1/2/3;
+    height: 68px;
+  }
+  .top {
+    padding: 0 26px;
+    gap: 18px;
+  }
+  .terminal {
+    display: inline;
+    padding-left: 14px;
+    border-left: 1px solid var(--rh-line);
+    color: var(--rh-text-2);
+  }
+  .tabbar {
+    margin-left: 208px;
+    border: 0;
+    justify-self: start;
+    gap: 25px;
+  }
+  .tabbar > * {
+    flex: none;
+    font-size: 14px;
+    border-bottom: 3px solid transparent;
+    padding-top: 3px;
+  }
+  .tabbar svg {
+    display: none;
+  }
+  .tabbar .router-link-active {
+    color: var(--rh-text-1);
+    border-color: var(--rh-primary);
+  }
+  .content {
+    grid-column: span 2;
+  }
+  .layout.integrated {
+    grid-template-rows: 48px minmax(0, 1fr);
+    height: min(100%, 820px);
+  }
+  .integrated .top {
+    height: 48px;
+  }
 }
 @media (min-width: 1024px) {
-  .city { display: block; margin-left: auto; }
-  .phase { margin-left: 0; }
+  .city {
+    display: block;
+    margin-left: auto;
+  }
+  .phase {
+    margin-left: 0;
+  }
 }
 </style>

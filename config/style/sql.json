@@ -1,0 +1,30 @@
+{
+  "formatterVersion": "15.6.10",
+  "formatOptions": {
+    "language": "mysql",
+    "tabWidth": 2,
+    "useTabs": false,
+    "keywordCase": "preserve",
+    "identifierCase": "preserve",
+    "dataTypeCase": "preserve",
+    "functionCase": "preserve",
+    "linesBetweenQueries": 1,
+    "expressionWidth": 100
+  },
+  "frozenMigrations": {
+    "services/payment/src/main/resources/db/migration/V1__accounts.sql": "127484e56e956482e7c63b4ebf6c949e0fb11c55f8f8fc476c6bea9ff1f1b073",
+    "services/payment/src/main/resources/db/migration/V2__outbox.sql": "a0d84129db26a0a9c10904f3e6b37de26a7ee24cbbefaa2fde8c0b64969f412d",
+    "services/payment/src/main/resources/db/migration/V3__withdrawal_review.sql": "62387f27cbbba6365a293b0161f473645d4660ed7a9b7ff3cc0c42b8553c4bc4",
+    "services/payment/src/main/resources/db/migration/V4__daily_income_index.sql": "dc223d7c7b721406e93027e9e9036d0ce11020af57a8074e92e21638bbabb4ff",
+    "services/payment/src/main/resources/db/migration/V5__event_lease.sql": "7f5a67737ec8feb0c5701ea9ca78978d310947ac6a961d16fb4b756f1330aaf9",
+    "services/payment/src/main/resources/db/migration/V6__ledger.sql": "446d445061b8570fd807055b8e408d1252cbfdab8e26f2f63a6a6ca21601d2db",
+    "services/payment/src/main/resources/db/migration/V7__history_and_payouts.sql": "51c6724e02e30675305bce4e8ad949ad07f556d3bf8067acb3d2ee73fb78e1d0",
+    "services/payment/src/main/resources/db/migration/V8__callback.sql": "064f9762099a8bf20ff61e48140cf3a32e6e82f83cc1d58446d93316b3cb14cf",
+    "services/payment/src/main/resources/db/migration/V9__wallet_history.sql": "8ac0ff5b382fa0f94566d8427d90507e8f95e55a761d3b465c69dcd0f2d70429",
+    "services/pricing/src/main/resources/db/migrations/V1__pricing.sql": "75c4f99384eab1e68feaaaafe5a4515d7f93e7abdac5bee9fadb092e1ad39b4f",
+    "services/pricing/src/main/resources/db/migrations/V2__import_evidence.sql": "0b4f2947e31fc0c063e45fba985ee9ea1e1d786abbbd45d4c2a9b798d4422458",
+    "services/pricing/src/main/resources/db/migrations/V3__used_quotes.sql": "aba9d6a9d929aa900d19af3a5f556b76c560d1acf765f80b9628499d7a462992",
+    "services/pricing/src/main/resources/db/migrations/V4__city_stop_check.sql": "fa310a3de7847c526354642637bfd1be24107bc72417119c8f8635a9b641e7e2",
+    "services/pricing/src/main/resources/db/migrations/V5__price_policy.sql": "10c0ec883ffbeafb8607bc564fe31811a1df822c1813d03ae2861c6e5f5b07f5"
+  }
+}

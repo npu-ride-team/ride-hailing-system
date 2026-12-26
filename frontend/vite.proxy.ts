@@ -28,7 +28,7 @@ export function proxyTable(): Record<string, ProxyOptions> {
   const dGateway = process.env.D_GATEWAY_URL;
   const dRoutes: Record<string, ProxyOptions> = {};
   if (process.env.VITE_D_PORTAL === 'true' && dGateway) {
-    dRoutes['/d-console/'] = { target: dGateway, rewrite: path => path.replace(/^\/d-console\//, '/') };
+    dRoutes['/d-console/'] = { target: dGateway, rewrite: (path) => path.replace(/^\/d-console\//, '/') };
     for (const prefix of ['/api/session', '/pricing/', '/payment/']) {
       dRoutes[prefix] = { target: dGateway };
     }

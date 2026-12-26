@@ -1,5 +1,11 @@
 package com.rh.dispatch.domain.service;
 
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+
+import org.springframework.stereotype.Service;
+
 import com.rh.common.error.BizException;
 import com.rh.common.error.ErrorCode;
 import com.rh.common.geo.GeoMath;
@@ -11,16 +17,13 @@ import com.rh.dispatch.domain.port.OrderBrief;
 import com.rh.dispatch.domain.port.OrderPort;
 import com.rh.dispatch.infra.persistence.LocationRepository;
 import com.rh.web3.AuthContext;
-import org.springframework.stereotype.Service;
-
-import java.time.Instant;
-import java.util.ArrayList;
-import java.util.List;
 
 /**
  * 轨迹查询与行程测量摘要（IF-09 提供方）。
  *
- * <p>越权防护：<b>只有该订单的乘客、司机或管理员</b>能看轨迹；事件不是越权读取订单的入口。</p>
+ * <p>
+ * 越权防护：<b>只有该订单的乘客、司机或管理员</b>能看轨迹；事件不是越权读取订单的入口。
+ * </p>
  */
 @Service
 public class TrackService {
@@ -29,31 +32,28 @@ public class TrackService {
     }
 
     public record TrackView(String orderId, List<PointView> points, int distanceMeters, int durationSeconds,
-                            boolean sampled, int totalPoints) {
+        boolean sampled, int totalPoints) {
     }
 
-    public record Measurement(boolean available, Integer distanceMeters, Integer durationSeconds,
-                              LngLat startPoint, LngLat endPoint, LngLat lastPoint,
-                              int pointCount, String measurementRef) {
+    public record Measurement(boolean available, Integer distanceMeters, Integer durationSeconds, LngLat startPoint,
+        LngLat endPoint, LngLat lastPoint, int pointCount, String measurementRef) {
     }
 
     private final LocationRepository locationRepository;
     private final OrderPort orderPort;
     private final DispatchProperties properties;
 
-    public TrackService(LocationRepository locationRepository, OrderPort orderPort,
-                        DispatchProperties properties) {
+    public TrackService(LocationRepository locationRepository, OrderPort orderPort, DispatchProperties properties) {
         this.locationRepository = locationRepository;
         this.orderPort = orderPort;
         this.properties = properties;
     }
 
     public TrackView track(AuthContext auth, String orderId) {
-        OrderBrief order = orderPort.findById(orderId)
-                .orElseThrow(() -> new BizException(ErrorCode.ORDER_NOT_FOUND));
+        OrderBrief order = orderPort.findById(orderId).orElseThrow(() -> new BizException(ErrorCode.ORDER_NOT_FOUND));
 
         boolean owned = order.passengerId() != null && order.passengerId().equals(auth.userId())
-                || order.driverId() != null && order.driverId().equals(auth.userId());
+            || order.driverId() != null && order.driverId().equals(auth.userId());
         if (!owned && !auth.isAdmin()) {
             throw new BizException(ErrorCode.SUBSCRIBE_FORBIDDEN);
         }
@@ -72,10 +72,8 @@ public class TrackService {
         LocationFix first = fixes.get(0);
         LocationFix last = fixes.get(fixes.size() - 1);
         return new Measurement(true, summary.distanceMeters(), summary.durationSeconds(),
-                new LngLat(first.lng(), first.lat()),
-                new LngLat(last.lng(), last.lat()),
-                new LngLat(last.lng(), last.lat()),
-                fixes.size(), orderId + ":" + fixes.size() + ":" + last.seq());
+            new LngLat(first.lng(), first.lat()), new LngLat(last.lng(), last.lat()),
+            new LngLat(last.lng(), last.lat()), fixes.size(), orderId + ":" + fixes.size() + ":" + last.seq());
     }
 
     private TrackView build(String orderId, List<LocationFix> fixes) {
@@ -86,11 +84,11 @@ public class TrackService {
         for (int i = 0; i < count; i++) {
             int index = count == 1 ? fixes.size() - 1 : i * (fixes.size() - 1) / (count - 1);
             LocationFix fix = fixes.get(index);
-            points.add(new PointView(GeoMath.coord(fix.lng()), GeoMath.coord(fix.lat()),
-                    Times.rfc3339(fix.collectedAt())));
+            points.add(
+                new PointView(GeoMath.coord(fix.lng()), GeoMath.coord(fix.lat()), Times.rfc3339(fix.collectedAt())));
         }
-        return new TrackView(orderId, points, summary.distanceMeters(), summary.durationSeconds(),
-                count < fixes.size(), fixes.size());
+        return new TrackView(orderId, points, summary.distanceMeters(), summary.durationSeconds(), count < fixes.size(),
+            fixes.size());
     }
 
     private GeoSummary summarize(List<LocationFix> fixes) {
@@ -105,7 +103,7 @@ public class TrackService {
         }
         Instant start = fixes.get(0).collectedAt();
         Instant end = fixes.get(fixes.size() - 1).collectedAt();
-        return new GeoSummary((int) Math.round(distance), (int) Times.secondsBetween(start, end));
+        return new GeoSummary((int)Math.round(distance), (int)Times.secondsBetween(start, end));
     }
 
     private record GeoSummary(int distanceMeters, int durationSeconds) {

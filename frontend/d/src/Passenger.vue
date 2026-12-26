@@ -1,102 +1,107 @@
 <script setup>
-import { ref, onMounted, watch } from 'vue'
-import LineIcon from './brand/LineIcon.vue'
-import CitySearch from './components/CitySearch.vue'
-import { useCityPages } from './cityPages.js'
-import FareDetails from './components/FareDetails.vue'
-import FareComparison from './components/FareComparison.vue'
-import FareAssistant from './components/FareAssistant.vue'
-import PaymentPanel from './components/PaymentPanel.vue'
-import TripDownloads from './components/TripDownloads.vue'
-import { channels, orderPath } from './api.js'
-import { useAction } from './action.js'
-const props = defineProps({ client: Object, orderId: String, active: { type: String, default: 'quote' } })
-const { busy, failed, message, run } = useAction()
+import { ref, onMounted, watch } from 'vue';
+import LineIcon from './brand/LineIcon.vue';
+import CitySearch from './components/CitySearch.vue';
+import { useCityPages } from './cityPages.js';
+import FareDetails from './components/FareDetails.vue';
+import FareComparison from './components/FareComparison.vue';
+import FareAssistant from './components/FareAssistant.vue';
+import PaymentPanel from './components/PaymentPanel.vue';
+import TripDownloads from './components/TripDownloads.vue';
+import { channels, orderPath } from './api.js';
+import { useAction } from './action.js';
+const props = defineProps({ client: Object, orderId: String, active: { type: String, default: 'quote' } });
+const { busy, failed, message, run } = useAction();
 const city = ref(''),
   vehicle = ref('STANDARD'),
   route = ref(new URLSearchParams(location.search).get('routeId') || ''),
   quote = ref(null),
-  explanation = ref(null)
+  explanation = ref(null);
 const order = ref(props.orderId || props.client.lastPaymentOrder?.() || ''),
   saved = ref(''),
-  choice = ref('WECHAT')
-const { cities, page, load } = useCityPages(props.client, true)
+  choice = ref('WECHAT');
+const { cities, page, load } = useCityPages(props.client, true);
 async function listCities(selectFirst = false, next, query) {
-  await load(next, query)
-  if (selectFirst) city.value = cities.value[0]?.code || ''
+  await load(next, query);
+  if (selectFirst) city.value = cities.value[0]?.code || '';
   if (city.value && !cities.value.some((item) => item.code === city.value)) {
-    city.value = ''
-    throw new Error('原城市暂不可用，请重新选择服务城市')
+    city.value = '';
+    throw new Error('原城市暂不可用，请重新选择服务城市');
   }
 }
 async function init() {
-  const [, wallet] = await Promise.all([
-    listCities(true),
-    props.client.finance('/wallet'),
-  ])
-  saved.value = wallet.defaultChannel || 'WECHAT'
-  choice.value = saved.value
+  const [, wallet] = await Promise.all([listCities(true), props.client.finance('/wallet')]);
+  saved.value = wallet.defaultChannel || 'WECHAT';
+  choice.value = saved.value;
 }
-onMounted(() => run(init))
-const quoting = ref(false)
-const quoteError = ref('')
-const remaining = ref(null)
-let revision = 0
-watch([city, vehicle, route], () => {
-  revision++
-  quote.value = null
-  quoting.value = false
-  quoteError.value = ''
-}, { flush: 'sync' })
+onMounted(() => run(init));
+const quoting = ref(false);
+const quoteError = ref('');
+const remaining = ref(null);
+let revision = 0;
+watch(
+  [city, vehicle, route],
+  () => {
+    revision++;
+    quote.value = null;
+    quoting.value = false;
+    quoteError.value = '';
+  },
+  { flush: 'sync' },
+);
 
 // Recalculate against the server deadline on resume, even after a suspended browser tab.
-watch(quote, (fare, _, onCleanup) => {
-  remaining.value = null
-  if (!fare?.expiresAt) return
-  const deadline = Date.parse(fare.expiresAt)
-  let timer
-  function tick() {
-    const ms = deadline - Date.now()
-    remaining.value = ms > 0 ? Math.ceil(ms / 1000) : 0
-    clearTimeout(timer)
-    if (remaining.value) timer = setTimeout(tick, ms % 1000 || 1000)
-  }
-  tick()
-  document.addEventListener('visibilitychange', tick)
-  onCleanup(() => {
-    clearTimeout(timer)
-    document.removeEventListener('visibilitychange', tick)
-  })
-}, { flush: 'sync' })
+watch(
+  quote,
+  (fare, _, onCleanup) => {
+    remaining.value = null;
+    if (!fare?.expiresAt) return;
+    const deadline = Date.parse(fare.expiresAt);
+    let timer;
+    function tick() {
+      const ms = deadline - Date.now();
+      remaining.value = ms > 0 ? Math.ceil(ms / 1000) : 0;
+      clearTimeout(timer);
+      if (remaining.value) timer = setTimeout(tick, ms % 1000 || 1000);
+    }
+    tick();
+    document.addEventListener('visibilitychange', tick);
+    onCleanup(() => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', tick);
+    });
+  },
+  { flush: 'sync' },
+);
 
 async function quoteFare() {
-  if (busy.value || quoting.value || !city.value) return
-  const request = ++revision
-  quoting.value = true
-  quoteError.value = ''
-  quote.value = null
+  if (busy.value || quoting.value || !city.value) return;
+  const request = ++revision;
+  quoting.value = true;
+  quoteError.value = '';
+  quote.value = null;
   try {
     const fare = await props.client.price('/quotes', 'POST', {
       cityCode: city.value,
       vehicleType: vehicle.value.trim(),
       routeId: route.value.trim(),
-    })
-    if (revision === request) quote.value = fare
+    });
+    if (revision === request) quote.value = fare;
   } catch (error) {
-    if (revision === request) quoteError.value = error.message || '暂时无法获取报价'
+    if (revision === request) quoteError.value = error.message || '暂时无法获取报价';
   } finally {
-    if (revision === request) quoting.value = false
+    if (revision === request) quoting.value = false;
   }
 }
 async function getBill() {
-  explanation.value = null
-  const requestedOrder = order.value
-  const result = await props.client.price(orderPath(requestedOrder) + '/fare-explanation')
-  if (order.value === requestedOrder) explanation.value = result
+  explanation.value = null;
+  const requestedOrder = order.value;
+  const result = await props.client.price(orderPath(requestedOrder) + '/fare-explanation');
+  if (order.value === requestedOrder) explanation.value = result;
 }
 async function savePreference() {
-  await props.client.finance('/preference', 'PUT', { channel: choice.value })
-  saved.value = choice.value
+  await props.client.finance('/preference', 'PUT', { channel: choice.value });
+  saved.value = choice.value;
 }
 </script>
 <template>
@@ -110,14 +115,16 @@ async function savePreference() {
         </details>
       </div>
       <form @submit.prevent="quoteFare">
-        <label class="pickup">服务城市
+        <label class="pickup"
+          >服务城市
           <select v-model="city" required :disabled="busy">
             <option disabled value="">请选择城市</option>
             <option v-for="c in cities" :key="c.code" :value="c.code">{{ c.name }}</option>
           </select>
         </label>
         <p v-if="!busy && !cities.length">本页无可用城市</p>
-        <label class="drop">路线编号
+        <label class="drop"
+          >路线编号
           <input v-model="route" name="routeId" required placeholder="输入选定的路线编号" />
         </label>
         <label class="model">
@@ -133,9 +140,13 @@ async function savePreference() {
         </button>
       </form>
       <div v-if="page || cities.length === 20" class="actions">
-        <button class="text" :disabled="busy || !page" @click="run(() => listCities(true, page - 1))">上一页城市</button>
+        <button class="text" :disabled="busy || !page" @click="run(() => listCities(true, page - 1))"
+          >上一页城市</button
+        >
         <small>第 {{ page + 1 }} 页</small>
-        <button class="text" :disabled="busy || cities.length < 20" @click="run(() => listCities(true, page + 1))">下一页城市</button>
+        <button class="text" :disabled="busy || cities.length < 20" @click="run(() => listCities(true, page + 1))"
+          >下一页城市</button
+        >
       </div>
       <p v-if="quoteError" role="alert" class="error">{{ quoteError }}</p>
     </div>
@@ -171,8 +182,15 @@ async function savePreference() {
     <section class="card">
       <h2><LineIcon name="bill" />实际账单</h2>
       <form aria-label="查询行程账单" @submit.prevent="run(getBill)">
-        <label>订单编号
-          <input v-model.trim="order" inputmode="numeric" placeholder="输入要查询的订单编号" @input="explanation = null" required />
+        <label
+          >订单编号
+          <input
+            v-model.trim="order"
+            inputmode="numeric"
+            placeholder="输入要查询的订单编号"
+            @input="explanation = null"
+            required
+          />
         </label>
         <button :disabled="busy || !order">查询账单</button>
       </form>
@@ -202,18 +220,48 @@ async function savePreference() {
   padding: clamp(22px, 3vw, 38px);
   min-width: 0;
 }
-h2, summary, .get-quote, .refresh, .unticketed, footer, .preferences label {
+h2,
+summary,
+.get-quote,
+.refresh,
+.unticketed,
+footer,
+.preferences label {
   display: flex;
   align-items: center;
   gap: 8px;
 }
-.booking-title { position: relative; margin-bottom: 22px; }
-.booking h2 { font-size: 16px; margin: 0; }
-.search summary { position: absolute; right: 0; top: 2px; list-style: none; font-size: 13px; }
-.search summary::-webkit-details-marker { display: none; }
-.search summary:hover { color: var(--rh-primary-press); }
-.search svg, .refresh svg, footer svg { width: 15px; }
-.booking form { display: flex; flex: 1; flex-direction: column; }
+.booking-title {
+  position: relative;
+  margin-bottom: 22px;
+}
+.booking h2 {
+  font-size: 16px;
+  margin: 0;
+}
+.search summary {
+  position: absolute;
+  right: 0;
+  top: 2px;
+  list-style: none;
+  font-size: 13px;
+}
+.search summary::-webkit-details-marker {
+  display: none;
+}
+.search summary:hover {
+  color: var(--rh-primary-press);
+}
+.search svg,
+.refresh svg,
+footer svg {
+  width: 15px;
+}
+.booking form {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
 .booking label {
   position: relative;
   gap: 0;
@@ -223,7 +271,8 @@ h2, summary, .get-quote, .refresh, .unticketed, footer, .preferences label {
   color: var(--rh-text-3);
   background: #f6f6f4;
 }
-.booking input, .booking select {
+.booking input,
+.booking select {
   background-color: transparent;
   border: 0;
   border-radius: 2px;
@@ -232,9 +281,15 @@ h2, summary, .get-quote, .refresh, .unticketed, footer, .preferences label {
   font-size: 15px;
   font-weight: 600;
 }
-.pickup { border-radius: 11px 11px 0 0; border-bottom: 1px solid var(--rh-line); }
-.drop { border-radius: 0 0 11px 11px; }
-.pickup::before, .drop::before {
+.pickup {
+  border-radius: 11px 11px 0 0;
+  border-bottom: 1px solid var(--rh-line);
+}
+.drop {
+  border-radius: 0 0 11px 11px;
+}
+.pickup::before,
+.drop::before {
   content: '';
   position: absolute;
   box-sizing: border-box;
@@ -254,7 +309,10 @@ h2, summary, .get-quote, .refresh, .unticketed, footer, .preferences label {
   border-left: 1px dashed #aaafb2;
   z-index: 1;
 }
-.drop::before { border-radius: 2px; border-color: var(--rh-primary); }
+.drop::before {
+  border-radius: 2px;
+  border-color: var(--rh-primary);
+}
 .booking .model {
   display: grid;
   grid-template-columns: 33% minmax(0, 1fr);
@@ -265,8 +323,14 @@ h2, summary, .get-quote, .refresh, .unticketed, footer, .preferences label {
   border-radius: 11px;
   background: var(--rh-primary-weak);
 }
-.model img { width: 88%; max-width: 92px; grid-row: span 2; }
-.booking .model input { font: 600 15px/1.4 var(--rh-number); }
+.model img {
+  width: 88%;
+  max-width: 92px;
+  grid-row: span 2;
+}
+.booking .model input {
+  font: 600 15px/1.4 var(--rh-number);
+}
 .get-quote {
   margin-top: auto;
   min-height: 48px;
@@ -282,14 +346,20 @@ h2, summary, .get-quote, .refresh, .unticketed, footer, .preferences label {
   color: var(--rh-text-2);
   border: 0;
 }
-.booking .error { margin-top: 12px; overflow-wrap: anywhere; }
+.booking .error {
+  margin-top: 12px;
+  overflow-wrap: anywhere;
+}
 .scene {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   background: linear-gradient(#788c92 45%, #a8b1aa);
 }
-.scene > img { width: 100%; display: block; }
+.scene > img {
+  width: 100%;
+  display: block;
+}
 .ticket {
   --gutter: clamp(12px, 2vw, 24px);
   background: white;
@@ -299,27 +369,95 @@ h2, summary, .get-quote, .refresh, .unticketed, footer, .preferences label {
   box-shadow: 0 7px 22px rgb(26 39 45 / 11%);
   overflow-wrap: anywhere;
 }
-.unticketed { gap: 16px; min-height: 130px; padding-top: 12px; }
-.unticketed p { margin-top: 4px; font-size: 13px; color: var(--rh-text-3); }
-.unticketed svg { width: 30px; height: 30px; flex-shrink: 0; color: var(--rh-primary); }
-footer { grid-column: 1 / -1; padding: 12px 3%; font-size: 13px; color: var(--rh-text-2); border-top: 1px solid var(--rh-line); }
-.preferences { max-width: 510px; margin: auto; }
-.preferences label { cursor: pointer; font-size: 15px; padding: 14px; border-radius: 10px; border: 1px solid var(--rh-line); }
-.preferences label:has(:checked) { border-color: var(--rh-primary); background: var(--rh-primary-weak); }
-.preferences input { width: 18px; min-height: 18px; margin-left: auto; accent-color: var(--rh-primary); }
-.preferences button { margin-top: 6px; width: 100%; }
-.bill form { display: flex; gap: 12px; align-items: end; }
-.bill form label { flex: 1; margin: 0; }
+.unticketed {
+  gap: 16px;
+  min-height: 130px;
+  padding-top: 12px;
+}
+.unticketed p {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--rh-text-3);
+}
+.unticketed svg {
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  color: var(--rh-primary);
+}
+footer {
+  grid-column: 1 / -1;
+  padding: 12px 3%;
+  font-size: 13px;
+  color: var(--rh-text-2);
+  border-top: 1px solid var(--rh-line);
+}
+.preferences {
+  max-width: 510px;
+  margin: auto;
+}
+.preferences label {
+  cursor: pointer;
+  font-size: 15px;
+  padding: 14px;
+  border-radius: 10px;
+  border: 1px solid var(--rh-line);
+}
+.preferences label:has(:checked) {
+  border-color: var(--rh-primary);
+  background: var(--rh-primary-weak);
+}
+.preferences input {
+  width: 18px;
+  min-height: 18px;
+  margin-left: auto;
+  accent-color: var(--rh-primary);
+}
+.preferences button {
+  margin-top: 6px;
+  width: 100%;
+}
+.bill form {
+  display: flex;
+  gap: 12px;
+  align-items: end;
+}
+.bill form label {
+  flex: 1;
+  margin: 0;
+}
 @media (max-width: 780px) {
-  .quote { grid-template-columns: 100%; }
-  .booking { padding: 18px; }
-  .booking-title { margin-bottom: 12px; }
-  .booking label { padding-block: 6px; }
-  .booking .model { margin: 10px 0; }
-  .booking .refresh { margin-top: 6px; }
-  .booking input, .booking select { font-size: 16px; }
-  .ticket { margin: 10px 4% 15px; }
-  .unticketed { min-height: 94px; }
-  footer { padding: 9px 16px; font-size: 12px; }
+  .quote {
+    grid-template-columns: 100%;
+  }
+  .booking {
+    padding: 18px;
+  }
+  .booking-title {
+    margin-bottom: 12px;
+  }
+  .booking label {
+    padding-block: 6px;
+  }
+  .booking .model {
+    margin: 10px 0;
+  }
+  .booking .refresh {
+    margin-top: 6px;
+  }
+  .booking input,
+  .booking select {
+    font-size: 16px;
+  }
+  .ticket {
+    margin: 10px 4% 15px;
+  }
+  .unticketed {
+    min-height: 94px;
+  }
+  footer {
+    padding: 9px 16px;
+    font-size: 12px;
+  }
 }
 </style>

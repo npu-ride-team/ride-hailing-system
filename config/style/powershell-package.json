@@ -1,0 +1,7 @@
+{
+  "module": "PSScriptAnalyzer",
+  "version": "1.24.0",
+  "packageUrl": "https://www.powershellgallery.com/api/v2/package/PSScriptAnalyzer/1.24.0",
+  "metadataUrl": "https://www.powershellgallery.com/api/v2/Packages(Id='PSScriptAnalyzer',Version='1.24.0')",
+  "sha512": "B8yVwiGkpN9LU8q7cBZHgBtBIAKgW+FbpVA/ZtSHD65K1FWFTT7nSVfehKL2OuoyufPf8VNcaRfHUTB3Rb3RZQ=="
+}

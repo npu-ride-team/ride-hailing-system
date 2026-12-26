@@ -1,14 +1,15 @@
 package com.rh.dispatch.domain.service;
 
-import com.rh.dispatch.domain.model.DispatchTask;
-import com.rh.dispatch.infra.persistence.DispatchTaskRepository;
+import java.time.Instant;
+import java.util.List;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-import java.time.Instant;
-import java.util.List;
+import com.rh.dispatch.domain.model.DispatchTask;
+import com.rh.dispatch.infra.persistence.DispatchTaskRepository;
 
 /**
  * 派单超时扫描：司机 30s 未响应则任务置 {@code EXPIRED}。
@@ -18,7 +19,7 @@ import java.util.List;
 @Component
 public class DispatchTimeoutJob {
 
-    private static final Logger log = LoggerFactory.getLogger(DispatchTimeoutJob.class);
+    private static final Logger LOG = LoggerFactory.getLogger(DispatchTimeoutJob.class);
 
     private final DispatchTaskRepository taskRepository;
 
@@ -36,7 +37,7 @@ public class DispatchTimeoutJob {
             try {
                 engine.expire(task);
             } catch (RuntimeException ex) {
-                log.warn("派单超时处理失败，下轮重试 attemptId={}", task.attemptId(), ex);
+                LOG.warn("派单超时处理失败，下轮重试 attemptId={}", task.attemptId(), ex);
             }
         }
     }

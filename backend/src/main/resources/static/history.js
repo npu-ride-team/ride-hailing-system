@@ -20,7 +20,11 @@ const orderStates = {
   CANCELLED: '已取消',
 };
 const actions = {
-  CREATE: '乘客叫车', interrupt:'提前结束行程', 'case-open':'提交问题','case-close':'处理问题',review:'行程评价',
+  CREATE: '乘客叫车',
+  interrupt: '提前结束行程',
+  'case-open': '提交问题',
+  'case-close': '处理问题',
+  review: '行程评价',
   accept: '司机接单',
   depart: '前往接驾',
   arrive: '到达上车点',
@@ -52,10 +56,7 @@ function node(tag, text, className) {
 function refund(order) {
   if (order.pendingRefund) return '退款处理中' + (order.refundedAmount ? '　已退 ' + money(order.refundedAmount) : '');
   if (order.refundedAmount > 0) {
-    return (
-      (order.refundedAmount === order.paidAmount ? '全额退款 ' : '部分退款 ') +
-      money(order.refundedAmount)
-    );
+    return (order.refundedAmount === order.paidAmount ? '全额退款 ' : '部分退款 ') + money(order.refundedAmount);
   }
   return '';
 }
@@ -198,7 +199,7 @@ async function openDetail(id) {
   const version = ++detailVersion;
   $('detailHeading').textContent = '订单 #' + id;
   $('detailStatus').textContent = '正在查询…';
-  $('journeyLink').hidden=true;
+  $('journeyLink').hidden = true;
   $('historyFacts').replaceChildren();
   $('historyShare').hidden = true;
   $('historyShare').open = false;
@@ -229,9 +230,9 @@ async function openDetail(id) {
       const type = vehicles[order.vehicleType] ?? order.vehicleType;
       fact('接单车辆', [order.plate, order.vehicleInfo, type].filter(Boolean).join('　'));
     }
-    $('journeyLink').href='/journey.html?id='+id;
-    $('journeyLink').hidden=false;
-    $('journeyLink').textContent=role==='ADMIN'?'司乘资料、操作审计与异常处理 →':'行程详情、联系与异常上报 →';
+    $('journeyLink').href = '/journey.html?id=' + id;
+    $('journeyLink').hidden = false;
+    $('journeyLink').textContent = role === 'ADMIN' ? '司乘资料、操作审计与异常处理 →' : '行程详情、联系与异常上报 →';
     if (cancellation) {
       fact('取消方', roles[cancellation.actorRole] || cancellation.actorRole);
       fact('取消前状态', orderStates[cancellation.priorStatus] || cancellation.priorStatus);
@@ -242,8 +243,7 @@ async function openDetail(id) {
     if (order.status === 'CANCELLED') fact('收费情况', '未收费');
     if (canCancel) prepareCancellation(order, version);
     prepareShare(order, version);
-    if (order.quoteAmount != null)
-      fact('报价', order.distanceKm + ' 公里　' + money(order.quoteAmount));
+    if (order.quoteAmount != null) fact('报价', order.distanceKm + ' 公里　' + money(order.quoteAmount));
     if (order.billId) {
       fact('实际行程', order.actualKm + ' 公里　' + order.actualMinutes + ' 分钟');
       fact('最终账单', money(order.billAmount));
@@ -251,8 +251,7 @@ async function openDetail(id) {
     } else if (order.quoteAmount == null && order.status !== 'CANCELLED') {
       fact('订单金额', money(order.amount));
     }
-    if (order.paymentStatus)
-      fact('支付结果', paymentStates[order.paymentStatus] || order.paymentStatus);
+    if (order.paymentStatus) fact('支付结果', paymentStates[order.paymentStatus] || order.paymentStatus);
     if (order.paidAmount != null) {
       fact('支付金额', money(order.paidAmount));
       fact('退款', refund(order) || '无退款');
@@ -285,8 +284,7 @@ async function openDetail(id) {
       $('historyTrack').hidden = false;
     }
   } catch (error) {
-    if (version === detailVersion && error.name !== 'AbortError')
-      $('detailStatus').textContent = error.message;
+    if (version === detailVersion && error.name !== 'AbortError') $('detailStatus').textContent = error.message;
   }
 }
 
@@ -387,12 +385,12 @@ async function setup() {
   if (user.role === 'ADMIN') {
     $('passengerFilter').hidden = false;
     $('historyPassenger').disabled = false;
-    $('historyRange').textContent='全部历史订单，按下单时间从新到旧排列（北京时间）';
-    for (const name of ['contactFilter','partyFilter']) {
-      $(name).hidden=false;
-      $(name).querySelector('input').disabled=false;
+    $('historyRange').textContent = '全部历史订单，按下单时间从新到旧排列（北京时间）';
+    for (const name of ['contactFilter', 'partyFilter']) {
+      $(name).hidden = false;
+      $(name).querySelector('input').disabled = false;
     }
-    form.elements.participant.value = new URLSearchParams(location.search).get('participant')||'';
+    form.elements.participant.value = new URLSearchParams(location.search).get('participant') || '';
   }
   const params = new URLSearchParams(location.search);
   const status = params.get('status');

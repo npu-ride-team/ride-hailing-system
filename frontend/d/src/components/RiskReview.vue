@@ -1,13 +1,13 @@
 <script setup>
-import { ref } from 'vue'
-import { money } from '../api.js'
-import { useAction } from '../action.js'
-const props = defineProps({ client: Object })
-const { busy, failed, message, run } = useAction()
-const data = ref(null)
+import { ref } from 'vue';
+import { money } from '../api.js';
+import { useAction } from '../action.js';
+const props = defineProps({ client: Object });
+const { busy, failed, message, run } = useAction();
+const data = ref(null);
 async function inspect() {
-  data.value = null
-  data.value = await props.client.finance('/risk-analysis')
+  data.value = null;
+  data.value = await props.client.finance('/risk-analysis');
 }
 </script>
 <template>
@@ -21,7 +21,8 @@ async function inspect() {
       <p v-if="!data.alerts.length">本次样本未发现异常信号</p>
       <ul v-else>
         <li v-for="(a, index) in data.alerts" :key="index">
-          <b>{{ a.title }}</b>　{{ money(a.amountFen) }}<br />
+          <b>{{ a.title }}</b
+          >　{{ money(a.amountFen) }}<br />
           {{ a.referenceId }}<br />{{ a.reason }}<br />{{ a.suggestion }}
         </li>
       </ul>
@@ -37,5 +38,8 @@ details {
   background: var(--rh-bg-page);
   border-radius: 9px;
 }
-summary { cursor: pointer; font-weight: 600; }
+summary {
+  cursor: pointer;
+  font-weight: 600;
+}
 </style>

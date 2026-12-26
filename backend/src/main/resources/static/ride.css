@@ -1,88 +1,229 @@
 /* 行间共用的交互样式。地图容器、定位图层和倒计时不参与页面位移动画。 */
 :root {
-  --ride-accent:#b83e29;
-  --ride-wash:#fff2ec;
-  --ride-paper:#fff;
-  --ride-rule:#e8e6e1;
-  --ride-shadow:0 4px 18px rgb(36 43 53 / 4%);
-  --ride-ease:cubic-bezier(.22,.8,.3,1);
-  --ride-speed:180ms;
-  --ride-ring:0 0 0 3px rgb(201 76 54 / 12%);
+  --ride-accent: #b83e29;
+  --ride-wash: #fff2ec;
+  --ride-paper: #fff;
+  --ride-rule: #e8e6e1;
+  --ride-shadow: 0 4px 18px rgb(36 43 53 / 4%);
+  --ride-ease: cubic-bezier(0.22, 0.8, 0.3, 1);
+  --ride-speed: 180ms;
+  --ride-ring: 0 0 0 3px rgb(201 76 54 / 12%);
 }
-:where(main,#workspace,.access-page,dialog,#app) :where(button,a,summary,label,select) {
-  -webkit-tap-highlight-color:transparent;
+:where(main, #workspace, .access-page, dialog, #app) :where(button, a, summary, label, select) {
+  -webkit-tap-highlight-color: transparent;
 }
-:is(.container,.access-page,#app,dialog) :is(input:not([type=radio],[type=checkbox],[type=range],[type=file]),textarea,select) {
-  transition:border-color var(--ride-speed),box-shadow var(--ride-speed),background-color var(--ride-speed);
+:is(.container, .access-page, #app, dialog)
+  :is(input:not([type='radio'], [type='checkbox'], [type='range'], [type='file']), textarea, select) {
+  transition:
+    border-color var(--ride-speed),
+    box-shadow var(--ride-speed),
+    background-color var(--ride-speed);
 }
-:is(.container,.access-page,#app,dialog) :is(input:not([type=radio],[type=checkbox],[type=range],[type=file]),textarea,select):focus-visible {
-  border-color:var(--ride-accent);
-  box-shadow:var(--ride-ring);
-  outline:1px solid transparent;
+:is(.container, .access-page, #app, dialog)
+  :is(input:not([type='radio'], [type='checkbox'], [type='range'], [type='file']), textarea, select):focus-visible {
+  border-color: var(--ride-accent);
+  box-shadow: var(--ride-ring);
+  outline: 1px solid transparent;
 }
-:is(.container,.access-page,#app,dialog) :is(input,textarea,select):is([aria-invalid=true],:user-invalid) {
-  border-color:#b42640;
-  box-shadow:0 0 0 3px #b4264012;
+:is(.container, .access-page, #app, dialog) :is(input, textarea, select):is([aria-invalid='true'], :user-invalid) {
+  border-color: #b42640;
+  box-shadow: 0 0 0 3px #b4264012;
 }
-:is(.container,.access-page,#app,dialog) :is(input[type=checkbox],input[type=radio],input[type=range]) {accent-color:var(--ride-accent)}
-:is(.container,.access-page,#app,dialog) :is(button,a,summary):focus-visible {
-  outline:2px solid var(--ride-accent);
-  outline-offset:3px;
+:is(.container, .access-page, #app, dialog) :is(input[type='checkbox'], input[type='radio'], input[type='range']) {
+  accent-color: var(--ride-accent);
 }
-:is(.container,.access-page,dialog,#app) button:not(:disabled) {cursor:pointer}
-:is(.container,.access-page,dialog,#app) button:disabled {cursor:not-allowed}
-:is(.container,.access-page,dialog,#app) button:not(.amap-logo,.amap-marker) {
-  transition:background-color .18s,color .18s,border-color .18s,box-shadow .2s,scale .14s var(--ride-ease);
+:is(.container, .access-page, #app, dialog) :is(button, a, summary):focus-visible {
+  outline: 2px solid var(--ride-accent);
+  outline-offset: 3px;
 }
-:is(.container,.access-page,dialog,#app) button:active:enabled {scale:.972}
-:is(.container,#app,dialog) :is(.secondary,.refresh,.plain,.text):hover:enabled {
-  color:var(--ride-accent);
-  background-color:var(--ride-wash);
-  border-color:#efcebf;
+:is(.container, .access-page, dialog, #app) button:not(:disabled) {
+  cursor: pointer;
 }
-:is(.container,#app,dialog) :is(.primary,.primary-action,.rh-btn--primary,button[type=submit]):not(.plain,.text,.secondary):hover:enabled,
-.access-content .primary-action:hover:enabled {box-shadow:0 4px 12px #ad3b2829}
-:is(.container,#app,dialog) :is(table,.stats,.amount,.summary,.metric,.money-stats,.meter,.ledger) {font-variant-numeric:tabular-nums}
-:is(.container,#app,dialog) table thead th {font-size:13px;letter-spacing:.015em;color:#586774;background:#f8f8f6;font-weight:550}
-:is(.container,#app,dialog) tbody td {transition:background-color .16s}
-:is(.container,#app,dialog) tbody tr:is(:hover,:focus-within) td {background-color:#fff8f4}
-:is(.container,#app,dialog) tbody tr:last-child td {border-bottom-color:transparent}
-:is(.container,#app) :is(.paging,.finance-page,.actions,.buttons) button.secondary {border-radius:9px}
-:is(.container,#app) :is(.entry,.order,.result,.split-list>a,.ledger li,.city-list__item,.toolbar,.ticket,.metric,.nav-card) {
-  transition:background-color .18s,box-shadow .2s,border-color .2s;
+:is(.container, .access-page, dialog, #app) button:disabled {
+  cursor: not-allowed;
 }
-@media(hover:hover) {
-  :is(.container,#app) :is(.entry,.order,.result,.split-list>a,.ledger li):hover {background-color:#fcfaf7}
-  :is(.container,#app) :is(.metric,.nav-card,.city-list__item):hover {box-shadow:0 5px 16px #2133480e;border-color:#e8c6b8}
-  :is(.container,#app) :is(.actions,.section-title,.strip,.paging) a:hover {text-decoration:underline;text-underline-offset:4px}
+:is(.container, .access-page, dialog, #app) button:not(.amap-logo, .amap-marker) {
+  transition:
+    background-color 0.18s,
+    color 0.18s,
+    border-color 0.18s,
+    box-shadow 0.2s,
+    scale 0.14s var(--ride-ease);
 }
-body :is(dialog,.rh-sheet,.push-card) {box-shadow:0 20px 68px #15223526}
-body dialog {border:1px solid var(--ride-rule);border-radius:18px;max-width:calc(100vw - 24px)}
-body dialog::backdrop {background:rgb(25 34 45 / 36%);backdrop-filter:blur(3px)}
-:is(.container,#app) :is(.empty,.tip):not(:empty) {color:#617083;line-height:1.75}
-@keyframes ride-appear {from{opacity:0}to{opacity:1}}
-@keyframes ride-rise {from{opacity:0;translate:0 7px}to{opacity:1;translate:0 0}}
-@keyframes ride-slide {from{opacity:0;translate:0 18px}to{opacity:1;translate:0 0}}
-@keyframes ride-check {from{scale:.86}55%{scale:1.06}to{scale:1}}
-@keyframes ride-ring {from{box-shadow:0 0 0 0 #c94c3638}to{box-shadow:0 0 0 10px #c94c3600}}
-@keyframes ride-fill {from{scale:0 1}to{scale:1}}
-@keyframes ride-spin {to{rotate:360deg}}
-@keyframes ride-glint {to{background-position:-200% 0}}
-@media(prefers-reduced-motion:no-preference) {
-  body dialog[open],.access-content form:not([hidden]),.desk details[open]>:not(summary),#profileForm:not([hidden]) {animation:ride-rise .24s var(--ride-ease)}
-  body dialog[open]::backdrop {animation:ride-appear .18s}
-  :is(#notice:not(:empty),#feedback:not(:empty),#app .rh-toast,#app .success,#app .error:not(:empty),#conversation .message) {animation:ride-rise .23s var(--ride-ease)}
-  .push-card {animation:ride-slide .24s var(--ride-ease)}
-  :is(.container,#app) :is(.refresh,.locate):disabled svg {animation:ride-spin 1s linear 2}
-  :is(#workspace,#app) :is(.empty,#asOf,.tip)[aria-busy=true] {
-    background:linear-gradient(100deg,#f6f5f2 26%,#fff 48%,#f6f5f2 68%) 100% 0/200% 100%;
-    animation:ride-glint 1.4s linear infinite;
+:is(.container, .access-page, dialog, #app) button:active:enabled {
+  scale: 0.972;
+}
+:is(.container, #app, dialog) :is(.secondary, .refresh, .plain, .text):hover:enabled {
+  color: var(--ride-accent);
+  background-color: var(--ride-wash);
+  border-color: #efcebf;
+}
+:is(.container, #app, dialog)
+  :is(.primary, .primary-action, .rh-btn--primary, button[type='submit']):not(.plain, .text, .secondary):hover:enabled,
+.access-content .primary-action:hover:enabled {
+  box-shadow: 0 4px 12px #ad3b2829;
+}
+:is(.container, #app, dialog) :is(table, .stats, .amount, .summary, .metric, .money-stats, .meter, .ledger) {
+  font-variant-numeric: tabular-nums;
+}
+:is(.container, #app, dialog) table thead th {
+  font-size: 13px;
+  letter-spacing: 0.015em;
+  color: #586774;
+  background: #f8f8f6;
+  font-weight: 550;
+}
+:is(.container, #app, dialog) tbody td {
+  transition: background-color 0.16s;
+}
+:is(.container, #app, dialog) tbody tr:is(:hover, :focus-within) td {
+  background-color: #fff8f4;
+}
+:is(.container, #app, dialog) tbody tr:last-child td {
+  border-bottom-color: transparent;
+}
+:is(.container, #app) :is(.paging, .finance-page, .actions, .buttons) button.secondary {
+  border-radius: 9px;
+}
+:is(.container, #app)
+  :is(.entry, .order, .result, .split-list > a, .ledger li, .city-list__item, .toolbar, .ticket, .metric, .nav-card) {
+  transition:
+    background-color 0.18s,
+    box-shadow 0.2s,
+    border-color 0.2s;
+}
+@media (hover: hover) {
+  :is(.container, #app) :is(.entry, .order, .result, .split-list > a, .ledger li):hover {
+    background-color: #fcfaf7;
+  }
+  :is(.container, #app) :is(.metric, .nav-card, .city-list__item):hover {
+    box-shadow: 0 5px 16px #2133480e;
+    border-color: #e8c6b8;
+  }
+  :is(.container, #app) :is(.actions, .section-title, .strip, .paging) a:hover {
+    text-decoration: underline;
+    text-underline-offset: 4px;
   }
 }
-@media(prefers-reduced-motion:reduce) {
-  :is(.access-page,.container,#app,dialog,#appHeader) :is(button,input,label,select,textarea,a,summary,.entry,.order,.ticket,.city-list__item,td,.metric) {
-    transition:none!important;
-    scale:none!important;
+body :is(dialog, .rh-sheet, .push-card) {
+  box-shadow: 0 20px 68px #15223526;
+}
+body dialog {
+  border: 1px solid var(--ride-rule);
+  border-radius: 18px;
+  max-width: calc(100vw - 24px);
+}
+body dialog::backdrop {
+  background: rgb(25 34 45 / 36%);
+  backdrop-filter: blur(3px);
+}
+:is(.container, #app) :is(.empty, .tip):not(:empty) {
+  color: #617083;
+  line-height: 1.75;
+}
+@keyframes ride-appear {
+  from {
+    opacity: 0;
   }
-  :is(.container,#app,dialog) {scroll-behavior:auto}
+  to {
+    opacity: 1;
+  }
+}
+@keyframes ride-rise {
+  from {
+    opacity: 0;
+    translate: 0 7px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+@keyframes ride-slide {
+  from {
+    opacity: 0;
+    translate: 0 18px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+@keyframes ride-check {
+  from {
+    scale: 0.86;
+  }
+  55% {
+    scale: 1.06;
+  }
+  to {
+    scale: 1;
+  }
+}
+@keyframes ride-ring {
+  from {
+    box-shadow: 0 0 0 0 #c94c3638;
+  }
+  to {
+    box-shadow: 0 0 0 10px #c94c3600;
+  }
+}
+@keyframes ride-fill {
+  from {
+    scale: 0 1;
+  }
+  to {
+    scale: 1;
+  }
+}
+@keyframes ride-spin {
+  to {
+    rotate: 360deg;
+  }
+}
+@keyframes ride-glint {
+  to {
+    background-position: -200% 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  body dialog[open],
+  .access-content form:not([hidden]),
+  .desk details[open] > :not(summary),
+  #profileForm:not([hidden]) {
+    animation: ride-rise 0.24s var(--ride-ease);
+  }
+  body dialog[open]::backdrop {
+    animation: ride-appear 0.18s;
+  }
+  :is(
+    #notice:not(:empty),
+    #feedback:not(:empty),
+    #app .rh-toast,
+    #app .success,
+    #app .error:not(:empty),
+    #conversation .message
+  ) {
+    animation: ride-rise 0.23s var(--ride-ease);
+  }
+  .push-card {
+    animation: ride-slide 0.24s var(--ride-ease);
+  }
+  :is(.container, #app) :is(.refresh, .locate):disabled svg {
+    animation: ride-spin 1s linear 2;
+  }
+  :is(#workspace, #app) :is(.empty, #asOf, .tip)[aria-busy='true'] {
+    background: linear-gradient(100deg, #f6f5f2 26%, #fff 48%, #f6f5f2 68%) 100% 0/200% 100%;
+    animation: ride-glint 1.4s linear infinite;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.access-page, .container, #app, dialog, #appHeader)
+    :is(button, input, label, select, textarea, a, summary, .entry, .order, .ticket, .city-list__item, td, .metric) {
+    transition: none !important;
+    scale: none !important;
+  }
+  :is(.container, #app, dialog) {
+    scroll-behavior: auto;
+  }
 }

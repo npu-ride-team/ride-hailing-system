@@ -20,6 +20,7 @@
 - 仓库：<https://github.com/npu-ride-team/ride-hailing-system>
 - 当前形态：**一套模块化单体后端 + 三端 Vue 前端**，可本地运行，尚未配置自动部署。
 - 协作指南：[Git四人协作指南](docs/Git四人协作指南.md)
+- 代码风格：[统一规则、首次配置与格式化命令](docs/development/code-style.md)
 - 需求分工：[需求分工与接口对接表](docs/网约车系统需求分工与接口对接表.md)
 - 接口与端口权威：[服务接口目录](docs/design/service-catalog.md)
 - 云服务器入口：[华为云使用指南](deploy/README.md)

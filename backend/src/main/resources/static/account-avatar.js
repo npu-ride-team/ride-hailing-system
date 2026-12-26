@@ -1,18 +1,27 @@
 function setupAvatar() {
-  const get = name => document.getElementById(name);
+  const get = (name) => document.getElementById(name);
   const dialog = get('cropper');
   const picker = get('avatarFile');
   const canvas = get('preview');
   const sliders = ['zoom', 'horizontal', 'vertical'].map(get);
   let source;
   function render() {
-    const [zoom, horizontal, vertical] = sliders.map(s => Number(s.value));
+    const [zoom, horizontal, vertical] = sliders.map((s) => Number(s.value));
     const edge = Math.min(source.width, source.height) / zoom;
     const ctx = canvas.getContext('2d');
     ctx.fillStyle = 'white';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(source, (source.width - edge) * (horizontal + 1) / 2,
-      (source.height - edge) * (vertical + 1) / 2, edge, edge, 0, 0, canvas.width, canvas.height);
+    ctx.drawImage(
+      source,
+      ((source.width - edge) * (horizontal + 1)) / 2,
+      ((source.height - edge) * (vertical + 1)) / 2,
+      edge,
+      edge,
+      0,
+      0,
+      canvas.width,
+      canvas.height,
+    );
   }
   get('chooseAvatar').onclick = () => picker.click();
   picker.onchange = async () => {

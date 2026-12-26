@@ -1,4 +1,5 @@
 """Disposable real MySQL 8 server for D acceptance. No access to the host's running instance."""
+
 import hashlib
 import os
 import secrets
@@ -37,19 +38,39 @@ class MysqlLab:
         init.write_text(f"ALTER USER 'root'@'localhost' IDENTIFIED BY '{self.password}';\n", encoding="ascii")
         args = ["mysqld", "--no-defaults", f"--datadir={directory}"]
         self.log = (self.root / "mysqld.log").open("wb")
-        subprocess.run([*args, "--initialize-insecure"], check=True, stdout=self.log, stderr=self.log,
-                       creationflags=HIDDEN, timeout=150)
-        self.process = subprocess.Popen([*args, "--bind-address=127.0.0.1", f"--port={self.port}",
-                                        "--mysqlx=0", "--skip-log-bin", "--max-connections=55",
-                                        "--innodb-buffer-pool-size=64M", "--default-time-zone=+00:00",
-                                        "--console", f"--init-file={init}"], stdout=self.log, stderr=self.log,
-                                       creationflags=HIDDEN)
+        subprocess.run(
+            [*args, "--initialize-insecure"],
+            check=True,
+            stdout=self.log,
+            stderr=self.log,
+            creationflags=HIDDEN,
+            timeout=150,
+        )
+        self.process = subprocess.Popen(
+            [
+                *args,
+                "--bind-address=127.0.0.1",
+                f"--port={self.port}",
+                "--mysqlx=0",
+                "--skip-log-bin",
+                "--max-connections=55",
+                "--innodb-buffer-pool-size=64M",
+                "--default-time-zone=+00:00",
+                "--console",
+                f"--init-file={init}",
+            ],
+            stdout=self.log,
+            stderr=self.log,
+            creationflags=HIDDEN,
+        )
         for _ in range(160):
             if self.process.poll() is not None:
-                raise RuntimeError("Isolated MySQL startup failed: " + (self.root / "mysqld.log").read_text(errors="replace")[-1600:])
+                raise RuntimeError(
+                    "Isolated MySQL startup failed: " + (self.root / "mysqld.log").read_text(errors="replace")[-1600:]
+                )
             if self.cli("SELECT 1", check=False).returncode == 0:
                 break
-            time.sleep(.25)
+            time.sleep(0.25)
         else:
             raise RuntimeError("Isolated MySQL did not become ready")
         init.unlink()
@@ -58,13 +79,28 @@ class MysqlLab:
         self.allocate("")
 
     def cli(self, sql, check=True, database=None):
-        args = ["mysql", "--no-defaults", "--protocol=TCP", "-h127.0.0.1", f"-P{self.port}",
-                "-uroot", "--batch", "--skip-column-names"]
+        args = [
+            "mysql",
+            "--no-defaults",
+            "--protocol=TCP",
+            "-h127.0.0.1",
+            f"-P{self.port}",
+            "-uroot",
+            "--batch",
+            "--skip-column-names",
+        ]
         if database:
             args += [database]
-        return subprocess.run(args, input=sql.encode() if isinstance(sql, str) else sql,
-                              env=dict(os.environ, MYSQL_PWD=self.password), stdout=subprocess.PIPE,
-                              stderr=subprocess.PIPE, check=check, creationflags=HIDDEN, timeout=60)
+        return subprocess.run(
+            args,
+            input=sql.encode() if isinstance(sql, str) else sql,
+            env=dict(os.environ, MYSQL_PWD=self.password),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            check=check,
+            creationflags=HIDDEN,
+            timeout=60,
+        )
 
     def allocate(self, suffix):
         for service in self.credentials:
@@ -72,17 +108,35 @@ class MysqlLab:
             self.cli(f"CREATE DATABASE {database}; GRANT ALL ON {database}.* TO '{service}'@'127.0.0.1'")
 
     def env(self, service, suffix=""):
-        return dict(DB_URL=f"jdbc:mysql://127.0.0.1:{self.port}/{service}{suffix}?serverTimezone=UTC&useSSL=false&allowPublicKeyRetrieval=true",
-                    DB_USER=service, DB_PASSWORD=self.credentials[service])
+        return dict(
+            DB_URL=f"jdbc:mysql://127.0.0.1:{self.port}/{service}{suffix}?serverTimezone=UTC&useSSL=false&allowPublicKeyRetrieval=true",
+            DB_USER=service,
+            DB_PASSWORD=self.credentials[service],
+        )
 
     def backup_restore(self):
         self.allocate("_restored")
         hashes = {}
         for service in self.credentials:
-            result = subprocess.run(["mysqldump", "--no-defaults", "--protocol=TCP", "-h127.0.0.1",
-                                     f"-P{self.port}", "-uroot", "--single-transaction", "--no-tablespaces",
-                                     "--set-gtid-purged=OFF", service], env=dict(os.environ, MYSQL_PWD=self.password),
-                                    check=True, capture_output=True, creationflags=HIDDEN, timeout=60)
+            result = subprocess.run(
+                [
+                    "mysqldump",
+                    "--no-defaults",
+                    "--protocol=TCP",
+                    "-h127.0.0.1",
+                    f"-P{self.port}",
+                    "-uroot",
+                    "--single-transaction",
+                    "--no-tablespaces",
+                    "--set-gtid-purged=OFF",
+                    service,
+                ],
+                env=dict(os.environ, MYSQL_PWD=self.password),
+                check=True,
+                capture_output=True,
+                creationflags=HIDDEN,
+                timeout=60,
+            )
             path = self.root / (service + ".dump")
             with path.open("xb") as stream:
                 stream.write(result.stdout)

@@ -1,5 +1,14 @@
 package cn.npu.ride.integration;
 
+import java.sql.Connection;
+import java.sql.DatabaseMetaData;
+import java.sql.ResultSet;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Set;
+
+import javax.sql.DataSource;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
@@ -8,25 +17,18 @@ import org.springframework.core.annotation.Order;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
-import javax.sql.DataSource;
-import java.sql.Connection;
-import java.sql.DatabaseMetaData;
-import java.sql.ResultSet;
-import java.util.HashSet;
-import java.util.Locale;
-import java.util.Set;
-
 /**
  * 兼容旧开发库的轻量结构升级。
  *
- * <p>仓库此前使用 {@code CREATE TABLE IF NOT EXISTS} 而没有 Flyway；已有的 H2 文件库不会因为
- * 改了建表脚本就自动多出新列。这里只补齐统一派单所需的列，所有操作幂等，不删除、不改写业务数据。</p>
+ * <p>
+ * 仓库此前使用 {@code CREATE TABLE IF NOT EXISTS} 而没有 Flyway；已有的 H2 文件库不会因为 改了建表脚本就自动多出新列。这里只补齐统一派单所需的列，所有操作幂等，不删除、不改写业务数据。
+ * </p>
  */
 @Component
 @Order(0)
 public class SchemaCompatibility implements ApplicationRunner {
 
-    private static final Logger log = LoggerFactory.getLogger(SchemaCompatibility.class);
+    private static final Logger LOG = LoggerFactory.getLogger(SchemaCompatibility.class);
 
     private final DataSource dataSource;
     private final JdbcTemplate db;
@@ -52,9 +54,9 @@ public class SchemaCompatibility implements ApplicationRunner {
         }
         try {
             db.execute(sql);
-            log.info("已补齐旧库字段 ride_orders.{}", column);
+            LOG.info("已补齐旧库字段 ride_orders.{}", column);
         } catch (RuntimeException ex) {
-            log.warn("补齐字段失败 ride_orders.{}：{}", column, ex.getMessage());
+            LOG.warn("补齐字段失败 ride_orders.{}：{}", column, ex.getMessage());
         }
     }
 
@@ -62,7 +64,8 @@ public class SchemaCompatibility implements ApplicationRunner {
         Set<String> result = new HashSet<>();
         try (Connection connection = dataSource.getConnection()) {
             DatabaseMetaData metadata = connection.getMetaData();
-            for (String candidate : new String[]{table, table.toUpperCase(Locale.ROOT), table.toLowerCase(Locale.ROOT)}) {
+            for (String candidate : new String[] {table, table.toUpperCase(Locale.ROOT),
+                table.toLowerCase(Locale.ROOT)}) {
                 try (ResultSet rs = metadata.getColumns(connection.getCatalog(), null, candidate, null)) {
                     while (rs.next()) {
                         result.add(rs.getString("COLUMN_NAME").toLowerCase(Locale.ROOT));
@@ -73,7 +76,7 @@ public class SchemaCompatibility implements ApplicationRunner {
                 }
             }
         } catch (Exception ex) {
-            log.warn("读取表结构失败 table={}：{}", table, ex.getMessage());
+            LOG.warn("读取表结构失败 table={}：{}", table, ex.getMessage());
         }
         return result;
     }

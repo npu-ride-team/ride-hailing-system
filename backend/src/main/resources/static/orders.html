@@ -18,7 +18,9 @@
             <a href="/passengers.html">乘客管理</a>
             <button type="button" id="refresh" class="secondary">刷新列表</button>
           </div>
-          <p class="muted">司机提交证件、通过审核并绑定车辆后方可出车。换绑、解绑前需先收车。禁止运营立即停止新派单。</p>
+          <p class="muted"
+            >司机提交证件、通过审核并绑定车辆后方可出车。换绑、解绑前需先收车。禁止运营立即停止新派单。</p
+          >
           <div id="drivers"></div>
         </article>
       </section>
@@ -29,7 +31,7 @@
         <p id="reviewTarget"></p>
         <section id="submitted"></section>
         <label id="vehicleFields">已建档的空闲车辆<select name="plateNo"></select></label>
-        <label id="feedbackField">审核意见<input name="feedback" maxlength="240"></label>
+        <label id="feedbackField">审核意见<input name="feedback" maxlength="240" /></label>
         <label id="disableReason">禁止原因（可选）<input name="reason" maxlength="120" /></label>
         <p class="muted" id="reviewHint"></p>
         <p id="reviewError" role="alert"></p>

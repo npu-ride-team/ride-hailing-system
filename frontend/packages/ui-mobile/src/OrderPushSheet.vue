@@ -22,18 +22,15 @@ const tripDistance = computed(() => formatDistance(props.task?.distanceMeters));
         <div class="push-card" role="dialog" aria-modal="true" aria-label="新订单">
           <div class="push-head">
             <div>
-              <p class="push-head__eyebrow">新订单　第 {{ task.round }} 轮
-                <span v-if="task.serviceType">　按{{ serviceTypeLabels[task.serviceType] || task.serviceType }}计费</span>
+              <p class="push-head__eyebrow"
+                >新订单　第 {{ task.round }} 轮
+                <span v-if="task.serviceType"
+                  >　按{{ serviceTypeLabels[task.serviceType] || task.serviceType }}计费</span
+                >
               </p>
-              <p class="push-head__amount">
-                <span class="push-head__symbol">¥</span>{{ amount }}
-              </p>
+              <p class="push-head__amount"> <span class="push-head__symbol">¥</span>{{ amount }} </p>
             </div>
-            <RhCountdown
-              :expires-at="task.expiresAt"
-              :total-seconds="30"
-              @end="emit('expired')"
-            />
+            <RhCountdown :expires-at="task.expiresAt" :total-seconds="30" @end="emit('expired')" />
           </div>
 
           <RhStops>
@@ -109,8 +106,16 @@ const tripDistance = computed(() => formatDistance(props.task?.distanceMeters));
   font-size: 18px;
   margin-right: 2px;
 }
-.stop { padding: 10px 0; font-weight: 600; }
-.stop small { display: block; font-size: 12px; font-weight: 400; color: var(--rh-text-2); }
+.stop {
+  padding: 10px 0;
+  font-weight: 600;
+}
+.stop small {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--rh-text-2);
+}
 .push-meta {
   display: flex;
   gap: var(--rh-space-4);
@@ -140,7 +145,12 @@ const tripDistance = computed(() => formatDistance(props.task?.distanceMeters));
   transform: translateY(100%);
 }
 @media (min-width: 600px) {
-  .push-root { align-items: center; }
-  .push-card { padding: 26px; border-radius: 16px; }
+  .push-root {
+    align-items: center;
+  }
+  .push-card {
+    padding: 26px;
+    border-radius: 16px;
+  }
 }
 </style>

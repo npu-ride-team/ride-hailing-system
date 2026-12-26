@@ -1,4 +1,5 @@
 """Hold-out questions against two packaged JVMs. Requires no cloud keys or external services."""
+
 import math
 import sys
 import statistics
@@ -30,37 +31,58 @@ CASES = [
 
 def evaluate(stack):
     stack.seed()
-    quote = stack.call("PASSENGER", P+"/quotes", dict(cityCode="XIAN",vehicleType="STANDARD",routeId="demo-route"))
-    order = ready_order(stack,quote)
-    bill = stack.call("PASSENGER",f"{P}/orders/{order}/bill")
-    old = stack.call("ADMIN",P+"/rules?cityCode=XIAN")
-    stack.call("ADMIN",P+"/rules",dict(cityCode="XIAN",vehicleType="STANDARD",baseFen=9999,
-                                       includedMeters=0,perKmFen=700,perMinuteFen=20))
+    quote = stack.call(
+        "PASSENGER",
+        P + "/quotes",
+        dict(cityCode="XIAN", vehicleType="STANDARD", routeId="demo-route"),
+    )
+    order = ready_order(stack, quote)
+    bill = stack.call("PASSENGER", f"{P}/orders/{order}/bill")
+    old = stack.call("ADMIN", P + "/rules?cityCode=XIAN")
+    stack.call(
+        "ADMIN",
+        P + "/rules",
+        dict(
+            cityCode="XIAN",
+            vehicleType="STANDARD",
+            baseFen=9999,
+            includedMeters=0,
+            perKmFen=700,
+            perMinuteFen=20,
+        ),
+    )
     correct = citations = required = 0
     elapsed = []
     engines = set()
     for question, intent, fragments in CASES:
         begin = time.perf_counter()
-        answer = stack.call("PASSENGER",f"{P}/orders/{order}/assistant",dict(question=question))
-        elapsed.append((time.perf_counter()-begin)*1000)
+        answer = stack.call("PASSENGER", f"{P}/orders/{order}/assistant", dict(question=question))
+        elapsed.append((time.perf_counter() - begin) * 1000)
         engines.add(answer["engine"])
-        ok = answer["intent"]==intent and all(word in answer["answer"] for word in fragments)
+        ok = answer["intent"] == intent and all(word in answer["answer"] for word in fragments)
         correct += ok
         if not ok:
-            print("Mismatch:",question,intent,answer["intent"])
+            print("Mismatch:", question, intent, answer["intent"])
         cite = answer.get("citation")
-        if intent=="OTHER":
+        if intent == "OTHER":
             assert not cite
         else:
             required += 1
-            citations += int(bool(cite) and cite["quoteId"]==quote["id"] and cite["billId"]==bill["id"]
-                             and cite["version"]==1 and cite["ruleId"]==old[0]["id"])
-    print(f"engine={sorted(engines)}, answers={correct}/{len(CASES)}, citations={citations}/{required}, "
-          f"median={statistics.median(elapsed):.1f} ms, p95={sorted(elapsed)[math.ceil(.95*len(elapsed))-1]:.1f} ms")
-    assert citations==required and correct>=.9*len(CASES)
+            citations += int(
+                bool(cite)
+                and cite["quoteId"] == quote["id"]
+                and cite["billId"] == bill["id"]
+                and cite["version"] == 1
+                and cite["ruleId"] == old[0]["id"]
+            )
+    print(
+        f"engine={sorted(engines)}, answers={correct}/{len(CASES)}, citations={citations}/{required}, "
+        f"median={statistics.median(elapsed):.1f} ms, p95={sorted(elapsed)[math.ceil(0.95 * len(elapsed)) - 1]:.1f} ms"
+    )
+    assert citations == required and correct >= 0.9 * len(CASES)
 
 
-if __name__=="__main__":
+if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="d-evaluation-") as root:
         stack = Stack(root)
         try:

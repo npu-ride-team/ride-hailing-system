@@ -9,8 +9,8 @@ public interface NotifyPort {
     record Target(String userId, String role) {
     }
 
-    record Command(String eventId, String eventType, String orderId, Long bizVersion,
-                   List<Target> targets, Map<String, Object> payload) {
+    record Command(String eventId, String eventType, String orderId, Long bizVersion, List<Target> targets,
+        Map<String, Object> payload) {
     }
 
     record Receipt(int accepted, int delivered, int offline, boolean replayed) {

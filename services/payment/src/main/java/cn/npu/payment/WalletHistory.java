@@ -7,6 +7,7 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,31 +21,42 @@ import static org.springframework.http.HttpStatus.BAD_REQUEST;
 class WalletHistory {
     static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
     private static final Set<String> KINDS = Set.of("INCOME", "DEMO_TOPUP", "PAYMENT", "PAYMENT_DEBIT",
-            "PAYMENT_RELEASE", "PAYMENT_CAPTURE", "REFUND_HOLD", "REFUND_RELEASE", "REFUND_CAPTURE",
-            "REFUND_DEBIT", "REFUND_CREDIT", "WITHDRAW_HOLD", "WITHDRAW_RELEASE", "WITHDRAW_CAPTURE");
+        "PAYMENT_RELEASE", "PAYMENT_CAPTURE", "REFUND_HOLD", "REFUND_RELEASE", "REFUND_CAPTURE", "REFUND_DEBIT",
+        "REFUND_CREDIT", "WITHDRAW_HOLD", "WITHDRAW_RELEASE", "WITHDRAW_CAPTURE");
     private static final Set<String> STATUSES = Set.of("PENDING", "PROCESSING", "PAID", "FAILED", "REJECTED");
     private static final String ID = "[a-zA-Z0-9_-]{1,36}";
     // Channel retries update the saga clock. Only entering PROCESSING starts the payout timer.
     private static final String OVERDUE = """
-            w.status IN ('PENDING','PROCESSING') AND w.created_at <= ?
-            AND (w.status='PENDING' OR NOT EXISTS (
-                SELECT 1 FROM fund_audit a WHERE a.reference_id=w.id
-                AND a.operation='WITHDRAWAL' AND a.to_status='PROCESSING' AND a.created_at > ?))
-            """;
+        w.status IN ('PENDING','PROCESSING') AND w.created_at <= ?
+        AND (w.status='PENDING' OR NOT EXISTS (
+            SELECT 1 FROM fund_audit a WHERE a.reference_id=w.id
+            AND a.operation='WITHDRAWAL' AND a.to_status='PROCESSING' AND a.created_at > ?))
+        """;
     private final Store store;
     private final int overdueMinutes;
 
     WalletHistory(Store store, @Value("${funds.withdrawal-overdue-minutes:30}") int overdueMinutes) {
-        if (overdueMinutes < 1) throw new IllegalArgumentException("提现超时时间必须为正数");
+        if (overdueMinutes < 1) {
+            throw new IllegalArgumentException("提现超时时间必须为正数");
+        }
         this.store = store;
         this.overdueMinutes = overdueMinutes;
     }
 
-    record Entry(long id, String kind, String referenceId, long deltaFen, Instant createdAt) {}
-    record LedgerPage(List<Entry> items, String nextCursor, LocalDate date, long balanceChangeFen) {}
-    record Withdrawal(String id, long ownerId, String status, long amountFen, Instant createdAt) {}
-    record Alerts(int minutes, long pending, long processing) {}
-    record WithdrawalPage(List<Withdrawal> items, String nextCursor, Alerts alerts) {}
+    record Entry(long id, String kind, String referenceId, long deltaFen, Instant createdAt) {
+    }
+
+    record LedgerPage(List<Entry> items, String nextCursor, LocalDate date, long balanceChangeFen) {
+    }
+
+    record Withdrawal(String id, long ownerId, String status, long amountFen, Instant createdAt) {
+    }
+
+    record Alerts(int minutes, long pending, long processing) {
+    }
+
+    record WithdrawalPage(List<Withdrawal> items, String nextCursor, Alerts alerts) {
+    }
 
     public LedgerPage ledger(long owner, LocalDate date, String kind, String cursor, int size) {
         require(kind.isEmpty() || KINDS.contains(kind), BAD_REQUEST, "未知流水类型");
@@ -60,7 +72,8 @@ class WalletHistory {
         }
         sql += pageAfter(cursor, size, true, args);
         var rows = store.db.query(sql, (rs, n) -> new Entry(rs.getLong("id"), rs.getString("kind"),
-                rs.getString("reference_id"), rs.getLong("delta_fen"), rs.getTimestamp("created_at").toInstant()), args.toArray());
+            rs.getString("reference_id"), rs.getLong("delta_fen"), rs.getTimestamp("created_at").toInstant()),
+            args.toArray());
         String next = null;
         if (rows.size() > size) {
             rows.remove(size);
@@ -72,7 +85,8 @@ class WalletHistory {
         return new LedgerPage(rows, next, date, change);
     }
 
-    public WithdrawalPage withdrawals(Peers.Actor actor, String status, String id, boolean overdue, String cursor, int size) {
+    public WithdrawalPage withdrawals(Peers.Actor actor, String status, String id, boolean overdue, String cursor,
+        int size) {
         require(status.isEmpty() || STATUSES.contains(status), BAD_REQUEST, "未知提现状态");
         require(id.isEmpty() || id.matches(ID), BAD_REQUEST, "提现单号无效");
         var cutoff = Timestamp.from(Instant.now().minusSeconds(60L * overdueMinutes));
@@ -98,7 +112,8 @@ class WalletHistory {
         }
         sql += pageAfter(cursor, size, false, args);
         var rows = store.db.query(sql, (rs, n) -> new Withdrawal(rs.getString("id"), rs.getLong("owner_id"),
-                rs.getString("status"), rs.getLong("amount_fen"), rs.getTimestamp("created_at").toInstant()), args.toArray());
+            rs.getString("status"), rs.getLong("amount_fen"), rs.getTimestamp("created_at").toInstant()),
+            args.toArray());
         String next = null;
         if (rows.size() > size) {
             rows.remove(size);
@@ -111,10 +126,10 @@ class WalletHistory {
     private Alerts alerts(Timestamp cutoff) {
         // Alerts cover the full queue, never only the displayed page or the current search.
         return store.db.queryForObject("""
-                SELECT COUNT(CASE WHEN status='PENDING' THEN 1 END),
-                       COUNT(CASE WHEN status='PROCESSING' THEN 1 END)
-                FROM withdrawals w WHERE
-                """ + OVERDUE, (rs, n) -> new Alerts(overdueMinutes, rs.getLong(1), rs.getLong(2)), cutoff, cutoff);
+            SELECT COUNT(CASE WHEN status='PENDING' THEN 1 END),
+                   COUNT(CASE WHEN status='PROCESSING' THEN 1 END)
+            FROM withdrawals w WHERE
+            """ + OVERDUE, (rs, n) -> new Alerts(overdueMinutes, rs.getLong(1), rs.getLong(2)), cutoff, cutoff);
     }
 
     // Both tables have millisecond timestamps. The second key prevents skipping ties.

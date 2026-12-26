@@ -1,4 +1,5 @@
 """Run payment tests against a throwaway native MySQL server."""
+
 import os
 import shutil
 import subprocess

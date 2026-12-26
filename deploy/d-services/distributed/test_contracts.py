@@ -1,4 +1,5 @@
 """Consumer checks against only the A/B/C HTTP fixture. Extra response fields are allowed."""
+
 import json
 import sys
 import unittest
@@ -50,8 +51,11 @@ class Contracts(unittest.TestCase):
         cls.server.server_close()
 
     def query(self, path, bearer="", token=None, body=None):
-        headers = {"X-Internal-Token": self.state.secret if token is None else token,
-                   "Authorization": "Bearer " + bearer, "Content-Type": "application/json"}
+        headers = {
+            "X-Internal-Token": self.state.secret if token is None else token,
+            "Authorization": "Bearer " + bearer,
+            "Content-Type": "application/json",
+        }
         url = f"http://127.0.0.1:{self.server.server_port}/internal/" + path
         req = Request(url, None if body is None else json.dumps(body).encode(), headers)
         with build_opener(ProxyHandler({})).open(req, timeout=15) as reply:
@@ -87,14 +91,24 @@ class Contracts(unittest.TestCase):
         self.assertEqual((initial["distanceMeters"], final["durationSeconds"]), (5000, 1200))
         renamed = dict(initial)
         renamed["distanceKm"] = renamed.pop("distanceMeters") / 1000
-        for changed in (renamed, dict(initial, durationSeconds=0), dict(initial, distanceMeters="5000")):
+        for changed in (
+            renamed,
+            dict(initial, durationSeconds=0),
+            dict(initial, distanceMeters="5000"),
+        ):
             with self.assertRaisesRegex(ValueError, "C[.]"):
                 route(changed)
 
     def test_a_receiver_ack_and_idempotent_delivery(self):
         self.state.add_order("quote-2", 42)
-        data = dict(eventId="event-1", orderId=42, paymentId="payment-1",
-                    amountFen=2000, eventType="PAYMENT_SUCCEEDED", occurredAt="2026-12-13T00:00:00Z")
+        data = dict(
+            eventId="event-1",
+            orderId=42,
+            paymentId="payment-1",
+            amountFen=2000,
+            eventType="PAYMENT_SUCCEEDED",
+            occurredAt="2026-12-13T00:00:00Z",
+        )
         for _ in range(2):
             result = self.query("events", body=data)
             self.assertIs(result.get("acknowledged"), True)

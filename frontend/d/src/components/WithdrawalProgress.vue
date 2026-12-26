@@ -1,22 +1,20 @@
 <script setup>
-import { ref } from 'vue'
-import { withdrawalStatus } from '../api.js'
-import { useAction } from '../action.js'
-const props = defineProps({ client: Object, id: String })
-const steps = ref(null)
-const { busy, message, run } = useAction()
-const source = { DRIVER: '提交申请', ADMIN: '财务审核', SAGA: '模拟渠道' }
+import { ref } from 'vue';
+import { withdrawalStatus } from '../api.js';
+import { useAction } from '../action.js';
+const props = defineProps({ client: Object, id: String });
+const steps = ref(null);
+const { busy, message, run } = useAction();
+const source = { DRIVER: '提交申请', ADMIN: '财务审核', SAGA: '模拟渠道' };
 const time = new Intl.DateTimeFormat('zh-CN', {
   timeZone: 'Asia/Shanghai',
   dateStyle: 'short',
   timeStyle: 'medium',
   hour12: false,
-})
+});
 async function refresh() {
-  steps.value = null
-  steps.value = await props.client.finance(
-    '/withdrawals/' + encodeURIComponent(props.id) + '/timeline',
-  )
+  steps.value = null;
+  steps.value = await props.client.finance('/withdrawals/' + encodeURIComponent(props.id) + '/timeline');
 }
 </script>
 <template>

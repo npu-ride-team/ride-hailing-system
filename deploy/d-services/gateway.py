@@ -1,4 +1,5 @@
 """Local demo gateway: public D APIs and the prebuilt Vue application only."""
+
 import http.client
 import json
 import mimetypes
@@ -21,18 +22,33 @@ class Gateway(JsonHandler):
             length = int(self.headers.get("Content-Length", 0))
             if not 0 <= length <= 65536:
                 return self.send_json(413, {})
-            forwarded = ("Authorization", "Content-Type", "X-Request-Id", "traceparent",
-                         "X-Callback-Timestamp", "X-Callback-Id", "X-Callback-Signature")
+            forwarded = (
+                "Authorization",
+                "Content-Type",
+                "X-Request-Id",
+                "traceparent",
+                "X-Callback-Timestamp",
+                "X-Callback-Id",
+                "X-Callback-Signature",
+            )
             headers = {key: self.headers[key] for key in forwarded if key in self.headers}
             conn = http.client.HTTPConnection("127.0.0.1", self.server.ports[service], timeout=10)
             try:
                 query = urlsplit(self.path).query
-                conn.request(self.command, endpoint + ("?" + query if query else ""),
-                             self.rfile.read(length), headers)
+                conn.request(
+                    self.command,
+                    endpoint + ("?" + query if query else ""),
+                    self.rfile.read(length),
+                    headers,
+                )
                 response = conn.getresponse()
                 data = response.read()
-                if (response.status == 200 and endpoint == "/api/pricing/quotes"
-                        and self.command == "POST" and self.server.create_orders):
+                if (
+                    response.status == 200
+                    and endpoint == "/api/pricing/quotes"
+                    and self.command == "POST"
+                    and self.server.create_orders
+                ):
                     quote = json.loads(data)
                     order_id = self.server.state.add_order(quote["id"])
                     print("演示订单", order_id, flush=True)

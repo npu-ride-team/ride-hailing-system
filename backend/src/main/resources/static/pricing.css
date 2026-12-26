@@ -1,71 +1,237 @@
 /* 一行一项服务，小屏将四个计价字段排在服务状态下方。 */
-#admin h3 { margin: 18px 0 6px; font-size: 15px }
-#admin label { margin: 0 }
-#admin input, #admin select { min-width: 0 }
-#admin .warn { color: var(--pressed) }
-#admin .strip > button { flex: none }
-#cityQuery { margin: 0 0 24px; grid-template-columns: minmax(0,2fr) repeat(2,minmax(0,1fr)) auto }
-#cities .entry { padding: 24px 0 12px; row-gap: 12px }
-#cities .entry:first-child { padding-top: 0 }
-#cities .entry strong { font-size: 16px }
-#cities .entry > .actions { gap: 8px }
-#cities .service-table { width: 100%; flex: 0 0 100%; font-size: 14px; color: var(--ink) }
-.service-table th, .service-table td { padding: 9px 12px }
-.service-table th { position: static; font-size: 13px; background: #f8f8f5 }
-.service-table td:first-child { font-weight: 600 }
-.service-table :is(th, td):last-child { text-align: right }
-.service-table tbody tr:last-child td { border: none }
-.service-table .actions { justify-content: flex-end; gap: 12px }
-#cities .actions .plain { color: var(--pressed); padding-inline: 0 }
-.service-state { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted) }
-.service-state::before { content: ""; width: 7px; height: 7px; background: #a2a9ae; border-radius: 50% }
-.service-state.open { color: var(--green) }
-.service-state.waiting { color: #92601e }
-.service-state:is(.open, .waiting)::before { background: currentColor }
-#pager { margin-top: 12px; justify-content: flex-end }
-#pager:empty { display: none }
-#area, #tariff { scroll-margin-block: 14px }
-#city .fields { grid-template-columns: repeat(3,minmax(0,1fr)) }
-#admin #citySetup h3 { margin-top: 24px }
-.setup-row { display: grid; grid-template-columns: 1.05fr repeat(4,minmax(0,1fr)); gap: 12px; border-top: 1px solid var(--line); padding-block: 14px }
-.setup-row label:first-child { font-weight: 600; color: var(--ink) }
-.setup-row input:disabled { background: #f7f6f4; border-color: transparent }
-#availabilityHint { margin-bottom: 16px }
-#rule .actions { margin: 16px 0 }
-#rule .actions input { margin: 0; width: 17px; height: 17px; padding: 0 }
-#rule #prediction { font-variant-numeric: tabular-nums; color: var(--green) }
+#admin h3 {
+  margin: 18px 0 6px;
+  font-size: 15px;
+}
+#admin label {
+  margin: 0;
+}
+#admin input,
+#admin select {
+  min-width: 0;
+}
+#admin .warn {
+  color: var(--pressed);
+}
+#admin .strip > button {
+  flex: none;
+}
+#cityQuery {
+  margin: 0 0 24px;
+  grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)) auto;
+}
+#cities .entry {
+  padding: 24px 0 12px;
+  row-gap: 12px;
+}
+#cities .entry:first-child {
+  padding-top: 0;
+}
+#cities .entry strong {
+  font-size: 16px;
+}
+#cities .entry > .actions {
+  gap: 8px;
+}
+#cities .service-table {
+  width: 100%;
+  flex: 0 0 100%;
+  font-size: 14px;
+  color: var(--ink);
+}
+.service-table th,
+.service-table td {
+  padding: 9px 12px;
+}
+.service-table th {
+  position: static;
+  font-size: 13px;
+  background: #f8f8f5;
+}
+.service-table td:first-child {
+  font-weight: 600;
+}
+.service-table :is(th, td):last-child {
+  text-align: right;
+}
+.service-table tbody tr:last-child td {
+  border: none;
+}
+.service-table .actions {
+  justify-content: flex-end;
+  gap: 12px;
+}
+#cities .actions .plain {
+  color: var(--pressed);
+  padding-inline: 0;
+}
+.service-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.service-state::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  background: #a2a9ae;
+  border-radius: 50%;
+}
+.service-state.open {
+  color: var(--green);
+}
+.service-state.waiting {
+  color: #92601e;
+}
+.service-state:is(.open, .waiting)::before {
+  background: currentColor;
+}
+#pager {
+  margin-top: 12px;
+  justify-content: flex-end;
+}
+#pager:empty {
+  display: none;
+}
+#area,
+#tariff {
+  scroll-margin-block: 14px;
+}
+#city .fields {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+#admin #citySetup h3 {
+  margin-top: 24px;
+}
+.setup-row {
+  display: grid;
+  grid-template-columns: 1.05fr repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  border-top: 1px solid var(--line);
+  padding-block: 14px;
+}
+.setup-row label:first-child {
+  font-weight: 600;
+  color: var(--ink);
+}
+.setup-row input:disabled {
+  background: #f7f6f4;
+  border-color: transparent;
+}
+#availabilityHint {
+  margin-bottom: 16px;
+}
+#rule .actions {
+  margin: 16px 0;
+}
+#rule .actions input {
+  margin: 0;
+  width: 17px;
+  height: 17px;
+  padding: 0;
+}
+#rule #prediction {
+  font-variant-numeric: tabular-nums;
+  color: var(--green);
+}
 @media (max-width: 880px) {
-  #cities .service-table { display: block; white-space: normal }
-  .service-table thead { display: none }
-  .service-table tbody { display: block }
+  #cities .service-table {
+    display: block;
+    white-space: normal;
+  }
+  .service-table thead {
+    display: none;
+  }
+  .service-table tbody {
+    display: block;
+  }
   .service-table tr {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0,1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 6px;
     align-items: center;
     padding: 10px 0 14px;
     border-top: 1px solid var(--line);
   }
-  .service-table td { padding: 0; border: none }
-  .service-table td:first-child { grid-column: 1; grid-row: 1 }
-  .service-table td:nth-child(2) { grid-column: 2; grid-row: 1 }
-  .service-table td:last-child { grid-column: 3/-1; grid-row: 1 }
-  .service-table td[data-label] { font-size: 13px; overflow-wrap: anywhere }
-  .service-table td[data-label]::before { content: attr(data-label); display: block; font-size: 12px; color: var(--muted) }
-  .service-table .actions { gap: 8px }
-  #cities .service-table button { font-size: 13px; min-height: 40px }
-  #cities .service-table .secondary { padding-inline: 10px }
-  .setup-row, #admin #city .fields, #admin #rule .fields, #cityQuery { grid-template-columns: repeat(2,minmax(0,1fr)) }
-  .setup-row label:first-child { grid-column: 1/-1; display: flex; align-items: center; justify-content: space-between }
-  .setup-row select { width: auto; margin-top: 0 }
-  #rule .fields:first-child label:first-child { grid-column: 1/-1 }
+  .service-table td {
+    padding: 0;
+    border: none;
+  }
+  .service-table td:first-child {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .service-table td:nth-child(2) {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .service-table td:last-child {
+    grid-column: 3/-1;
+    grid-row: 1;
+  }
+  .service-table td[data-label] {
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+  .service-table td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .service-table .actions {
+    gap: 8px;
+  }
+  #cities .service-table button {
+    font-size: 13px;
+    min-height: 40px;
+  }
+  #cities .service-table .secondary {
+    padding-inline: 10px;
+  }
+  .setup-row,
+  #admin #city .fields,
+  #admin #rule .fields,
+  #cityQuery {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .setup-row label:first-child {
+    grid-column: 1/-1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .setup-row select {
+    width: auto;
+    margin-top: 0;
+  }
+  #rule .fields:first-child label:first-child {
+    grid-column: 1/-1;
+  }
 }
 @media (max-width: 460px) {
-  #cities .entry { row-gap: 8px }
-  #cities .entry > div:first-child { flex-basis: 100% }
-  .service-table tr { column-gap: 2px }
-  .service-table td[data-label] { font-size: 12px }
-  #cities .service-table .secondary { padding-inline: 7px }
-  #cities .service-table .actions { gap: 6px }
-  .service-state { font-size: 12px; gap: 4px }
+  #cities .entry {
+    row-gap: 8px;
+  }
+  #cities .entry > div:first-child {
+    flex-basis: 100%;
+  }
+  .service-table tr {
+    column-gap: 2px;
+  }
+  .service-table td[data-label] {
+    font-size: 12px;
+  }
+  #cities .service-table .secondary {
+    padding-inline: 7px;
+  }
+  #cities .service-table .actions {
+    gap: 6px;
+  }
+  .service-state {
+    font-size: 12px;
+    gap: 4px;
+  }
 }

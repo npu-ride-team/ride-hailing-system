@@ -58,7 +58,10 @@
   min-width: 0;
 }
 @media (max-width: 1023px) {
-  .xj-console { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .xj-console {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
   .xj-console > nav {
     flex-direction: row;
     position: static;
@@ -66,11 +69,24 @@
     padding: 5px;
     gap: 2px;
   }
-  .xj-console > nav button { gap: 6px; padding: 0 10px; min-height: 39px; }
-  .xj-console > nav .nav-label { display: none; }
-  .xj-console > nav button:disabled { display: none; }
+  .xj-console > nav button {
+    gap: 6px;
+    padding: 0 10px;
+    min-height: 39px;
+  }
+  .xj-console > nav .nav-label {
+    display: none;
+  }
+  .xj-console > nav button:disabled {
+    display: none;
+  }
 }
 @media (max-width: 580px) {
-  .xj-console > nav button { padding: 0 9px; font-size: 13px; }
-  .xj-console > nav svg { display: none; }
+  .xj-console > nav button {
+    padding: 0 9px;
+    font-size: 13px;
+  }
+  .xj-console > nav svg {
+    display: none;
+  }
 }

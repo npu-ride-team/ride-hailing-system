@@ -77,7 +77,10 @@ export const useRealtime = defineStore('realtime', () => {
     return logs.value
       .slice()
       .reverse()
-      .map((item) => `[${item.at}] ${item.level.toUpperCase()} ${item.message}${item.extra ? ' ' + safeJson(item.extra) : ''}`)
+      .map(
+        (item) =>
+          `[${item.at}] ${item.level.toUpperCase()} ${item.message}${item.extra ? ' ' + safeJson(item.extra) : ''}`,
+      )
       .join('\n');
   }
 

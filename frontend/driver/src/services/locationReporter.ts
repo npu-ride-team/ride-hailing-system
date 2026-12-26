@@ -1,7 +1,16 @@
 import { post } from '@rh/api';
 
-interface Point { lng: number; lat: number; accuracyM: number; timestamp: number }
-interface UploadResult { accepted: boolean; reason?: string; lastSeq: number }
+interface Point {
+  lng: number;
+  lat: number;
+  accuracyM: number;
+  timestamp: number;
+}
+interface UploadResult {
+  accepted: boolean;
+  reason?: string;
+  lastSeq: number;
+}
 
 const key = 'rh.location.seq';
 
@@ -14,10 +23,20 @@ export async function uploadPosition({ timestamp, ...point }: Point, orderId?: s
     const seq = Math.max(Date.now(), Number(sessionStorage.getItem(key) || 0) + 1);
     sessionStorage.setItem(key, String(seq));
     const result = await post<UploadResult>('/api/point/upload', {
-      ...point, orderId, collectedAt: new Date(timestamp).toISOString(), seq,
+      ...point,
+      orderId,
+      collectedAt: new Date(timestamp).toISOString(),
+      seq,
     });
-    if (attempt || result.accepted || result.reason !== 'SEQ_OUT_OF_ORDER' || !Number.isSafeInteger(result.lastSeq)
-        || result.lastSeq < seq || Number(sessionStorage.getItem(key)) !== seq) return result;
+    if (
+      attempt ||
+      result.accepted ||
+      result.reason !== 'SEQ_OUT_OF_ORDER' ||
+      !Number.isSafeInteger(result.lastSeq) ||
+      result.lastSeq < seq ||
+      Number(sessionStorage.getItem(key)) !== seq
+    )
+      return result;
     sessionStorage.setItem(key, String(result.lastSeq));
   }
 }

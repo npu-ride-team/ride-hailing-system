@@ -5,9 +5,10 @@ import java.security.SecureRandom;
 /**
  * ULID 生成器：26 个 Crockford Base32 字符，前 48 bit 为毫秒时间戳，后 80 bit 随机。
  *
- * <p>选 ULID 而不是自增 ID 的原因：字符串 ID 对前端安全（无 JS 长整型精度问题，符合
- * service-catalog §4.1「ID 一律字符串」），且天然按时间有序，便于做派单任务/事件的
- * 分页与排序。碰撞概率在单机 30 天量级可忽略。</p>
+ * <p>
+ * 选 ULID 而不是自增 ID 的原因：字符串 ID 对前端安全（无 JS 长整型精度问题，符合 service-catalog §4.1「ID 一律字符串」），且天然按时间有序，便于做派单任务/事件的 分页与排序。碰撞概率在单机
+ * 30 天量级可忽略。
+ * </p>
  */
 public final class Ulid {
 
@@ -16,8 +17,7 @@ public final class Ulid {
     private static final Object LOCK = new Object();
     private static long lastMillis = -1L;
 
-    private Ulid() {
-    }
+    private Ulid() {}
 
     /** 26 位 ULID，如 {@code 01HQ8Z6K3M9V2TQ7X4B8N0C5DR}。 */
     public static String newId() {
@@ -28,12 +28,12 @@ public final class Ulid {
         }
 
         byte[] data = new byte[16];
-        data[0] = (byte) (millis >>> 40);
-        data[1] = (byte) (millis >>> 32);
-        data[2] = (byte) (millis >>> 24);
-        data[3] = (byte) (millis >>> 16);
-        data[4] = (byte) (millis >>> 8);
-        data[5] = (byte) millis;
+        data[0] = (byte)(millis >>> 40);
+        data[1] = (byte)(millis >>> 32);
+        data[2] = (byte)(millis >>> 24);
+        data[3] = (byte)(millis >>> 16);
+        data[4] = (byte)(millis >>> 8);
+        data[5] = (byte)millis;
 
         byte[] tail = new byte[10];
         RANDOM.nextBytes(tail);
@@ -59,7 +59,7 @@ public final class Ulid {
 
         char[] out = new char[26];
         for (int i = 25; i >= 0; i--) {
-            out[i] = ENCODING[(int) (lo & 0x1F)];
+            out[i] = ENCODING[(int)(lo & 0x1F)];
             lo = (lo >>> 5) | (hi << 59);
             hi >>>= 5;
         }

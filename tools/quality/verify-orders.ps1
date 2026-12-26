@@ -1,4 +1,4 @@
-# Build and test against temporary databases. AMap is opt-in and uses public landmarks.
+﻿# Build and test against temporary databases. AMap is opt-in and uses public landmarks.
 [CmdletBinding()]
 param(
     [switch]$Amap,
@@ -11,7 +11,7 @@ $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
 $out = Join-Path $root ('tmp/order-check/' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
 $null = New-Item -ItemType Directory -Path $out
 $before = @{}
-foreach ($key in 'JAVA_HOME','Path','TEMP','TMP') {
+foreach ($key in 'JAVA_HOME', 'Path', 'TEMP', 'TMP') {
     $before[$key] = [Environment]::GetEnvironmentVariable($key, 'Process')
 }
 Push-Location -LiteralPath $root
@@ -20,7 +20,7 @@ try {
     if (!$JdkHome) {
         $settings = & java.exe -XshowSettings:properties -version 2>&1
         $homeLine = $settings | Where-Object { "$_" -match '^\s*java\.home\s*=' } | Select-Object -First 1
-        $JdkHome = ("$homeLine" -split '=',2)[1].Trim()
+        $JdkHome = ("$homeLine" -split '=', 2)[1].Trim()
     }
     if (!(Test-Path -LiteralPath "$JdkHome/bin/javac.exe") -or
         !(Select-String -LiteralPath "$JdkHome/release" -Pattern '^JAVA_VERSION="21[."]' -Quiet)) {
@@ -34,7 +34,7 @@ try {
     if ($LASTEXITCODE) { throw 'Passenger or sharing tests failed.' }
     & npm.cmd --prefix frontend/d test
     if ($LASTEXITCODE) { throw 'Vitest failed.' }
-    foreach ($app in 'passenger','driver','admin') {
+    foreach ($app in 'passenger', 'driver', 'admin') {
         & node.exe frontend/node_modules/typescript/bin/tsc --noEmit -p "frontend/$app/tsconfig.json"
         if ($LASTEXITCODE) { throw "TypeScript check failed for $app." }
     }

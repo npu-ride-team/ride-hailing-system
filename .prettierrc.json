@@ -1,0 +1,29 @@
+{
+  "tabWidth": 2,
+  "useTabs": false,
+  "singleQuote": true,
+  "semi": true,
+  "printWidth": 120,
+  "trailingComma": "all",
+  "arrowParens": "always",
+  "endOfLine": "lf",
+  "htmlWhitespaceSensitivity": "strict",
+  "embeddedLanguageFormatting": "off",
+  "vueIndentScriptAndStyle": false,
+  "plugins": ["@prettier/plugin-xml"],
+  "overrides": [
+    {
+      "files": ["*.vue", "*.html", "*.htm"],
+      "options": {
+        "embeddedLanguageFormatting": "auto"
+      }
+    },
+    {
+      "files": "*.xml",
+      "options": {
+        "xmlWhitespaceSensitivity": "preserve",
+        "xmlSortAttributesByKey": false
+      }
+    }
+  ]
+}

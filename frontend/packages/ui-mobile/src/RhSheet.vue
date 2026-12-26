@@ -17,7 +17,14 @@ function close() {
     <Transition name="rh-sheet">
       <div v-if="modelValue" class="rh-sheet-root">
         <div class="rh-sheet-mask" @click="closable && close()" />
-        <div class="rh-sheet" role="dialog" aria-modal="true" :aria-label="title" @keydown.esc="closable && close()" :style="{ height: props.height }">
+        <div
+          class="rh-sheet"
+          role="dialog"
+          aria-modal="true"
+          :aria-label="title"
+          @keydown.esc="closable && close()"
+          :style="{ height: props.height }"
+        >
           <div class="rh-sheet__handle" />
           <header v-if="title || $slots.header" class="rh-sheet__header">
             <slot name="header">
@@ -111,8 +118,17 @@ function close() {
   transform: translateY(100%);
 }
 @media (min-width: 600px) {
-  .rh-sheet-root { justify-content: center; align-items: center; }
-  .rh-sheet { width: 466px; border-radius: 16px; padding: 6px 8px; }
-  .rh-sheet__handle { display: none; }
+  .rh-sheet-root {
+    justify-content: center;
+    align-items: center;
+  }
+  .rh-sheet {
+    width: 466px;
+    border-radius: 16px;
+    padding: 6px 8px;
+  }
+  .rh-sheet__handle {
+    display: none;
+  }
 }
 </style>

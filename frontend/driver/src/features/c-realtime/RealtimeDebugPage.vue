@@ -107,9 +107,16 @@ function formatExtra(extra: unknown): string {
 .logs {
   margin-top: var(--rh-space-3);
 }
-.actions button { padding: 0 10px; font-size: 13px; }
-.logs p { margin-bottom: 12px; }
-.stats strong { font-family: var(--rh-number); }
+.actions button {
+  padding: 0 10px;
+  font-size: 13px;
+}
+.logs p {
+  margin-bottom: 12px;
+}
+.stats strong {
+  font-family: var(--rh-number);
+}
 .log {
   display: grid;
   grid-template-columns: 62px 1fr;

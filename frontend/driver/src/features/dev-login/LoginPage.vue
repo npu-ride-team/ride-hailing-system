@@ -40,7 +40,8 @@ watch([username, registering], ([value, register], _, onCleanup) => {
     availability.value = 'checking';
     try {
       const { data } = await http.get<{ available: boolean }>('/api/auth/username-available', {
-        params: { username: value.trim() }, signal: controller.signal,
+        params: { username: value.trim() },
+        signal: controller.signal,
       });
       if (!controller.signal.aborted && availability.value === 'checking') {
         availability.value = data.available ? 'free' : 'taken';
@@ -62,7 +63,9 @@ const nameError = computed(() => {
   return availability.value === 'taken' ? availabilityText.taken : '';
 });
 const nicknameIssue = ref('');
-watch(nickname, () => { nicknameIssue.value = ''; });
+watch(nickname, () => {
+  nicknameIssue.value = '';
+});
 const nicknameError = computed(() => {
   if (!registering.value || !nickname.value) return '';
   if (!nickname.value.trim() || Array.from(nickname.value.trim()).length > 12 || /[\p{Cc}]/u.test(nickname.value)) {
@@ -117,7 +120,8 @@ async function authenticate(event: SubmitEvent) {
       created = true;
     }
     const { data } = await http.post<{
-      token: string; user: { id: number; role: string; approved: boolean };
+      token: string;
+      user: { id: number; role: string; approved: boolean };
     }>('/api/auth/login', credentials);
     if (!data?.token?.trim() || !data.user?.id) {
       throw new Error('登录信息不完整，请重试');
@@ -165,40 +169,90 @@ async function authenticate(event: SubmitEvent) {
         </div>
         <div class="field">
           <label for="username">用户名</label>
-          <input id="username" ref="nameInput" v-model="username" autocomplete="username"
-            autocapitalize="none" spellcheck="false" required :disabled="busy" placeholder="请输入司机账号"
-            :aria-invalid="!!nameError" aria-describedby="nameHint" />
-          <small id="nameHint" aria-live="polite" :class="{ error: nameError, ok: availability === 'free' }"
-            v-show="registering || nameError">{{ nameError || availabilityText[availability] }}</small>
+          <input
+            id="username"
+            ref="nameInput"
+            v-model="username"
+            autocomplete="username"
+            autocapitalize="none"
+            spellcheck="false"
+            required
+            :disabled="busy"
+            placeholder="请输入司机账号"
+            :aria-invalid="!!nameError"
+            aria-describedby="nameHint"
+          />
+          <small
+            id="nameHint"
+            aria-live="polite"
+            :class="{ error: nameError, ok: availability === 'free' }"
+            v-show="registering || nameError"
+            >{{ nameError || availabilityText[availability] }}</small
+          >
         </div>
         <div v-if="registering" class="field">
           <label for="nickname">昵称 <span>（选填）</span></label>
-          <input id="nickname" v-model="nickname" autocomplete="nickname" :disabled="busy"
-            placeholder="1–12 个字符" :aria-invalid="!!nicknameError" aria-describedby="nicknameHint" />
+          <input
+            id="nickname"
+            v-model="nickname"
+            autocomplete="nickname"
+            :disabled="busy"
+            placeholder="1–12 个字符"
+            :aria-invalid="!!nicknameError"
+            aria-describedby="nicknameHint"
+          />
           <small v-if="nicknameError" id="nicknameHint" class="error" role="alert">{{ nicknameError }}</small>
         </div>
         <div class="field">
           <label for="password">密码</label>
           <div class="secret">
-            <input id="password" v-model="password" :type="visible ? 'text' : 'password'"
-              :autocomplete="registering ? 'new-password' : 'current-password'" required :disabled="busy"
-              :aria-invalid="!!passwordError" aria-describedby="passwordHint" placeholder="请输入密码" />
-            <button type="button" class="eye" :aria-label="visible ? '隐藏密码' : '显示密码'" @click="visible = !visible">
+            <input
+              id="password"
+              v-model="password"
+              :type="visible ? 'text' : 'password'"
+              :autocomplete="registering ? 'new-password' : 'current-password'"
+              required
+              :disabled="busy"
+              :aria-invalid="!!passwordError"
+              aria-describedby="passwordHint"
+              placeholder="请输入密码"
+            />
+            <button
+              type="button"
+              class="eye"
+              :aria-label="visible ? '隐藏密码' : '显示密码'"
+              @click="visible = !visible"
+            >
               <RhIcon :name="visible ? 'hidden' : 'eye'" />
             </button>
           </div>
-          <small id="passwordHint" aria-live="polite" :class="{ error: passwordError }"
-            v-show="registering || passwordError">{{ passwordError || passwordHint }}</small>
+          <small
+            id="passwordHint"
+            aria-live="polite"
+            :class="{ error: passwordError }"
+            v-show="registering || passwordError"
+            >{{ passwordError || passwordHint }}</small
+          >
         </div>
         <div v-if="registering" class="field">
           <label for="confirmPassword">确认密码</label>
-          <input id="confirmPassword" v-model="confirmPassword" :type="visible ? 'text' : 'password'"
-            autocomplete="new-password" required :disabled="busy" placeholder="请再次输入密码"
-            :aria-invalid="!!confirmError" aria-describedby="confirmHint" />
+          <input
+            id="confirmPassword"
+            v-model="confirmPassword"
+            :type="visible ? 'text' : 'password'"
+            autocomplete="new-password"
+            required
+            :disabled="busy"
+            placeholder="请再次输入密码"
+            :aria-invalid="!!confirmError"
+            aria-describedby="confirmHint"
+          />
           <small v-if="confirmError" id="confirmHint" class="error" role="alert">{{ confirmError }}</small>
         </div>
         <small v-if="formError" role="alert" class="error">{{ formError }}</small>
-        <RhButton :loading="busy">{{ registering ? '注册并登录' : '登录并进入工作台' }} <RhIcon name="arrow" /></RhButton>
+        <RhButton :loading="busy"
+          >{{ registering ? '注册并登录' : '登录并进入工作台' }} <RhIcon name="arrow"
+        /></RhButton>
         <p class="muted">通过审核并绑定车辆后，选择运营城市即可接单。</p>
       </form>
     </section>
@@ -206,7 +260,11 @@ async function authenticate(event: SubmitEvent) {
 </template>
 
 <style scoped>
-.login { margin: auto; display: grid; place-items: center; }
+.login {
+  margin: auto;
+  display: grid;
+  place-items: center;
+}
 section {
   width: min(100%, 1120px);
   display: grid;
@@ -221,17 +279,52 @@ header {
   padding: 0 24px;
   border-bottom: 1px solid var(--rh-line);
 }
-.terminal { font-size: 13px; color: var(--rh-text-2); padding-left: 16px; border-left: 1px solid var(--rh-line); }
-.scene { background: 67% center / cover url('../../../../d/src/brand/xian.webp'); height: 46vw; }
-form { display: flex; flex-direction: column; gap: 18px; padding: 24px 26px; }
-h1 { margin: 0 0 4px; font-size: 19px; }
-.field { display: grid; gap: 6px; font-size: 14px; }
-label span, small { color: var(--rh-text-2); font-size: 12px; line-height: 1.5; }
-.error { color: var(--rh-danger); }
-.ok { color: var(--rh-success); }
-.secret { position: relative; }
-.secret input { padding-right: 44px; }
-input[aria-invalid="true"] { border-color: var(--rh-danger); }
+.terminal {
+  font-size: 13px;
+  color: var(--rh-text-2);
+  padding-left: 16px;
+  border-left: 1px solid var(--rh-line);
+}
+.scene {
+  background: 67% center / cover url('../../../../d/src/brand/xian.webp');
+  height: 46vw;
+}
+form {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 24px 26px;
+}
+h1 {
+  margin: 0 0 4px;
+  font-size: 19px;
+}
+.field {
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+}
+label span,
+small {
+  color: var(--rh-text-2);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.error {
+  color: var(--rh-danger);
+}
+.ok {
+  color: var(--rh-success);
+}
+.secret {
+  position: relative;
+}
+.secret input {
+  padding-right: 44px;
+}
+input[aria-invalid='true'] {
+  border-color: var(--rh-danger);
+}
 input {
   width: 100%;
   min-width: 0;
@@ -242,27 +335,72 @@ input {
   border: 1px solid var(--rh-line);
   border-radius: 9px;
 }
-.eye { position: absolute; right: 0; bottom: 0; width: 44px; height: 46px; color: var(--rh-text-2); }
-.register { color: var(--rh-primary-press); font-size: 14px; min-height: 36px; }
-.muted { margin: 0; padding-top: 14px; border-top: 1px dashed var(--rh-line); font-size: 12px; line-height: 1.7; }
+.eye {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 44px;
+  height: 46px;
+  color: var(--rh-text-2);
+}
+.register {
+  color: var(--rh-primary-press);
+  font-size: 14px;
+  min-height: 36px;
+}
+.muted {
+  margin: 0;
+  padding-top: 14px;
+  border-top: 1px dashed var(--rh-line);
+  font-size: 12px;
+  line-height: 1.7;
+}
 @media (max-width: 819px) {
-  .login, section { min-height: 100%; }
-  section { align-content: start; padding-bottom: var(--rh-safe-bottom); }
-  .scene.compact { height: min(35vw, 190px); background-position: 67% 86%; }
-  form { padding: 20px; gap: 14px; }
-  input { font-size: 16px; }
+  .login,
+  section {
+    min-height: 100%;
+  }
+  section {
+    align-content: start;
+    padding-bottom: var(--rh-safe-bottom);
+  }
+  .scene.compact {
+    height: min(35vw, 190px);
+    background-position: 67% 86%;
+  }
+  form {
+    padding: 20px;
+    gap: 14px;
+  }
+  input {
+    font-size: 16px;
+  }
 }
 @media (min-width: 820px) {
-  .login { flex-shrink: 0; }
+  .login {
+    flex-shrink: 0;
+  }
   section {
-    grid-template-columns: minmax(352px,39%) 1fr;
+    grid-template-columns: minmax(352px, 39%) 1fr;
     border: 1px solid var(--rh-line);
     border-radius: 16px;
     box-shadow: var(--rh-shadow-card);
   }
-  header { grid-column: span 2; padding: 0 34px; height: 68px; }
-  form { grid-area: 2/1; padding: 32px 34px; }
-  .scene { height: auto; background-position: 77% center; }
-  .scene.compact { background-position: 81% center; }
+  header {
+    grid-column: span 2;
+    padding: 0 34px;
+    height: 68px;
+  }
+  form {
+    grid-area: 2/1;
+    padding: 32px 34px;
+  }
+  .scene {
+    height: auto;
+    background-position: 77% center;
+  }
+  .scene.compact {
+    background-position: 81% center;
+  }
 }
 </style>

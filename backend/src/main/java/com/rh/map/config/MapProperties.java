@@ -5,8 +5,9 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 /**
  * 地图服务配置（前缀 {@code rh.map}）。
  *
- * <p>高德 Key 只允许从环境变量注入（{@code AMAP_WEB_KEY}），禁止写在 yml 默认值里、
- * 禁止返回给前端、禁止写日志。</p>
+ * <p>
+ * 高德 Key 只允许从环境变量注入（{@code AMAP_WEB_KEY}），禁止写在 yml 默认值里、 禁止返回给前端、禁止写日志。
+ * </p>
  */
 @ConfigurationProperties(prefix = "rh.map")
 public class MapProperties {

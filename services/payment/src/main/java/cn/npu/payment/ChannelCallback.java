@@ -1,16 +1,17 @@
 package cn.npu.payment;
 
-import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.ObjectReader;
 import java.io.IOException;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.HexFormat;
 import java.util.Map;
+
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
+
 import jakarta.servlet.http.HttpServletRequest;
+
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -19,9 +20,16 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
-import static cn.npu.payment.Store.*;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectReader;
+
+import static cn.npu.payment.Store.conflict;
+import static cn.npu.payment.Store.require;
 import static java.nio.charset.StandardCharsets.UTF_8;
-import static org.springframework.http.HttpStatus.*;
+import static org.springframework.http.HttpStatus.BAD_REQUEST;
+import static org.springframework.http.HttpStatus.PAYLOAD_TOO_LARGE;
+import static org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE;
+import static org.springframework.http.HttpStatus.UNAUTHORIZED;
 
 /** The simulated channel signs the exact request bytes, independently of user sessions. */
 @RestController
@@ -33,8 +41,8 @@ class ChannelCallback {
     private final Funds funds;
     private final TransactionTemplate transactions;
 
-    ChannelCallback(@Value("${D_CALLBACK_SECRET:}") String secret, ObjectMapper mapper,
-                    Store store, Funds funds, TransactionTemplate transactions) {
+    ChannelCallback(@Value("${D_CALLBACK_SECRET:}") String secret, ObjectMapper mapper, Store store, Funds funds,
+        TransactionTemplate transactions) {
         this.secret = secret.isBlank() ? new byte[0] : secret.getBytes(UTF_8);
         this.reader = ChannelFact.reader(mapper);
         this.store = store;
@@ -43,14 +51,13 @@ class ChannelCallback {
     }
 
     @PostMapping(path = "/api/finance/channel/callback", consumes = "application/json")
-    Map<String, Boolean> receive(
-            @RequestHeader(value = "X-Callback-Timestamp", defaultValue = "") String timestamp,
-            @RequestHeader(value = "X-Callback-Id", defaultValue = "") String eventId,
-            @RequestHeader(value = "X-Callback-Signature", defaultValue = "") String signature,
-            HttpServletRequest request) throws IOException, GeneralSecurityException {
+    Map<String, Boolean> receive(@RequestHeader(value = "X-Callback-Timestamp", defaultValue = "") String timestamp,
+        @RequestHeader(value = "X-Callback-Id", defaultValue = "") String eventId,
+        @RequestHeader(value = "X-Callback-Signature", defaultValue = "") String signature, HttpServletRequest request)
+        throws IOException, GeneralSecurityException {
         require(secret.length >= 32, SERVICE_UNAVAILABLE, "模拟渠道回调未启用");
         require(timestamp.matches("[0-9]{1,12}") && eventId.matches("[a-zA-Z0-9_-]{1,80}")
-                && signature.matches("[0-9a-fA-F]{64}"), UNAUTHORIZED, "回调签名无效");
+            && signature.matches("[0-9a-fA-F]{64}"), UNAUTHORIZED, "回调签名无效");
         long age = Instant.now().getEpochSecond() - Long.parseLong(timestamp);
         require(Math.abs(age) <= 300, UNAUTHORIZED, "回调时间超出允许范围");
         byte[] body = request.getInputStream().readNBytes(MAX_BYTES + 1);
@@ -58,8 +65,7 @@ class ChannelCallback {
         Mac mac = Mac.getInstance("HmacSHA256");
         mac.init(new SecretKeySpec(secret, "HmacSHA256"));
         mac.update((timestamp + "." + eventId + ".").getBytes(UTF_8));
-        require(MessageDigest.isEqual(mac.doFinal(body), HexFormat.of().parseHex(signature)),
-                UNAUTHORIZED, "回调签名无效");
+        require(MessageDigest.isEqual(mac.doFinal(body), HexFormat.of().parseHex(signature)), UNAUTHORIZED, "回调签名无效");
 
         ChannelFact notice;
         try {
@@ -78,12 +84,12 @@ class ChannelCallback {
         // notification rolls back its receipt so a corrected delivery can retry.
         try {
             store.db.update("""
-                    INSERT INTO channel_callbacks(event_id, body_sha256, kind, reference_id, received_at)
-                    VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP(3))
-                    """, eventId, digest, notice.kind(), notice.referenceId());
+                INSERT INTO channel_callbacks(event_id, body_sha256, kind, reference_id, received_at)
+                VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP(3))
+                """, eventId, digest, notice.kind(), notice.referenceId());
         } catch (DuplicateKeyException replay) {
-            String original = store.db.queryForObject(
-                    "SELECT body_sha256 FROM channel_callbacks WHERE event_id=?", String.class, eventId);
+            String original = store.db.queryForObject("SELECT body_sha256 FROM channel_callbacks WHERE event_id=?",
+                String.class, eventId);
             conflict(digest.equals(original), "回调事件号已用于不同内容");
             return true;
         }

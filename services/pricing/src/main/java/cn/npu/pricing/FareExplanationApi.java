@@ -18,16 +18,17 @@ class FareExplanationApi {
         this.peers = peers;
     }
 
-    record Explanation(Document quote, Document bill, Fee change) {}
+    record Explanation(Document quote, Document bill, Fee change) {
+    }
 
     @GetMapping("/api/pricing/orders/{orderId}/fare-explanation")
     Explanation explain(@PathVariable long orderId,
-                        @RequestHeader(name = "Authorization", required = false) String authorization) {
+        @RequestHeader(name = "Authorization", required = false) String authorization) {
         Document bill = pricing.visibleBill(orderId, peers.identity(authorization));
         // A settled bill can outlive its quote's booking window and the current price rule.
         Document quote = pricing.findQuote(bill.quoteId());
         Fee change = new Fee(bill.baseFen() - quote.baseFen(), bill.distanceFen() - quote.distanceFen(),
-                bill.timeFen() - quote.timeFen(), bill.amountFen() - quote.amountFen());
+            bill.timeFen() - quote.timeFen(), bill.amountFen() - quote.amountFen());
         return new Explanation(quote, bill, change);
     }
 }

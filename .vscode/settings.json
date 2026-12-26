@@ -1,0 +1,30 @@
+{
+  "editor.formatOnSave": true,
+  "editor.insertSpaces": true,
+  "editor.detectIndentation": false,
+  "editor.tabSize": 2,
+  "files.eol": "\n",
+  "java.format.settings.url": "config/style/java-eclipse.xml",
+  "java.format.settings.profile": "Alibaba-Ride-Java21",
+  "[java]": {
+    "editor.defaultFormatter": "redhat.java",
+    "editor.tabSize": 4
+  },
+  "[javascript][typescript][vue][json][jsonc][css][html][yaml]": {
+    "editor.defaultFormatter": "esbenp.prettier-vscode"
+  },
+  "[python]": {
+    "editor.defaultFormatter": "charliermarsh.ruff",
+    "editor.formatOnSave": false,
+    "editor.tabSize": 4
+  },
+  "[powershell]": {
+    "editor.tabSize": 4,
+    "editor.formatOnSave": false,
+    "files.eol": "\r\n",
+    "files.encoding": "utf8bom"
+  },
+  "[sql]": {
+    "editor.formatOnSave": false
+  }
+}

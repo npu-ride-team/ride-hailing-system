@@ -1,11 +1,14 @@
 package cn.npu.pricing;
 
 import org.junit.jupiter.api.Test;
-import static cn.npu.pricing.Fares.*;
-import static org.junit.jupiter.api.Assertions.*;
+
+import static cn.npu.pricing.Fares.Fee;
+import static cn.npu.pricing.Fares.Rule;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class RoundingBoundaryTest {
-    @Test void onlyTotalIsRoundedAndDistanceNeverGoesNegative() {
+    @Test
+    void onlyTotalIsRoundedAndDistanceNeverGoesNegative() {
         // Multiplication and division are indistinguishable with unit rates alone.
         var standard = new Rule("normal", "XIAN", "STANDARD", 2, 1000, 3000, 200, 10);
         assertEquals(new Fee(1000, 400, 100, 1500), standard.calculate(5000, 600));

@@ -12,12 +12,14 @@ import java.time.temporal.ChronoUnit;
 /**
  * 全系统统一的时间口径。
  *
- * <p>约定（service-catalog §4.4）：</p>
+ * <p>
+ * 约定（service-catalog §4.4）：
+ * </p>
  * <ul>
- *   <li>对外输出：RFC3339 带 +08:00 偏移，秒级精度，如 {@code 2026-11-29T10:15:52+08:00}；</li>
- *   <li>数据库存储：{@code DATETIME(3)} 存 <b>UTC</b>，避免跨时区解释歧义；</li>
- *   <li>"今日"一律按 {@code Asia/Shanghai} 计算日界，禁止用 SQL 的 {@code CURDATE()}；</li>
- *   <li>业务代码不要直接调用 {@code System.currentTimeMillis()}，用可注入的 {@link java.time.Clock}。</li>
+ * <li>对外输出：RFC3339 带 +08:00 偏移，秒级精度，如 {@code 2026-11-29T10:15:52+08:00}；</li>
+ * <li>数据库存储：{@code DATETIME(3)} 存 <b>UTC</b>，避免跨时区解释歧义；</li>
+ * <li>"今日"一律按 {@code Asia/Shanghai} 计算日界，禁止用 SQL 的 {@code CURDATE()}；</li>
+ * <li>业务代码不要直接调用 {@code System.currentTimeMillis()}，用可注入的 {@link java.time.Clock}。</li>
  * </ul>
  */
 public final class Times {
@@ -25,11 +27,9 @@ public final class Times {
     public static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
     public static final ZoneOffset OFFSET = ZoneOffset.ofHours(8);
 
-    private static final DateTimeFormatter RFC3339 =
-            DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssXXX");
+    private static final DateTimeFormatter RFC3339 = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssXXX");
 
-    private Times() {
-    }
+    private Times() {}
 
     /** 当前时间（东八区偏移）。 */
     public static OffsetDateTime now() {
@@ -78,8 +78,9 @@ public final class Times {
     /**
      * 写库用：把时刻转成 UTC 的 LocalDateTime（对应 DATETIME(3) 列）。
      *
-     * <p><b>入参为 null 时返回 null</b>（与 {@link #fromDb} 一致）。收车时 online_since 必须置空，
-     * 若这里抛 NPE，会让"收车"这个最常用的动作直接 500。</p>
+     * <p>
+     * <b>入参为 null 时返回 null</b>（与 {@link #fromDb} 一致）。收车时 online_since 必须置空， 若这里抛 NPE，会让"收车"这个最常用的动作直接 500。
+     * </p>
      */
     public static LocalDateTime toDb(Instant instant) {
         return instant == null ? null : LocalDateTime.ofInstant(instant, ZoneOffset.UTC);

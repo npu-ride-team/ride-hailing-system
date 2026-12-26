@@ -1,4 +1,4 @@
-param([string]$BaseUrl = 'http://127.0.0.1:8080', [Parameter(Mandatory)][string]$Token)
+﻿param([string]$BaseUrl = 'http://127.0.0.1:8080', [Parameter(Mandatory)][string]$Token)
 $ErrorActionPreference = 'Stop'
 $headers = @{ Authorization = "Bearer $Token" }
 $health = Invoke-RestMethod "$BaseUrl/api/health"

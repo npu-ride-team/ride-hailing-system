@@ -1,323 +1,354 @@
-import assert from 'node:assert/strict'
-import { submitDocuments } from './driver-documents.mjs'
-import { configureServices, optIntoEconomy, compareFares } from './service-types.mjs'
-import { verifyDesk, verifyAftercare } from './workspace-pages.mjs'
+import assert from 'node:assert/strict';
+import { submitDocuments } from './driver-documents.mjs';
+import { configureServices, optIntoEconomy, compareFares } from './service-types.mjs';
+import { verifyDesk, verifyAftercare } from './workspace-pages.mjs';
 
-import { planRoute, setTestDevice } from './unified-amap.mjs'
-import { moneyFlow } from './ride-flow.mjs'
-import { driveTestRoute, driveManualTrip, payTestFare } from './ride-demo.mjs'
+import { planRoute, setTestDevice } from './unified-amap.mjs';
+import { moneyFlow } from './ride-flow.mjs';
+import { driveTestRoute, driveManualTrip, payTestFare } from './ride-demo.mjs';
 
 // 同一浏览器的三个独立标签页。所有业务操作均经过统一入口和实际页面，不注入会话或派单数据。
-export async function unifiedRide({ rider, driver, admin, password, adminPassword, url, shot, checkMap, checkServices, afterAcceptance, afterBoarding, demo = false, manualTrip = false }) {
-  const at = (p, path) => p.waitForURL(new URL(path, url).href)
-  const button = (root, name) => root.getByRole('button', { name, exact: true })
+export async function unifiedRide({
+  rider,
+  driver,
+  admin,
+  password,
+  adminPassword,
+  url,
+  shot,
+  checkMap,
+  checkServices,
+  afterAcceptance,
+  afterBoarding,
+  demo = false,
+  manualTrip = false,
+}) {
+  const at = (p, path) => p.waitForURL(new URL(path, url).href);
+  const button = (root, name) => root.getByRole('button', { name, exact: true });
   async function goOffline() {
     driver.once('dialog', async (dialog) => {
-      assert.match(dialog.message(), /确认收车/)
-      await dialog.accept()
-    })
-    await button(driver, '收车').click()
+      assert.match(dialog.message(), /确认收车/);
+      await dialog.accept();
+    });
+    await button(driver, '收车').click();
   }
-  const waitText = (p, selector, hasText) => p.locator(selector).filter({ hasText }).waitFor()
+  const waitText = (p, selector, hasText) => p.locator(selector).filter({ hasText }).waitFor();
   async function enter(p, name, path, nickname) {
-    await p.goto(url)
-    await p.waitForSelector('#accessForm')
+    await p.goto(url);
+    await p.waitForSelector('#accessForm');
     if (nickname) {
-      await p.click('#register')
-      if (p === driver) await p.check('input[value=DRIVER]')
-      await p.fill('#nickname', nickname)
-      await p.fill('#confirmPassword', password)
+      await p.click('#register');
+      if (p === driver) await p.check('input[value=DRIVER]');
+      await p.fill('#nickname', nickname);
+      await p.fill('#confirmPassword', password);
     }
-    await p.fill('#username', name)
-    await p.fill('#password', nickname ? password : adminPassword)
-    await p.click('#login')
-    await at(p, path)
-    await p.waitForSelector('#appHeader #logout')
-    assert.equal(await p.locator('#accessForm').count(), 0)
+    await p.fill('#username', name);
+    await p.fill('#password', nickname ? password : adminPassword);
+    await p.click('#login');
+    await at(p, path);
+    await p.waitForSelector('#appHeader #logout');
+    assert.equal(await p.locator('#accessForm').count(), 0);
   }
 
-  await enter(rider, 'rider_xian', '/passenger/', '小安')
-  await enter(driver, 'driver_xian', '/driver/workbench', '西安司机')
-  await enter(admin, 'admin', '/admin/drivers/review')
+  await enter(rider, 'rider_xian', '/passenger/', '小安');
+  await enter(driver, 'driver_xian', '/driver/workbench', '西安司机');
+  await enter(admin, 'admin', '/admin/drivers/review');
   for (const [p, expected] of [
     [rider, ['地图叫车', '我的订单', '我的钱包', '个人中心']],
     [driver, ['司机工作台', '行程记录', '我的钱包', '个人中心']],
     [admin, ['概览', '乘客', '车辆', '司机审核', '派单监控', '订单管理', '城市计价', '资金管理', '指南', '个人中心']],
   ]) {
-    assert.deepEqual(await p.locator('#appHeader nav a').allTextContents(), expected)
-    assert.equal(await p.locator('#appHeader nav [aria-current]').count(), 1)
+    assert.deepEqual(await p.locator('#appHeader nav a').allTextContents(), expected);
+    assert.equal(await p.locator('#appHeader nav [aria-current]').count(), 1);
   }
-  if (!demo) await verifyDesk({admin,rider,driver,url,shot})
-  await rider.click('#appHeader a[href="/finance.html"]')
-  await rider.waitForSelector('#balance dt')
-  assert.equal(await rider.locator('#checkout:visible, #queryForm').count(), 0)
-  await rider.selectOption('#preferenceForm [name=channel]', 'WECHAT')
-  await rider.click('#preferenceForm button[type=submit]')
-  await waitText(rider, '#balance', '微信')
-  await shot(rider, 'unified-wallet')
-  await submitDocuments(driver, '陕A62988', checkServices ? 'PREMIUM' : 'ECONOMY')
-  await admin.reload()
-  const review = admin.locator('tr[data-driver-id]').filter({ hasText: 'driver_xian' })
-  await button(review, '审核证件').click()
+  if (!demo) await verifyDesk({ admin, rider, driver, url, shot });
+  await rider.click('#appHeader a[href="/finance.html"]');
+  await rider.waitForSelector('#balance dt');
+  assert.equal(await rider.locator('#checkout:visible, #queryForm').count(), 0);
+  await rider.selectOption('#preferenceForm [name=channel]', 'WECHAT');
+  await rider.click('#preferenceForm button[type=submit]');
+  await waitText(rider, '#balance', '微信');
+  await shot(rider, 'unified-wallet');
+  await submitDocuments(driver, '陕A62988', checkServices ? 'PREMIUM' : 'ECONOMY');
+  await admin.reload();
+  const review = admin.locator('tr[data-driver-id]').filter({ hasText: 'driver_xian' });
+  await button(review, '审核证件').click();
   if (checkServices) {
-    await waitText(admin,'dialog .service-status','西安暂未开通舒适型')
-    await shot(admin,'service-bind-warning')
+    await waitText(admin, 'dialog .service-status', '西安暂未开通舒适型');
+    await shot(admin, 'service-bind-warning');
   }
-  await button(admin, '确认通过').click()
-  await review.filter({ hasText: '陕A62988' }).waitFor()
-  await shot(admin, 'unified-admin-review')
-  await admin.click('#appHeader a[href="/admin/dispatch/monitor"]')
-  await at(admin, '/admin/dispatch/monitor')
-  await waitText(admin, '.monitor h2 span', '次派单')
-  await shot(admin, 'unified-admin-dispatch')
-  await rider.goto(url + '/admin/dispatch/monitor')
-  await at(rider, '/passenger/')
-  await rider.waitForSelector('#map-origin')
-  assert.equal(await rider.locator('.monitor').count(), 0)
+  await button(admin, '确认通过').click();
+  await review.filter({ hasText: '陕A62988' }).waitFor();
+  await shot(admin, 'unified-admin-review');
+  await admin.click('#appHeader a[href="/admin/dispatch/monitor"]');
+  await at(admin, '/admin/dispatch/monitor');
+  await waitText(admin, '.monitor h2 span', '次派单');
+  await shot(admin, 'unified-admin-dispatch');
+  await rider.goto(url + '/admin/dispatch/monitor');
+  await at(rider, '/passenger/');
+  await rider.waitForSelector('#map-origin');
+  assert.equal(await rider.locator('.monitor').count(), 0);
 
-  if (demo) await driver.bringToFront()
-  await driver.click('.summary .city')
-  await at(driver, '/driver/cities')
-  const xian = driver.locator('.city-list__item button').filter({ hasText: 'XIAN' })
-  if (checkServices) await optIntoEconomy(driver,xian,shot)
-  if ((await xian.getAttribute('aria-pressed')) !== 'true') await xian.click()
-  await button(driver, '保存').click()
-  await at(driver, '/driver/workbench')
-  await waitText(driver, '.summary .vehicle', '陕A62988')
-  await button(driver, '出车接单').click()
-  await driver.click('#use-gps')
-  await driver.getByText(/精度需在 200 米内/).first().waitFor()
-  await shot(driver, 'driver-invalid-location')
-  assert.equal(await driver.locator('#demo-location, #local-pickup, .simulation').count(), 0)
-  assert.equal(await rider.locator('#mode-sample, #local-pickup-hint').count(), 0)
-  console.log('PASS unified navigation, driver approval, vehicle, city, online and inaccurate GPS rejection')
+  if (demo) await driver.bringToFront();
+  await driver.click('.summary .city');
+  await at(driver, '/driver/cities');
+  const xian = driver.locator('.city-list__item button').filter({ hasText: 'XIAN' });
+  if (checkServices) await optIntoEconomy(driver, xian, shot);
+  if ((await xian.getAttribute('aria-pressed')) !== 'true') await xian.click();
+  await button(driver, '保存').click();
+  await at(driver, '/driver/workbench');
+  await waitText(driver, '.summary .vehicle', '陕A62988');
+  await button(driver, '出车接单').click();
+  await driver.click('#use-gps');
+  await driver
+    .getByText(/精度需在 200 米内/)
+    .first()
+    .waitFor();
+  await shot(driver, 'driver-invalid-location');
+  assert.equal(await driver.locator('#demo-location, #local-pickup, .simulation').count(), 0);
+  assert.equal(await rider.locator('#mode-sample, #local-pickup-hint').count(), 0);
+  console.log('PASS unified navigation, driver approval, vehicle, city, online and inaccurate GPS rejection');
   if (!checkMap) {
-    await goOffline()
-    await button(driver, '出车接单').waitFor()
-    console.log('SKIP external map and ride flow (use --amap)')
-    return
+    await goOffline();
+    await button(driver, '出车接单').waitFor();
+    console.log('SKIP external map and ride flow (use --amap)');
+    return;
   }
 
   if (checkServices) {
-    await configureServices(admin,url,shot)
-    await rider.reload()
-    await rider.waitForSelector('#fare-vehicle:enabled')
+    await configureServices(admin, url, shot);
+    await rider.reload();
+    await rider.waitForSelector('#fare-vehicle:enabled');
   }
-  assert.equal(await rider.inputValue('#fare-city'), 'XIAN')
-  assert.equal(await rider.inputValue('#fare-vehicle'), 'ECONOMY')
-  if (demo) await rider.bringToFront()
-  const { origin, destination, expectedQuote, quote } = await planRoute(rider, shot)
-  if (checkServices) await compareFares(rider,shot,quote)
+  assert.equal(await rider.inputValue('#fare-city'), 'XIAN');
+  assert.equal(await rider.inputValue('#fare-vehicle'), 'ECONOMY');
+  if (demo) await rider.bringToFront();
+  const { origin, destination, expectedQuote, quote } = await planRoute(rider, shot);
+  if (checkServices) await compareFares(rider, shot, quote);
   // 离线演示从上车点正北约 13.3 公里出车，接驾距离不计入乘客里程。
-  if (demo) await driver.bringToFront()
-  await setTestDevice(driver.context(), demo ? { lng: origin.lng, lat: Number(origin.lat) + 0.12 } : origin)
-  await driver.click('#use-gps')
-  await waitText(driver, '.location [role=status]', '已上报设备位置')
-  await shot(driver, 'unified-driver-ready')
+  if (demo) await driver.bringToFront();
+  await setTestDevice(driver.context(), demo ? { lng: origin.lng, lat: Number(origin.lat) + 0.12 } : origin);
+  await driver.click('#use-gps');
+  await waitText(driver, '.location [role=status]', '已上报设备位置');
+  await shot(driver, 'unified-driver-ready');
   // 在钱包页也必须收到提醒，回工作台仍可接这笔订单。
-  await driver.click('#appHeader a[href="/finance.html"]')
-  await driver.waitForSelector('#balance dt')
-  if (demo) await rider.bringToFront()
+  await driver.click('#appHeader a[href="/finance.html"]');
+  await driver.waitForSelector('#balance dt');
+  if (demo) await rider.bringToFront();
   const [sent] = await Promise.all([
-    rider.waitForRequest(req => new URL(req.url()).pathname==='/api/order/add'),
+    rider.waitForRequest((req) => new URL(req.url()).pathname === '/api/order/add'),
     rider.click('#book-trip'),
-  ])
-  assert.equal(sent.postDataJSON().quoteId,quote.quoteId)
-  assert.equal(sent.postDataJSON().carType,'ECONOMY')
-  if (demo) await driver.bringToFront()
-  await driver.waitForSelector('#driverOffer')
-  await shot(driver, 'driver-wallet-offer')
-  await driver.click('#driverOffer')
+  ]);
+  assert.equal(sent.postDataJSON().quoteId, quote.quoteId);
+  assert.equal(sent.postDataJSON().carType, 'ECONOMY');
+  if (demo) await driver.bringToFront();
+  await driver.waitForSelector('#driverOffer');
+  await shot(driver, 'driver-wallet-offer');
+  await driver.click('#driverOffer');
   if (demo) {
-    await waitText(driver, '.push-head__eyebrow', '第 1 轮')
-    await shot(driver, 'demo-offer')
-    console.log('PASS 距上车点约 13.3 公里的司机在首轮收到邀请')
+    await waitText(driver, '.push-head__eyebrow', '第 1 轮');
+    await shot(driver, 'demo-offer');
+    console.log('PASS 距上车点约 13.3 公里的司机在首轮收到邀请');
   }
-  if (checkServices) await driver.getByText(/按经济型计费/).first().waitFor()
-  await button(driver, '立即接单').click()
-  await button(driver, '出发接乘客').waitFor()
-  await rider.click('#track-trip')
-  await rider.waitForSelector('#track-status')
-  const path = new URL(rider.url())
-  assert.equal(path.origin, new URL(url).origin)
-  assert.match(path.pathname, /^\/passenger\/track\/[1-9]\d*$/)
-  const id = path.pathname.split('/').at(-1)
-  await waitText(driver, '.dock__order', '订单 #' + id)
+  if (checkServices)
+    await driver
+      .getByText(/按经济型计费/)
+      .first()
+      .waitFor();
+  await button(driver, '立即接单').click();
+  await button(driver, '出发接乘客').waitFor();
+  await rider.click('#track-trip');
+  await rider.waitForSelector('#track-status');
+  const path = new URL(rider.url());
+  assert.equal(path.origin, new URL(url).origin);
+  assert.match(path.pathname, /^\/passenger\/track\/[1-9]\d*$/);
+  const id = path.pathname.split('/').at(-1);
+  await waitText(driver, '.dock__order', '订单 #' + id);
   if (demo) {
-    await shot(driver, 'demo-accepted')
-    await setTestDevice(driver.context(), origin)
+    await shot(driver, 'demo-accepted');
+    await setTestDevice(driver.context(), origin);
   }
-  await afterAcceptance?.({driver, rider, id})
-  await driver.click('a[href="/driver/trip/pickup"]')
-  await at(driver, '/driver/trip/pickup')
-  await button(driver, '出发接乘客').click()
-  await button(driver, '到达上车点').waitFor()
+  await afterAcceptance?.({ driver, rider, id });
+  await driver.click('a[href="/driver/trip/pickup"]');
+  await at(driver, '/driver/trip/pickup');
+  await button(driver, '出发接乘客').click();
+  await button(driver, '到达上车点').waitFor();
   // 刷新嵌套路由后，司机身份与订单阶段仍应从服务端恢复。
-  await driver.reload()
-  await button(driver, '到达上车点').click()
-  await button(driver, '接到乘客').click()
-  await at(driver, '/driver/trip/onboard')
-  await waitText(driver, '.meter', '累计 ¥')
-  await afterBoarding?.({ driver, id, origin })
+  await driver.reload();
+  await button(driver, '到达上车点').click();
+  await button(driver, '接到乘客').click();
+  await at(driver, '/driver/trip/onboard');
+  await waitText(driver, '.meter', '累计 ¥');
+  await afterBoarding?.({ driver, id, origin });
   if (manualTrip) {
     // 测试设备留在上车点，行程中和送达时均由司机端的模拟功能上报位置。
-    await driveManualTrip(driver, shot)
+    await driveManualTrip(driver, shot);
   } else {
-    if (demo) await driveTestRoute(driver, origin, destination, shot)
-    await setTestDevice(driver.context(), destination)
-    await driver.click('#use-gps')
+    if (demo) await driveTestRoute(driver, origin, destination, shot);
+    await setTestDevice(driver.context(), destination);
+    await driver.click('#use-gps');
   }
-  await waitText(rider, '#track-status', '行程中')
-  if (!manualTrip) await waitText(driver, '.near-target', '目的地附近')
+  await waitText(rider, '#track-status', '行程中');
+  if (!manualTrip) await waitText(driver, '.near-target', '目的地附近');
   if (demo && !manualTrip) {
-    await driver.bringToFront()
+    await driver.bringToFront();
     // 钟楼至大雁塔的测试轨迹约 5.04 公里，等待页面轮询到终点读数。
-    await waitText(driver, '.meter', '已行驶 5.04 公里')
+    await waitText(driver, '.meter', '已行驶 5.04 公里');
   }
-  assert.equal(await driver.locator('.route-error').count(), 0)
-  await shot(rider, 'unified-passenger-track')
-  await shot(driver, 'unified-driver-navigation')
-  if (manualTrip) await driver.click('#driver-primary')
-  else await button(driver, '到达目的地').click()
-  await at(driver, '/driver/workbench')
-  const order = driver.locator('.background-list [data-order-id="' + id + '"]')
+  assert.equal(await driver.locator('.route-error').count(), 0);
+  await shot(rider, 'unified-passenger-track');
+  await shot(driver, 'unified-driver-navigation');
+  if (manualTrip) await driver.click('#driver-primary');
+  else await button(driver, '到达目的地').click();
+  await at(driver, '/driver/workbench');
+  const order = driver.locator('.background-list [data-order-id="' + id + '"]');
   const [settlement] = await Promise.all([
-    driver.waitForResponse(r => new URL(r.url()).pathname === '/api/orders/' + id && r.ok()),
+    driver.waitForResponse((r) => new URL(r.url()).pathname === '/api/orders/' + id && r.ok()),
     button(order, '核对行程并收款').click(),
-  ])
-  await order.locator('[data-actual-fare]').waitFor()
-  assert.equal(await order.locator('[name=distanceKm], [name=durationMinutes]').count(), 0)
-  const actualFare = await order.locator('[data-actual-fare]').innerText()
-  assert.match(actualFare, /^¥\d+\.\d{2}$/)
+  ]);
+  await order.locator('[data-actual-fare]').waitFor();
+  assert.equal(await order.locator('[name=distanceKm], [name=durationMinutes]').count(), 0);
+  const actualFare = await order.locator('[data-actual-fare]').innerText();
+  assert.match(actualFare, /^¥\d+\.\d{2}$/);
   if (demo) {
     if (manualTrip) {
-      const { actual_km } = await settlement.json()
-      assert.ok(actual_km >= 5 && actual_km <= 6, '只计钟楼至大雁塔的乘车里程，排除接驾距离')
-      assert.equal(actualFare, '¥' + (10 + (actual_km - 3) * 2).toFixed(2))
-    } else assert.equal(actualFare, '¥14.08', '只计上车后的 5.04 公里')
-    await shot(driver, 'demo-settlement')
+      const { actual_km } = await settlement.json();
+      assert.ok(actual_km >= 5 && actual_km <= 6, '只计钟楼至大雁塔的乘车里程，排除接驾距离');
+      assert.equal(actualFare, '¥' + (10 + (actual_km - 3) * 2).toFixed(2));
+    } else assert.equal(actualFare, '¥14.08', '只计上车后的 5.04 公里');
+    await shot(driver, 'demo-settlement');
   }
   if (checkServices) {
-    const bill = await settlement.json()
-    assert.equal(bill.vehicle_type, 'ECONOMY')
-    assert.equal(bill.quote_id, quote.quoteId)
+    const bill = await settlement.json();
+    assert.equal(bill.vehicle_type, 'ECONOMY');
+    assert.equal(bill.quote_id, quote.quoteId);
     // 隔离库经济型 10 元含 3 公里，超出部分每公里 2 元，时长费为零。
-    const fen = 1000 + Math.round(Math.max(0, bill.actual_km - 3) * 200)
-    assert.equal(actualFare, '¥' + (fen / 100).toFixed(2))
-    console.log('PASS 舒适型车辆按乘客选择的经济型价格及实际里程结算')
+    const fen = 1000 + Math.round(Math.max(0, bill.actual_km - 3) * 200);
+    assert.equal(actualFare, '¥' + (fen / 100).toFixed(2));
+    console.log('PASS 舒适型车辆按乘客选择的经济型价格及实际里程结算');
   }
-  await button(order, '确认并发起收款').click()
-  await order.filter({ hasText: '待乘客支付' }).waitFor()
-  await waitText(rider, '#track-status', '待支付')
-  await rider.click('.pay-order')
-  await at(rider, '/finance.html?orderId=' + id)
-  await waitText(rider, '#billAmount', actualFare)
-  assert.equal(await rider.inputValue('#paymentForm [name=orderId]'), id)
+  await button(order, '确认并发起收款').click();
+  await order.filter({ hasText: '待乘客支付' }).waitFor();
+  await waitText(rider, '#track-status', '待支付');
+  await rider.click('.pay-order');
+  await at(rider, '/finance.html?orderId=' + id);
+  await waitText(rider, '#billAmount', actualFare);
+  assert.equal(await rider.inputValue('#paymentForm [name=orderId]'), id);
   if (demo) {
-    await payTestFare({ rider, driver, admin, id, actualFare, shot })
+    await payTestFare({ rider, driver, admin, id, actualFare, shot });
     if (manualTrip && process.argv.includes('--tang')) {
-      const { checkTang } = await import('./tang-assistant.mjs')
-      await checkTang({ rider, driver, admin, id, actualFare, shot })
+      const { checkTang } = await import('./tang-assistant.mjs');
+      await checkTang({ rider, driver, admin, id, actualFare, shot });
     }
-    return
+    return;
   }
-  await moneyFlow({ rider, driver, admin, password, adminPassword, shot, id,
-    card: '[data-order-id="' + id + '"]', expectedQuote, actualFare })
-  console.log('PASS unified dispatch, driver navigation, reload, tracking, settlement and payment')
-  await rider.click('#historyList [data-order-id="' + id + '"]')
-  await rider.click('#historyReport[href="/funds/?orderId=' + id + '"]')
-  await at(rider, '/funds/?orderId=' + id)
-  await waitText(rider, '.statement .state', '已支付')
-  for (const point of [origin, destination]) await waitText(rider, '.statement h1', point.name)
-  await button(rider, '查看支付凭证').click()
-  await button(rider, '下载支付凭证 CSV').waitFor()
-  await shot(rider, 'unified-order-funds')
-  await rider.click('a[href="/history.html?orderId=' + id + '#detail"]')
-  await at(rider, '/history.html?orderId=' + id + '#detail')
-  await rider.waitForSelector('#historyList [data-order-id="' + id + '"]')
-  assert.equal(await rider.inputValue('#historyOrderId'), id)
-  await waitText(rider, '#historyTimeline', '支付成功')
-  const facts = await rider.innerText('#historyFacts')
+  await moneyFlow({
+    rider,
+    driver,
+    admin,
+    password,
+    adminPassword,
+    shot,
+    id,
+    card: '[data-order-id="' + id + '"]',
+    expectedQuote,
+    actualFare,
+  });
+  console.log('PASS unified dispatch, driver navigation, reload, tracking, settlement and payment');
+  await rider.click('#historyList [data-order-id="' + id + '"]');
+  await rider.click('#historyReport[href="/funds/?orderId=' + id + '"]');
+  await at(rider, '/funds/?orderId=' + id);
+  await waitText(rider, '.statement .state', '已支付');
+  for (const point of [origin, destination]) await waitText(rider, '.statement h1', point.name);
+  await button(rider, '查看支付凭证').click();
+  await button(rider, '下载支付凭证 CSV').waitFor();
+  await shot(rider, 'unified-order-funds');
+  await rider.click('a[href="/history.html?orderId=' + id + '#detail"]');
+  await at(rider, '/history.html?orderId=' + id + '#detail');
+  await rider.waitForSelector('#historyList [data-order-id="' + id + '"]');
+  assert.equal(await rider.inputValue('#historyOrderId'), id);
+  await waitText(rider, '#historyTimeline', '支付成功');
+  const facts = await rider.innerText('#historyFacts');
   if (checkServices) {
-    await waitText(rider, '#historyFacts dt:has-text("下单车型") + dd', '经济型')
-    await waitText(rider, '#historyFacts dt:has-text("接单车辆") + dd', '舒适型')
+    await waitText(rider, '#historyFacts dt:has-text("下单车型") + dd', '经济型');
+    await waitText(rider, '#historyFacts dt:has-text("接单车辆") + dd', '舒适型');
   }
-  for (const amount of [expectedQuote, actualFare]) assert.ok(facts.includes(amount), amount)
-  await shot(rider, 'unified-passenger-history')
-  await rider.keyboard.press('Escape')
-  await verifyAftercare({admin,rider,driver,url,shot,id})
+  for (const amount of [expectedQuote, actualFare]) assert.ok(facts.includes(amount), amount);
+  await shot(rider, 'unified-passenger-history');
+  await rider.keyboard.press('Escape');
+  await verifyAftercare({ admin, rider, driver, url, shot, id });
   for (const p of [driver, admin]) {
-    await p.click('#appHeader a[href="/finance.html"]')
-    await p.click(p === driver ? '#walletAction' : '#moneyReport')
-    await p.getByText('导出 Excel').first().waitFor()
-    await shot(p, p === driver ? 'driver-report' : 'admin-report')
+    await p.click('#appHeader a[href="/finance.html"]');
+    await p.click(p === driver ? '#walletAction' : '#moneyReport');
+    await p.getByText('导出 Excel').first().waitFor();
+    await shot(p, p === driver ? 'driver-report' : 'admin-report');
   }
-  await driver.click('#appHeader a[href="/driver/workbench"]')
-  await goOffline()
-  await button(driver, '出车接单').waitFor()
+  await driver.click('#appHeader a[href="/driver/workbench"]');
+  await goOffline();
+  await button(driver, '出车接单').waitFor();
   // 司机未出车时下单，随后完成定位，验证等待中的真实订单能补派并取消。
-  await rider.click('#appHeader a[href="/passenger/"]')
-  const waiting = await planRoute(rider, shot)
+  await rider.click('#appHeader a[href="/passenger/"]');
+  const waiting = await planRoute(rider, shot);
   const [created] = await Promise.all([
-    rider.waitForResponse(r => new URL(r.url()).pathname === '/api/order/add' && r.ok()),
+    rider.waitForResponse((r) => new URL(r.url()).pathname === '/api/order/add' && r.ok()),
     rider.click('#book-trip'),
-  ])
-  const waitingId = String((await created.json()).data.orderId)
-  assert.match(waitingId, /^[1-9]\d*$/)
-  await rider.waitForSelector('#cancel-trip:enabled')
+  ]);
+  const waitingId = String((await created.json()).data.orderId);
+  assert.match(waitingId, /^[1-9]\d*$/);
+  await rider.waitForSelector('#cancel-trip:enabled');
   // 管理员停留在待接单详情，司机随后接单。旧窗口的异常取消不能覆盖新状态。
-  await admin.goto(url + '/history.html?orderId=' + waitingId + '#detail')
-  await waitText(admin, '#detailStatus', '等待接单')
-  await admin.click('#historyCancel summary')
-  await admin.fill('#historyReason', '临时封路 & 改期')
-  await setTestDevice(driver.context(), waiting.origin)
-  await button(driver, '出车接单').click()
+  await admin.goto(url + '/history.html?orderId=' + waitingId + '#detail');
+  await waitText(admin, '#detailStatus', '等待接单');
+  await admin.click('#historyCancel summary');
+  await admin.fill('#historyReason', '临时封路 & 改期');
+  await setTestDevice(driver.context(), waiting.origin);
+  await button(driver, '出车接单').click();
   // 仍在有效期内的司机位置可在出车时直接触发补派，收到邀请后定位按钮会被隐藏。
-  const accept = button(driver, '立即接单')
-  await driver.locator('#use-gps').or(accept).first().waitFor()
+  const accept = button(driver, '立即接单');
+  await driver.locator('#use-gps').or(accept).first().waitFor();
   if (!(await accept.isVisible())) {
-    await driver.evaluate(() => document.querySelector('#use-gps')?.click())
+    await driver.evaluate(() => document.querySelector('#use-gps')?.click());
   }
-  await accept.click()
-  await button(driver, '出发接乘客').waitFor()
-  await waitText(driver, '.dock__order', '订单 #' + waitingId)
-  await waitText(rider, '#active-order', '已接单')
+  await accept.click();
+  await button(driver, '出发接乘客').waitFor();
+  await waitText(driver, '.dock__order', '订单 #' + waitingId);
+  await waitText(rider, '#active-order', '已接单');
   const [stale] = await Promise.all([
-    admin.waitForResponse(r => new URL(r.url()).pathname === '/api/orders/' + waitingId + '/cancel'),
+    admin.waitForResponse((r) => new URL(r.url()).pathname === '/api/orders/' + waitingId + '/cancel'),
     admin.click('#confirmHistoryCancel'),
-  ])
-  assert.equal(stale.status(), 409)
-  assert.equal(new URL(stale.url()).search, '')
-  assert.equal(stale.request().postDataJSON().reason, '临时封路 & 改期')
-  await waitText(admin, '#historyCancelError', '刷新')
-  assert.ok(await admin.isDisabled('#confirmHistoryCancel'))
-  await shot(admin, 'stale-cancellation')
-  await admin.click('#reloadDetail')
-  await waitText(admin, '#detailStatus', '已接单')
-  await admin.keyboard.press('Escape')
-  console.log('PASS 司机接单后管理员旧版本撤单被拒绝，取消原因仅在请求体中传输')
-  await rider.click('#cancel-trip')
-  await rider.waitForSelector('#cancel-trip', { state: 'hidden' })
-  await rider.goto(url + '/history.html?orderId=' + waitingId + '#detail')
-  await waitText(rider, '#historyFacts', '取消方')
-  await waitText(rider, '#historyFacts', '未收费')
-  await waitText(rider, '#historyFacts', '经济型')
-  if (checkServices) await waitText(rider, '#historyFacts', '舒适型')
-  await waitText(rider, '#historyList', '未收费')
-  await rider.click('#historyShare summary')
-  const summary = await rider.inputValue('#sharePreview')
-  assert.match(summary, /已取消/)
-  assert.match(summary, /未收费/)
-  assert.doesNotMatch(summary, /→|退款|¥|取消原因/)
-  await shot(rider, 'cancelled-order')
-  await rider.keyboard.press('Escape')
-  await goOffline()
-  await button(driver, '出车接单').waitFor()
-  console.log('PASS late driver dispatch, acceptance and cancellation')
+  ]);
+  assert.equal(stale.status(), 409);
+  assert.equal(new URL(stale.url()).search, '');
+  assert.equal(stale.request().postDataJSON().reason, '临时封路 & 改期');
+  await waitText(admin, '#historyCancelError', '刷新');
+  assert.ok(await admin.isDisabled('#confirmHistoryCancel'));
+  await shot(admin, 'stale-cancellation');
+  await admin.click('#reloadDetail');
+  await waitText(admin, '#detailStatus', '已接单');
+  await admin.keyboard.press('Escape');
+  console.log('PASS 司机接单后管理员旧版本撤单被拒绝，取消原因仅在请求体中传输');
+  await rider.click('#cancel-trip');
+  await rider.waitForSelector('#cancel-trip', { state: 'hidden' });
+  await rider.goto(url + '/history.html?orderId=' + waitingId + '#detail');
+  await waitText(rider, '#historyFacts', '取消方');
+  await waitText(rider, '#historyFacts', '未收费');
+  await waitText(rider, '#historyFacts', '经济型');
+  if (checkServices) await waitText(rider, '#historyFacts', '舒适型');
+  await waitText(rider, '#historyList', '未收费');
+  await rider.click('#historyShare summary');
+  const summary = await rider.inputValue('#sharePreview');
+  assert.match(summary, /已取消/);
+  assert.match(summary, /未收费/);
+  assert.doesNotMatch(summary, /→|退款|¥|取消原因/);
+  await shot(rider, 'cancelled-order');
+  await rider.keyboard.press('Escape');
+  await goOffline();
+  await button(driver, '出车接单').waitFor();
+  console.log('PASS late driver dispatch, acceptance and cancellation');
   for (const p of [rider, driver, admin]) {
-    await p.click('#appHeader #logout')
-    await p.waitForSelector('#accessForm')
-    assert.equal(await p.evaluate(() => sessionStorage.getItem('ride.token')), null)
+    await p.click('#appHeader #logout');
+    await p.waitForSelector('#accessForm');
+    assert.equal(await p.evaluate(() => sessionStorage.getItem('ride.token')), null);
   }
-  console.log('PASS unified receipt, history, driver offline and logout across all roles')
+  console.log('PASS unified receipt, history, driver offline and logout across all roles');
 }

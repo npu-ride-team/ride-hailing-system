@@ -1,57 +1,81 @@
 <!doctype html>
 <html lang="zh-CN">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>车辆档案 - 行间</title>
-  <link rel="stylesheet" href="/app.css?v=20261221b">
-  <link rel="stylesheet" href="/directory.css?v=20261226">
-</head>
-<body>
-<header id="appHeader" hidden></header>
-<main class="container">
-  <div id="notice" role="status"></div>
-  <section id="workspace" hidden>
-    <div class="section-title">
-      <h1>车辆档案</h1>
-      <a id="reviewLink" href="/admin/drivers/review">绑定与解绑 →</a>
-      <button id="addCar">新增车辆</button>
-    </div>
-    <article>
-      <form class="filters" id="filters">
-        <input name="keyword" aria-label="车牌、品牌或司机" placeholder="车牌、品牌或司机" type="search" maxlength="60">
-        <select name="city" aria-label="运营城市"><option value="">全部城市</option></select>
-        <select name="type" aria-label="车型"><option value="">全部车型</option></select>
-        <select name="binding" aria-label="绑定状态"><option value="">全部状态</option><option value="FREE">未绑定</option><option value="BOUND">已绑定</option></select>
-        <button type="submit">查询</button>
-      </form>
-      <div class="data"><table>
-        <thead><tr><th>车牌</th><th>运营城市</th><th>车型</th><th>品牌及型号</th><th>颜色</th><th>绑定司机</th><th>操作</th></tr></thead>
-        <tbody id="records"></tbody>
-      </table></div>
-      <div id="pages" class="section-title"></div>
-    </article>
-    <dialog id="carDialog"><form id="car" method="post">
-      <h2 id="carTitle"></h2>
-      <div class="fields">
-          <label>车牌号码<input name="plateNo" placeholder="陕A12345" maxlength="8" required></label>
-          <label>车辆类型<select name="vehicleType" required></select></label>
-          <label>运营城市<select name="cityCode" required></select></label>
-          <label>品牌<input name="brand" maxlength="40" required></label>
-          <label>型号<input name="model" maxlength="60" required></label>
-          <label>颜色<input name="color" maxlength="30" required></label>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>车辆档案 - 行间</title>
+    <link rel="stylesheet" href="/app.css?v=20261221b" />
+    <link rel="stylesheet" href="/directory.css?v=20261226" />
+  </head>
+  <body>
+    <header id="appHeader" hidden></header>
+    <main class="container">
+      <div id="notice" role="status"></div>
+      <section id="workspace" hidden>
+        <div class="section-title">
+          <h1>车辆档案</h1>
+          <a id="reviewLink" href="/admin/drivers/review">绑定与解绑 →</a>
+          <button id="addCar">新增车辆</button>
         </div>
-      <p id="carAvailability" role="status"></p>
-      <p class="muted">车牌是档案唯一标识。变更档案前，请先在司机审核页解绑。</p>
-      <p id="carError" role="status"></p>
-      <button type="submit">保存车辆</button>
-      <button type="button" class="secondary" id="closeCar">取消</button>
-    </form></dialog>
-    <dialog id="changeDialog"><h2>车辆变更记录</h2><div id="changes"></div><form method="dialog"><button>关闭</button></form></dialog>
-  </section>
-</main>
-<script src="/ui.js?v=20261221b"></script>
-<script src="/directory.js?v=20261221b"></script>
-<script src="/vehicles.js?v=20261226"></script>
-</body>
+        <article>
+          <form class="filters" id="filters">
+            <input
+              name="keyword"
+              aria-label="车牌、品牌或司机"
+              placeholder="车牌、品牌或司机"
+              type="search"
+              maxlength="60"
+            />
+            <select name="city" aria-label="运营城市"
+              ><option value="">全部城市</option></select
+            >
+            <select name="type" aria-label="车型"
+              ><option value="">全部车型</option></select
+            >
+            <select name="binding" aria-label="绑定状态"
+              ><option value="">全部状态</option
+              ><option value="FREE">未绑定</option
+              ><option value="BOUND">已绑定</option></select
+            >
+            <button type="submit">查询</button>
+          </form>
+          <div class="data"
+            ><table>
+              <thead
+                ><tr
+                  ><th>车牌</th><th>运营城市</th><th>车型</th><th>品牌及型号</th><th>颜色</th><th>绑定司机</th
+                  ><th>操作</th></tr
+                ></thead
+              >
+              <tbody id="records"></tbody> </table
+          ></div>
+          <div id="pages" class="section-title"></div>
+        </article>
+        <dialog id="carDialog"
+          ><form id="car" method="post">
+            <h2 id="carTitle"></h2>
+            <div class="fields">
+              <label>车牌号码<input name="plateNo" placeholder="陕A12345" maxlength="8" required /></label>
+              <label>车辆类型<select name="vehicleType" required></select></label>
+              <label>运营城市<select name="cityCode" required></select></label>
+              <label>品牌<input name="brand" maxlength="40" required /></label>
+              <label>型号<input name="model" maxlength="60" required /></label>
+              <label>颜色<input name="color" maxlength="30" required /></label>
+            </div>
+            <p id="carAvailability" role="status"></p>
+            <p class="muted">车牌是档案唯一标识。变更档案前，请先在司机审核页解绑。</p>
+            <p id="carError" role="status"></p>
+            <button type="submit">保存车辆</button>
+            <button type="button" class="secondary" id="closeCar">取消</button>
+          </form></dialog
+        >
+        <dialog id="changeDialog"
+          ><h2>车辆变更记录</h2><div id="changes"></div><form method="dialog"><button>关闭</button></form></dialog
+        >
+      </section>
+    </main>
+    <script src="/ui.js?v=20261221b"></script>
+    <script src="/directory.js?v=20261221b"></script>
+    <script src="/vehicles.js?v=20261226"></script>
+  </body>
 </html>

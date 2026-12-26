@@ -1,4 +1,5 @@
 """Local-only D lab. Empty private databases per run, no real orders or payment channels."""
+
 import argparse
 from contextlib import ExitStack, closing
 from http.server import ThreadingHTTPServer
@@ -22,6 +23,7 @@ from verify import F, P, ready_order, wait_until
 
 class Containers:
     """One ephemeral MySQL per JVM. Never use an existing application schema."""
+
     def __init__(self):
         self.resources = ExitStack()
         self.databases = {}
@@ -29,8 +31,14 @@ class Containers:
     @staticmethod
     def container(name, password):
         from testcontainers.community.mysql import MySqlContainer
-        container = MySqlContainer("mysql:8.0.44", username=name, password=password,
-                                   root_password=secrets.token_hex(24), dbname=name)
+
+        container = MySqlContainer(
+            "mysql:8.0.44",
+            username=name,
+            password=password,
+            root_password=secrets.token_hex(24),
+            dbname=name,
+        )
         # Testcontainers' with_bind_ports accepts port numbers only. Use Docker SDK's
         # (host_ip, auto_assign_port) form to avoid publishing the database on the LAN.
         container.ports[str(container.port)] = ("127.0.0.1", None)
@@ -43,20 +51,32 @@ class Containers:
             self.resources.enter_context(container)
             if container.get_container_host_ip() not in ("127.0.0.1", "localhost"):
                 raise RuntimeError("Use a local Docker Engine")
-            self.databases[name] = dict(host="127.0.0.1", port=int(container.get_exposed_port(3306)),
-                                        user=name, password=password, database=name)
+            self.databases[name] = dict(
+                host="127.0.0.1",
+                port=int(container.get_exposed_port(3306)),
+                user=name,
+                password=password,
+                database=name,
+            )
 
     def env(self, service, suffix=""):
         if suffix:
             raise ValueError("This lab uses new databases")
         config = self.databases[service]
         url = f"jdbc:mysql://127.0.0.1:{config['port']}/{service}"
-        return dict(DB_URL=url + "?serverTimezone=UTC&useSSL=false&allowPublicKeyRetrieval=true",
-                    DB_USER=service, DB_PASSWORD=config["password"])
+        return dict(
+            DB_URL=url + "?serverTimezone=UTC&useSSL=false&allowPublicKeyRetrieval=true",
+            DB_USER=service,
+            DB_PASSWORD=config["password"],
+        )
 
     def sql(self, service, statement):
         import pymysql
-        with pymysql.connect(**self.databases[service], autocommit=True) as db, db.cursor() as cursor:
+
+        with (
+            pymysql.connect(**self.databases[service], autocommit=True) as db,
+            db.cursor() as cursor,
+        ):
             cursor.execute(statement)
             return str(cursor.fetchone()[0]) if cursor.description else ""
 
@@ -76,7 +96,10 @@ class SlowRoute(Fixture):
             # Route read timeout is 2.5 seconds. The order and identity paths remain healthy.
             time.sleep(3.5)
             try:
-                self.send_json(200, dict(routeId="delay", cityCode="XIAN", distanceMeters=5000, durationSeconds=600))
+                self.send_json(
+                    200,
+                    dict(routeId="delay", cityCode="XIAN", distanceMeters=5000, durationSeconds=600),
+                )
             except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
                 pass
         else:
@@ -111,11 +134,18 @@ def faults(stack):
     print("Route delay: 503, zero persisted quotes, normal route recovered.", flush=True)
 
     def pay():
-        return stack.call("PASSENGER", f"{F}/orders/{order}/payments",
-                          dict(channel="ALIPAY", outcome="SUCCESS", requestKey="recovered-payment"))
+        return stack.call(
+            "PASSENGER",
+            f"{F}/orders/{order}/payments",
+            dict(channel="ALIPAY", outcome="SUCCESS", requestKey="recovered-payment"),
+        )
 
     # Fail inside the real income transaction, after earlier writes, then remove the test constraint.
-    sql(stack, "payment", "ALTER TABLE fund_journal ADD CONSTRAINT test_reject_income CHECK (kind <> 'INCOME')")
+    sql(
+        stack,
+        "payment",
+        "ALTER TABLE fund_journal ADD CONSTRAINT test_reject_income CHECK (kind <> 'INCOME')",
+    )
     try:
         expect_failure(500, pay)
         for table in ("entries", "payments", "fund_journal", "fund_events", "fund_audit"):
@@ -123,7 +153,10 @@ def faults(stack):
         assert stack.call("DRIVER", F + "/wallet")["balanceFen"] == 0
     finally:
         sql(stack, "payment", "ALTER TABLE fund_journal DROP CHECK test_reject_income")
-    print("MySQL rejected a posting: payment, wallet, journal, audit and outbox rolled back.", flush=True)
+    print(
+        "MySQL rejected a posting: payment, wallet, journal, audit and outbox rolled back.",
+        flush=True,
+    )
 
     stack.state.offline = True
     payment = pay()
@@ -142,28 +175,54 @@ def faults(stack):
     assert stack.call("DRIVER", F + "/wallet")["balanceFen"] == 2000
     assert sql(stack, "payment", "SELECT COUNT(*) FROM fund_journal WHERE kind='INCOME'") == "1"
     check_books(stack)
-    print("JVM killed before acknowledgement: recovered 1 event, 1 income, 2000 fen, no differences.", flush=True)
+    print(
+        "JVM killed before acknowledgement: recovered 1 event, 1 income, 2000 fen, no differences.",
+        flush=True,
+    )
 
 
 def load(stack, exe, vus, count):
     # Prepare unique, billable orders so the three API measurements exclude fixture preparation.
     orders = [ready_order(stack, quote(stack)) for _ in range(count)]
     before = stack.call("DRIVER", F + "/wallet")
-    stack.call("DRIVER", F + "/account", dict(accountLabel="demo", password=stack.state.password), method="PUT")
-    session = dict(url=stack.base, orders=orders, vus=vus, passenger=stack.state.tokens["PASSENGER"],
-                   driver=stack.state.tokens["DRIVER"], password=stack.state.password)
+    stack.call(
+        "DRIVER",
+        F + "/account",
+        dict(accountLabel="demo", password=stack.state.password),
+        method="PUT",
+    )
+    session = dict(
+        url=stack.base,
+        orders=orders,
+        vus=vus,
+        passenger=stack.state.tokens["PASSENGER"],
+        driver=stack.state.tokens["DRIVER"],
+        password=stack.state.password,
+    )
     allowed = {"SYSTEMROOT", "TEMP", "TMP", "TMPDIR", "HOME", "PATH", "USERPROFILE"}
     env = {key: value for key, value in os.environ.items() if key.upper() in allowed}
-    subprocess.run([exe, "run", "--quiet", "--no-usage-report", "--include-system-env-vars", "--address", "",
-                    str(HERE / "load.js")], env=dict(env, D_PERF_SESSION=json.dumps(session)),
-                   check=True, timeout=210)
+    subprocess.run(
+        [
+            exe,
+            "run",
+            "--quiet",
+            "--no-usage-report",
+            "--include-system-env-vars",
+            "--address",
+            "",
+            str(HERE / "load.js"),
+        ],
+        env=dict(env, D_PERF_SESSION=json.dumps(session)),
+        check=True,
+        timeout=210,
+    )
     wait_until(lambda: all(stack.state.orders[o]["status"] == "PAID" for o in orders), "Unsent results")
     balance = stack.call("DRIVER", F + "/wallet")
     assert balance["balanceFen"] == before["balanceFen"] + 1500 * count
     assert balance["withdrawalFrozenFen"] == before["withdrawalFrozenFen"] + 500 * count
     assert sql(stack, "payment", "SELECT COUNT(*) FROM withdrawals") == str(count)
     check_books(stack)
-    print(f"k6 verified {count} orders, +{1500*count} fen available, +{500*count} fen frozen, no differences.")
+    print(f"k6 verified {count} orders, +{1500 * count} fen available, +{500 * count} fen frozen, no differences.")
 
 
 def main():
@@ -189,7 +248,13 @@ def main():
             stack.peer.RequestHandlerClass = SlowRoute
             stack.lab.start()
             for service in ("pricing", "payment"):
-                print(args.database, service, "MySQL", sql(stack, service, "SELECT VERSION()"), flush=True)
+                print(
+                    args.database,
+                    service,
+                    "MySQL",
+                    sql(stack, service, "SELECT VERSION()"),
+                    flush=True,
+                )
             stack.start_both()
             stack.seed()
             if args.scenario in ("all", "faults"):

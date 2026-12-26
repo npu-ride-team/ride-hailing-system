@@ -1,7 +1,6 @@
 function describeDriver(driver) {
   if (!driver) return '正在查询资格';
-  if (driver.disabled)
-    return '已禁止运营' + (driver.disabledReason ? '　' + driver.disabledReason : '');
+  if (driver.disabled) return '已禁止运营' + (driver.disabledReason ? '　' + driver.disabledReason : '');
   if (driver.reviewState === 'DRAFT') return '尚未提交证件';
   if (driver.reviewState === 'REJECTED') return '已驳回，' + driver.feedback;
   if (driver.reviewState === 'EXPIRED') return '证件已过期';
@@ -16,12 +15,7 @@ function reviewRow(driver, reload) {
   row.className = 'order';
   const text = document.createElement('span');
   text.textContent =
-    driver.username +
-    ' #' +
-    driver.id +
-    '　' +
-    describeDriver(driver) +
-    (driver.online ? '　在线' : '');
+    driver.username + ' #' + driver.id + '　' + describeDriver(driver) + (driver.online ? '　在线' : '');
   const actions = document.createElement('div');
   actions.className = 'buttons';
   row.append(text, actions);
@@ -31,9 +25,13 @@ function reviewRow(driver, reload) {
     button.className = 'secondary';
     button.onclick = async () => {
       button.disabled = true;
-      try { await openReview(driver, label, action, reload); }
-      catch (error) { ui.notice(error.message, true); }
-      finally { button.disabled = false; }
+      try {
+        await openReview(driver, label, action, reload);
+      } catch (error) {
+        ui.notice(error.message, true);
+      } finally {
+        button.disabled = false;
+      }
     };
     actions.append(button);
   }
@@ -69,18 +67,31 @@ async function openReview(driver, title, action, reload) {
   let vehicle;
   const urls = [];
   dialog.onclose = () => {
-    urls.forEach(url => URL.revokeObjectURL(url));
+    urls.forEach((url) => URL.revokeObjectURL(url));
     submitted.replaceChildren();
   };
   if (review) {
     const data = await ui.api(path + '/documents');
     vehicle = data.vehicle;
-    submitted.append(node('p', data.realName + '　' + data.identityNumber + '　' + data.identityExpiry),
+    submitted.append(
+      node('p', data.realName + '　' + data.identityNumber + '　' + data.identityExpiry),
       node('p', '驾驶证 ' + data.licenceNumber + '　' + data.licenceExpiry),
       node('p', '行驶证 ' + data.registrationNumber + '　' + data.registrationExpiry),
-      node('p', [vehicle.plateNo, vehicle.cityCode, vehicle.brand, vehicle.model, vehicle.color, vehicle.vehicleType].join('　')));
-    const titles = {identityFront:'身份证人像面', identityBack:'身份证国徽面', licenceMain:'驾驶证正页', licenceCopy:'驾驶证副页',
-      registrationMain:'行驶证正页', registrationCopy:'行驶证副页'};
+      node(
+        'p',
+        [vehicle.plateNo, vehicle.cityCode, vehicle.brand, vehicle.model, vehicle.color, vehicle.vehicleType].join(
+          '　',
+        ),
+      ),
+    );
+    const titles = {
+      identityFront: '身份证人像面',
+      identityBack: '身份证国徽面',
+      licenceMain: '驾驶证正页',
+      licenceCopy: '驾驶证副页',
+      registrationMain: '行驶证正页',
+      registrationCopy: '行驶证副页',
+    };
     for (const [key, title] of Object.entries(titles)) {
       const link = node('a');
       link.href = await picture('documents/' + data.photos[key]);
@@ -88,15 +99,15 @@ async function openReview(driver, title, action, reload) {
       link.target = '_blank';
       link.rel = 'noopener';
       const image = node('img');
-      Object.assign(image,{src:link.href,width:108,alt:title,title});
+      Object.assign(image, { src: link.href, width: 108, alt: title, title });
       link.append(image);
       submitted.append(link);
     }
   } else if (action === 'bind') {
-    fields.plateNo.replaceChildren(new Option('选择车辆',''));
+    fields.plateNo.replaceChildren(new Option('选择车辆', ''));
     const result = await ui.api('/admin/vehicles?binding=FREE&size=100');
     for (const { vehicle: car } of result.items) {
-      const option = new Option([car.plateNo, car.brand, car.model, car.cityCode].join('　'),car.plateNo);
+      const option = new Option([car.plateNo, car.brand, car.model, car.cityCode].join('　'), car.plateNo);
       option.dataset.type = car.vehicleType;
       fields.plateNo.add(option);
     }
@@ -119,8 +130,13 @@ async function openReview(driver, title, action, reload) {
     const body = { plateNo: fields.plateNo.value, vehicleType: fields.plateNo.selectedOptions[0]?.dataset.type };
     const feedback = fields.feedback.value.trim();
     try {
-      if (event.submitter === byId('rejectReview')) await ui.api(path + '/reject', 'POST', {feedback});
-      else if (review) await ui.api(path + '/approve', 'POST', {plateNo: vehicle.plateNo, vehicleType: vehicle.vehicleType, feedback});
+      if (event.submitter === byId('rejectReview')) await ui.api(path + '/reject', 'POST', { feedback });
+      else if (review)
+        await ui.api(path + '/approve', 'POST', {
+          plateNo: vehicle.plateNo,
+          vehicleType: vehicle.vehicleType,
+          feedback,
+        });
       else if (action === 'bind') await ui.api(path + '/vehicle', 'PUT', body);
       else if (action === 'unbind') await ui.api(path + '/vehicle', 'DELETE');
       else
@@ -178,6 +194,7 @@ async function startReview() {
   });
   await load();
 }
-if (ui.token) startReview().catch((error) => {
-  if (error.name !== 'AbortError') ui.notice(error.message, true);
-});
+if (ui.token)
+  startReview().catch((error) => {
+    if (error.name !== 'AbortError') ui.notice(error.message, true);
+  });

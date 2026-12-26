@@ -1,4 +1,5 @@
 """Measure city-stop contention with real JVMs, HTTP and a disposable MySQL 8 server."""
+
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -38,8 +39,10 @@ class CityFixture(Fixture):
         if not hmac.compare_digest(self.headers.get("X-Internal-Token", ""), self.server.state.secret):
             return self.send_json(403, {})
         if self.path == "/internal/routes/shanghai":
-            return self.send_json(200, dict(routeId="shanghai", cityCode="SH", distanceMeters=5000,
-                                            durationSeconds=600))
+            return self.send_json(
+                200,
+                dict(routeId="shanghai", cityCode="SH", distanceMeters=5000, durationSeconds=600),
+            )
         if self.path == "/internal/cities/XIAN/occupancy":
             probe = self.server.occupancy
             probe.entered.set()
@@ -79,7 +82,11 @@ def call(worker, role, path, body=None, method=None):
         response = error
     with response:
         payload = response.read()
-        return Reply(response.status, json.loads(payload) if payload else None, round((time.monotonic() - start)*1000))
+        return Reply(
+            response.status,
+            json.loads(payload) if payload else None,
+            round((time.monotonic() - start) * 1000),
+        )
 
 
 def city(worker, enabled, code="XIAN"):
@@ -87,15 +94,34 @@ def city(worker, enabled, code="XIAN"):
 
 
 def quote(worker, code):
-    return call(worker, "PASSENGER", QUOTES, dict(cityCode=code, vehicleType="STANDARD",
-                                                  routeId="demo-route" if code == "XIAN" else "shanghai"))
+    return call(
+        worker,
+        "PASSENGER",
+        QUOTES,
+        dict(
+            cityCode=code,
+            vehicleType="STANDARD",
+            routeId="demo-route" if code == "XIAN" else "shanghai",
+        ),
+    )
 
 
 def seed(worker):
     for code in ("XIAN", "SH"):
         city(worker, True, code).expect(200)
-        call(worker, "ADMIN", "/api/pricing/rules", dict(cityCode=code, vehicleType="STANDARD", baseFen=1000,
-             includedMeters=3000, perKmFen=200, perMinuteFen=10)).expect(200)
+        call(
+            worker,
+            "ADMIN",
+            "/api/pricing/rules",
+            dict(
+                cityCode=code,
+                vehicleType="STANDARD",
+                baseFen=1000,
+                includedMeters=3000,
+                perKmFen=200,
+                perMinuteFen=10,
+            ),
+        ).expect(200)
         quote(worker, code).expect(200)
 
 
@@ -135,8 +161,15 @@ def contention(worker, baseline):
         city(worker, False).expect(409)
         assert not worker.peer.occupancy.entered.is_set(), "An existing reservation should block the check"
         call(worker, "INTERNAL", binding + "?aborted=true", method="DELETE").expect(200)
-    return dict(occupancyDelayMs=2000, stopHttp=stopped.status, stopMs=stopped.ms,
-                sameCityHttp=xian.status, sameCityMs=xian.ms, otherCityHttp=sh.status, otherCityMs=sh.ms)
+    return dict(
+        occupancyDelayMs=2000,
+        stopHttp=stopped.status,
+        stopMs=stopped.ms,
+        sameCityHttp=xian.status,
+        sameCityMs=xian.ms,
+        otherCityHttp=sh.status,
+        otherCityMs=sh.ms,
+    )
 
 
 def late_response(worker):
@@ -146,8 +179,10 @@ def late_response(worker):
         old = worker.peer.occupancy = Occupancy(delay=5)
         first = pool.submit(city, worker, False)
         assert old.entered.wait(8)
-        worker.lab.cli("UPDATE pricing_city_stop_check SET expires_at=NOW(3)-INTERVAL 1 SECOND "
-                       "WHERE city_code='XIAN'", database="pricing")
+        worker.lab.cli(
+            "UPDATE pricing_city_stop_check SET expires_at=NOW(3)-INTERVAL 1 SECOND WHERE city_code='XIAN'",
+            database="pricing",
+        )
         current = worker.peer.occupancy = Occupancy(delay=5, orders=1)
         second = pool.submit(city, worker, False)
         assert current.entered.wait(8), "New stop did not acquire the expired lease"
@@ -181,7 +216,7 @@ def recovery(worker, jar):
     deadline = time.monotonic() + 7
     while quote(worker, "XIAN").status == 409:
         assert time.monotonic() < deadline, "City remained blocked after lease expiry"
-        time.sleep(.2)
+        time.sleep(0.2)
     check_status(worker, "ENABLED")
     quote(worker, "XIAN").expect(200)
     worker.peer.occupancy = Occupancy()
@@ -202,8 +237,15 @@ def verify(root, jar, baseline):
         if not baseline:
             late_response(worker)
             recovery(worker, jar)
-            result["checks"] = ["concurrent-edits", "binding", "occupied", "late-reply",
-                                "timeout", "restart", "unoccupied-stop"]
+            result["checks"] = [
+                "concurrent-edits",
+                "binding",
+                "occupied",
+                "late-reply",
+                "timeout",
+                "restart",
+                "unoccupied-stop",
+            ]
         result["mysql"] = worker.lab.cli("SELECT VERSION()").stdout.decode().strip()
         print(json.dumps(result), flush=True)
         return result

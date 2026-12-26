@@ -33,7 +33,8 @@
   transform: skewX(-9deg);
 }
 
-.xj-brand::before, .xj-brand::after {
+.xj-brand::before,
+.xj-brand::after {
   content: '';
   position: absolute;
   left: 4px;
@@ -57,51 +58,191 @@
 }
 
 /* 业务界面沿用相同的间距和交互节奏，不移动地图图层。 */
-#app :is(.review,.monitor,.workspace,.statement,.wallet-grid) :is(h1,h2) {letter-spacing:0;line-height:1.45}
-#app :is(.review,.monitor,.statement,.workspace) h1 {font-size:20px;font-weight:650}
-#app :is(.review>section,.monitor .split>section,.statement .card,.wallet-grid .card,.workspace .card,.quote .card,.track-page .card,.login .card,.login .entry) {
-  border-radius:16px;border:1px solid var(--ride-rule);box-shadow:var(--ride-shadow);
+#app :is(.review, .monitor, .workspace, .statement, .wallet-grid) :is(h1, h2) {
+  letter-spacing: 0;
+  line-height: 1.45;
 }
-#app :is(.review,.monitor,.workspace,.statement) .toolbar {gap:10px}
-#app .review table tbody th {background:transparent;color:var(--rh-text-1);font-size:14px}
-#app .review table tbody tr:is(:hover,:focus-within) th {background:#fff8f4}
-#app .review table .actions button:not(.primary,.danger):hover:enabled {color:var(--ride-accent);border-color:#edc0b1;background:#fff5f1}
-#app .monitor .summary {border-radius:16px;box-shadow:var(--ride-shadow)}
-#app .monitor .summary dd {font-variant-numeric:tabular-nums}
-#app .monitor .track span {transition:width .38s var(--ride-ease)}
-#app .monitor .summary>div:has(dd):hover {background:#fff8f4}
-#app .monitor .summary>div {transition:background .2s}
-#app :is(.passenger .plan,.road-view .controls) {scrollbar-width:thin;scrollbar-color:#dcdad5 transparent}
-#app .passenger :is(.ticket,.shortcuts,.trip-info),#app .road-view :is(.nav-card,.order-tips,.summary) {border-radius:14px}
-#app .passenger #active-order {border-left:3px solid var(--rh-primary);box-shadow:var(--ride-shadow)}
-#app .passenger .plan .stop:hover:enabled,#app .road-view :is(.city,.balance):hover:enabled {background:var(--rh-primary-weak);color:var(--rh-primary-press)}
-#app .passenger .swap svg {transition:rotate .32s var(--ride-ease)}
-#app .passenger .swap:hover:enabled svg {rotate:180deg}
-#app #fare-comparison .choices label {border-radius:12px}
-#app #fare-comparison .choices label.chosen {box-shadow:inset 0 0 0 1px var(--rh-primary)}
-#app .road-view .controls .heading .title svg,#app .road-view .nav-title svg {color:var(--rh-primary)}
-#app .road-view .daily {font-variant-numeric:tabular-nums}
-#app .road-view .dock--active {border-color:#efcbbc}
-#app .cities .city-list__item--active {box-shadow:inset 3px 0 var(--rh-primary);border-color:#e5b6aa}
-#app .cities .choices label {transition:background-color .18s,border-color .18s}
-#app .wallet-grid .account-sum {border-radius:15px}
-#app .wallet-grid .account-toggle[aria-expanded=true],#app .workspace .cities [aria-current=true] {background:var(--rh-primary-weak);color:var(--rh-primary-press)}
-#app .statement .amounts {font-variant-numeric:tabular-nums}
-#app .payment-panel .outcome {border-left:3px solid currentColor;padding-left:12px}
-@media(prefers-reduced-motion:no-preference){
-  #app :is(.review,.monitor,.statement,.workspace,.wallet-grid,.quote,.cities,.login,.track-page,.passenger .plan,.road-view .controls,.realtime) {animation:ride-appear .24s ease-out}
-  #app :is(.monitor .summary dd,.review .review-state,.background-list,.dock__order,.payment-follow-up,.settlement,.statement .amounts,.wallet-grid .withdrawals,.payment-panel .outcome,.passenger .amount,.passenger .estimate) {animation:ride-rise .25s var(--ride-ease)}
-  #app :is(.current .dot,.near-target .dot) {animation:ride-ring 1.15s ease-out 2}
-  #app :is(.done .dot,.city-list__item--active .city-list__check,.cities .choices .active,.payment-panel .state) {animation:ride-check .3s var(--ride-ease)}
-  #app :is(.monitor .summary[aria-busy=true] dd,.dock [aria-busy=true]) {
-    background:linear-gradient(105deg,#f5f3ef 25%,#fff 48%,#f5f3ef 68%) 100% 0/200% 100%;
-    animation:ride-glint 1.4s linear infinite;border-radius:8px;
+#app :is(.review, .monitor, .statement, .workspace) h1 {
+  font-size: 20px;
+  font-weight: 650;
+}
+#app
+  :is(
+    .review > section,
+    .monitor .split > section,
+    .statement .card,
+    .wallet-grid .card,
+    .workspace .card,
+    .quote .card,
+    .track-page .card,
+    .login .card,
+    .login .entry
+  ) {
+  border-radius: 16px;
+  border: 1px solid var(--ride-rule);
+  box-shadow: var(--ride-shadow);
+}
+#app :is(.review, .monitor, .workspace, .statement) .toolbar {
+  gap: 10px;
+}
+#app .review table tbody th {
+  background: transparent;
+  color: var(--rh-text-1);
+  font-size: 14px;
+}
+#app .review table tbody tr:is(:hover, :focus-within) th {
+  background: #fff8f4;
+}
+#app .review table .actions button:not(.primary, .danger):hover:enabled {
+  color: var(--ride-accent);
+  border-color: #edc0b1;
+  background: #fff5f1;
+}
+#app .monitor .summary {
+  border-radius: 16px;
+  box-shadow: var(--ride-shadow);
+}
+#app .monitor .summary dd {
+  font-variant-numeric: tabular-nums;
+}
+#app .monitor .track span {
+  transition: width 0.38s var(--ride-ease);
+}
+#app .monitor .summary > div:has(dd):hover {
+  background: #fff8f4;
+}
+#app .monitor .summary > div {
+  transition: background 0.2s;
+}
+#app :is(.passenger .plan, .road-view .controls) {
+  scrollbar-width: thin;
+  scrollbar-color: #dcdad5 transparent;
+}
+#app .passenger :is(.ticket, .shortcuts, .trip-info),
+#app .road-view :is(.nav-card, .order-tips, .summary) {
+  border-radius: 14px;
+}
+#app .passenger #active-order {
+  border-left: 3px solid var(--rh-primary);
+  box-shadow: var(--ride-shadow);
+}
+#app .passenger .plan .stop:hover:enabled,
+#app .road-view :is(.city, .balance):hover:enabled {
+  background: var(--rh-primary-weak);
+  color: var(--rh-primary-press);
+}
+#app .passenger .swap svg {
+  transition: rotate 0.32s var(--ride-ease);
+}
+#app .passenger .swap:hover:enabled svg {
+  rotate: 180deg;
+}
+#app #fare-comparison .choices label {
+  border-radius: 12px;
+}
+#app #fare-comparison .choices label.chosen {
+  box-shadow: inset 0 0 0 1px var(--rh-primary);
+}
+#app .road-view .controls .heading .title svg,
+#app .road-view .nav-title svg {
+  color: var(--rh-primary);
+}
+#app .road-view .daily {
+  font-variant-numeric: tabular-nums;
+}
+#app .road-view .dock--active {
+  border-color: #efcbbc;
+}
+#app .cities .city-list__item--active {
+  box-shadow: inset 3px 0 var(--rh-primary);
+  border-color: #e5b6aa;
+}
+#app .cities .choices label {
+  transition:
+    background-color 0.18s,
+    border-color 0.18s;
+}
+#app .wallet-grid .account-sum {
+  border-radius: 15px;
+}
+#app .wallet-grid .account-toggle[aria-expanded='true'],
+#app .workspace .cities [aria-current='true'] {
+  background: var(--rh-primary-weak);
+  color: var(--rh-primary-press);
+}
+#app .statement .amounts {
+  font-variant-numeric: tabular-nums;
+}
+#app .payment-panel .outcome {
+  border-left: 3px solid currentColor;
+  padding-left: 12px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #app
+    :is(
+      .review,
+      .monitor,
+      .statement,
+      .workspace,
+      .wallet-grid,
+      .quote,
+      .cities,
+      .login,
+      .track-page,
+      .passenger .plan,
+      .road-view .controls,
+      .realtime
+    ) {
+    animation: ride-appear 0.24s ease-out;
   }
-  #app .results li:nth-child(-n+6),#app .cities .city-list__item:nth-child(-n+6) {animation:ride-rise .22s var(--ride-ease) backwards}
-  #app :is(.results,.city-list) li:nth-child(2){animation-delay:35ms}
-  #app :is(.results,.city-list) li:nth-child(3){animation-delay:70ms}
-  #app :is(.results,.city-list) li:nth-child(n+4){animation-delay:100ms}
+  #app
+    :is(
+      .monitor .summary dd,
+      .review .review-state,
+      .background-list,
+      .dock__order,
+      .payment-follow-up,
+      .settlement,
+      .statement .amounts,
+      .wallet-grid .withdrawals,
+      .payment-panel .outcome,
+      .passenger .amount,
+      .passenger .estimate
+    ) {
+    animation: ride-rise 0.25s var(--ride-ease);
+  }
+  #app :is(.current .dot, .near-target .dot) {
+    animation: ride-ring 1.15s ease-out 2;
+  }
+  #app :is(.done .dot, .city-list__item--active .city-list__check, .cities .choices .active, .payment-panel .state) {
+    animation: ride-check 0.3s var(--ride-ease);
+  }
+  #app :is(.monitor .summary[aria-busy='true'] dd, .dock [aria-busy='true']) {
+    background: linear-gradient(105deg, #f5f3ef 25%, #fff 48%, #f5f3ef 68%) 100% 0/200% 100%;
+    animation: ride-glint 1.4s linear infinite;
+    border-radius: 8px;
+  }
+  #app .results li:nth-child(-n + 6),
+  #app .cities .city-list__item:nth-child(-n + 6) {
+    animation: ride-rise 0.22s var(--ride-ease) backwards;
+  }
+  #app :is(.results, .city-list) li:nth-child(2) {
+    animation-delay: 35ms;
+  }
+  #app :is(.results, .city-list) li:nth-child(3) {
+    animation-delay: 70ms;
+  }
+  #app :is(.results, .city-list) li:nth-child(n + 4) {
+    animation-delay: 100ms;
+  }
 }
-@media(prefers-reduced-motion:reduce){
-  #app .passenger .swap svg,.rh-sheet-root,.rh-sheet-root .rh-sheet,#app .monitor .track span,#app .monitor .summary>div {transition:none!important;rotate:none!important}
+@media (prefers-reduced-motion: reduce) {
+  #app .passenger .swap svg,
+  .rh-sheet-root,
+  .rh-sheet-root .rh-sheet,
+  #app .monitor .track span,
+  #app .monitor .summary > div {
+    transition: none !important;
+    rotate: none !important;
+  }
 }

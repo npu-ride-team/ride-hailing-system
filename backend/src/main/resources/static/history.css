@@ -68,7 +68,8 @@
   gap: 16px;
   justify-content: flex-end;
 }
-#historyList .row-actions a, #historyContinue {
+#historyList .row-actions a,
+#historyContinue {
   color: var(--pressed);
   font-weight: 600;
 }

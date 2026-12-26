@@ -48,11 +48,20 @@ function fitOverview() {
       return;
     }
     // 只在范围或容器变化时调整，避免订单轮询每次都把乘客拖动后的地图拉回去。
-    const lng = props.markers.map(p => p.lng);
-    const lat = props.markers.map(p => p.lat);
-    for (const point of props.polyline) { lng.push(point[0]); lat.push(point[1]); }
-    const bounds = [el.clientWidth, el.clientHeight, Math.min(...lng), Math.max(...lng),
-      Math.min(...lat), Math.max(...lat)].join(',');
+    const lng = props.markers.map((p) => p.lng);
+    const lat = props.markers.map((p) => p.lat);
+    for (const point of props.polyline) {
+      lng.push(point[0]);
+      lat.push(point[1]);
+    }
+    const bounds = [
+      el.clientWidth,
+      el.clientHeight,
+      Math.min(...lng),
+      Math.max(...lng),
+      Math.min(...lat),
+      Math.max(...lat),
+    ].join(',');
     if (bounds === lastBounds) return;
     const margin = Math.min(80, Math.floor(Math.min(el.clientWidth, el.clientHeight) * 0.26));
     map.setFitView(overlays, true, [margin, margin, margin, margin], 16);
@@ -173,8 +182,10 @@ function renderPolyline() {
     if (props.overview) fitOverview();
     return;
   }
-  const strokeColor = props.overview === 'trace' ? '#32628b'
-    : getComputedStyle(container.value!).getPropertyValue('--rh-primary').trim() || '#c94c36';
+  const strokeColor =
+    props.overview === 'trace'
+      ? '#32628b'
+      : getComputedStyle(container.value!).getPropertyValue('--rh-primary').trim() || '#c94c36';
   if (!polylineObj) {
     polylineObj = new AMap.Polyline({
       path: props.polyline,
@@ -201,8 +212,17 @@ function renderPolyline() {
     <div v-if="failed" class="rh-map__fallback">
       <slot name="fallback" :message="errorText">
         <div class="rh-map__notice" :title="errorText" role="status">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-            stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
             <path d="m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2zm6-2v16m6-14v16" />
           </svg>
           地图暂不可用
@@ -235,7 +255,9 @@ function renderPolyline() {
   padding: 14px;
 }
 @media (max-width: 600px) {
-  .rh-map__fallback { background-position-x: 81%; }
+  .rh-map__fallback {
+    background-position-x: 81%;
+  }
 }
 .rh-map__notice {
   display: flex;
@@ -245,7 +267,7 @@ function renderPolyline() {
   font-size: 12px;
   box-shadow: var(--rh-shadow-card);
   border-radius: var(--rh-radius-s);
-  background: rgba(255,255,255,0.92);
+  background: rgba(255, 255, 255, 0.92);
   color: var(--rh-text-2);
 }
 .rh-map :deep(.rh-marker) {

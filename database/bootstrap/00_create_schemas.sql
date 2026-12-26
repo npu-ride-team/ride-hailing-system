@@ -5,11 +5,10 @@
 --   backend/src/main/resources/schema.sql
 --   backend/src/main/resources/schema-c.sql
 -- 本文件只负责建库、建账号与授权。
+CREATE DATABASE IF NOT EXISTS `ride` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 
-CREATE DATABASE IF NOT EXISTS `ride`
-  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+CREATE USER IF NOT EXISTS 'ride_app' @'%' IDENTIFIED BY 'ride_app_pwd';
 
-CREATE USER IF NOT EXISTS 'ride_app'@'%' IDENTIFIED BY 'ride_app_pwd';
-GRANT ALL PRIVILEGES ON `ride`.* TO 'ride_app'@'%';
+GRANT ALL PRIVILEGES ON `ride`.* TO 'ride_app' @'%';
 
 FLUSH PRIVILEGES;

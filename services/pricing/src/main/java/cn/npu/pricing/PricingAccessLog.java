@@ -6,10 +6,12 @@ import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.LongAdder;
 import java.util.regex.Pattern;
+
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -27,7 +29,7 @@ class PricingAccessLog extends OncePerRequestFilter {
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
-            throws ServletException, IOException {
+        throws ServletException, IOException {
         String supplied = request.getHeader("X-Request-Id");
         String id = supplied != null && SAFE_ID.matcher(supplied).matches() ? supplied : UUID.randomUUID().toString();
         response.setHeader("X-Request-Id", id);
@@ -37,20 +39,28 @@ class PricingAccessLog extends OncePerRequestFilter {
         try {
             chain.doFilter(request, response);
         } finally {
-            long elapsed = TimeUnit.NANOSECONDS.toMicros(System.nanoTime()-started);
+            long elapsed = TimeUnit.NANOSECONDS.toMicros(System.nanoTime() - started);
             Object matched = request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE);
             String route = matched == null ? "unmatched" : matched.toString();
             if ("/api/pricing/quotes".equals(route)) {
                 quoteRequests.increment();
                 quoteMicros.add(elapsed);
             }
-            if (response.getStatus() >= 500) errors.increment();
-            LOG.info("service=pricing requestId={} method={} route={} status={} elapsedMicros={}",
-                    id, request.getMethod(), route, response.getStatus(), elapsed);
-            if (previous == null) MDC.remove("requestId"); else MDC.put("requestId",previous);
+            if (response.getStatus() >= 500) {
+                errors.increment();
+            }
+            LOG.info("service=pricing requestId={} method={} route={} status={} elapsedMicros={}", id,
+                request.getMethod(), route, response.getStatus(), elapsed);
+            if (previous == null) {
+                MDC.remove("requestId");
+            } else {
+                MDC.put("requestId", previous);
+            }
         }
     }
-    Map<String,Long> counters() {
-        return Map.of("quoteRequests",quoteRequests.sum(),"quoteTotalMicros",quoteMicros.sum(),"serverErrors",errors.sum());
+
+    Map<String, Long> counters() {
+        return Map.of("quoteRequests", quoteRequests.sum(), "quoteTotalMicros", quoteMicros.sum(), "serverErrors",
+            errors.sum());
     }
 }

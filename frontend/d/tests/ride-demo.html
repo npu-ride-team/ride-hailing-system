@@ -1,73 +1,159 @@
 <!doctype html>
 <html lang="zh-CN">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>行间 - 西安钟楼到大雁塔</title>
-<style>
-*{box-sizing:border-box}
-body{margin:0;background:#f5f4ef;color:#192e3b;font:16px/1.6 "Microsoft YaHei",sans-serif}
-main{max-width:1520px;margin:auto;padding:3vh 3vw;display:grid;grid-template-columns:280px 1fr;gap:3vw}
-aside{display:flex;flex-direction:column;gap:12px}
-small{color:#15725e;font-weight:700}h1{font-size:24px;line-height:1.4;margin:0}
-p{margin:0;color:#536169;font-size:14px}nav{display:grid;gap:4px;margin:6px 0}
-button{color:inherit;background:none;border:0;font:inherit;cursor:pointer;text-align:left;border-radius:9px;padding:7px 14px}
-button:hover{background:#ebe6db}button[aria-current=true]{color:white;background:#ae3826}
-button span{font:14px monospace;margin-right:14px;opacity:.8}
-section{min-width:0;align-self:center}img{display:block;max-width:100%;max-height:78vh;margin:auto;border-radius:12px;box-shadow:0 6px 26px #192e3b12}
-#note{margin:16px auto;font-size:16px;text-align:center}
-@media(max-width:850px){main{display:block}nav{display:flex;overflow:auto;white-space:nowrap}aside{gap:6px}section{margin-top:18px}}
-</style>
-<main>
-  <aside>
-    <small>行间出行　/　本机联调回放</small>
-    <h1>西安钟楼 → 西安大雁塔</h1>
-    <p>本机隔离订单使用模拟定位与支付<br>使用离线地点和路线数据。</p>
-    <nav aria-label="行程步骤"></nav>
-    <p>点击步骤或按 ← → 切换。点击截图可查看原图。</p>
-  </aside>
-  <section>
-    <a target="_blank" rel="noopener"><img alt=""></a>
-    <p id="note" aria-live="polite"></p>
-  </section>
-</main>
-<script>
-const steps = [
-  ['contract-quote','乘客预估车费','经济型预估里程 5.8 公里，报价 15.60 元。'],
-  ['demo-offer','司机收到首轮邀请','司机初始位置距上车点约 13.3 公里。订单卡上的 5.8 公里是乘客行程预估。'],
-  ['demo-accepted','接单并前往上车点','司机确认接单，随后将测试设备的位置更新到西安钟楼。'],
-  ['demo-too-far','提前送达被拒绝','刚接到乘客，距终点还有 5,042 米。系统保留行程中状态。'],
-  ['unified-driver-navigation','模拟移动至终点','测试浏览器沿途上报位置，进入终点 200 米范围后再确认送达。'],
-  ['demo-settlement','司机核对账单','计费里程 5.04 公里。起步 10 元含 3 公里，超出 2.04 公里计 4.08 元。'],
-  ['demo-paid','乘客模拟支付','乘客确认支付 14.08 元，全程没有真实扣款。'],
-  ['demo-history-rider','乘客订单记录','乘客端显示已支付。可核对报价、实际里程和最终账单。'],
-  ['demo-history-driver','司机行程记录','司机端同一订单的支付结果和金额与乘客端一致。'],
-  ['demo-history-admin','管理端核对','三端均已核对完成，模拟支付 14.08 元。']
-]
-let current = 0
-const nav = document.querySelector('nav')
-function show(i) {
-  current = Math.max(0,Math.min(i,steps.length-1))
-  const [name,title,caption] = steps[current]
-  const img = document.querySelector('img')
-  img.src = name + '.png'
-  img.alt = title
-  img.parentNode.href = img.src
-  document.getElementById('note').textContent = caption
-  Array.from(nav.children).forEach((b,n)=>b.setAttribute('aria-current',n===current))
-  nav.children[current].scrollIntoView({block:'nearest',inline:'nearest'})
-}
-steps.forEach(([,title],i)=>{
-  const button = document.createElement('button')
-  const n = document.createElement('span')
-  n.textContent = String(i+1).padStart(2,'0')
-  button.append(n,title)
-  button.onclick = ()=>show(i)
-  nav.append(button)
-})
-document.addEventListener('keydown', e=>{
-  if(e.key==='ArrowRight') show(current+1)
-  if(e.key==='ArrowLeft') show(current-1)
-})
-show(0)
-</script>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>行间 - 西安钟楼到大雁塔</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #f5f4ef;
+      color: #192e3b;
+      font:
+        16px/1.6 'Microsoft YaHei',
+        sans-serif;
+    }
+    main {
+      max-width: 1520px;
+      margin: auto;
+      padding: 3vh 3vw;
+      display: grid;
+      grid-template-columns: 280px 1fr;
+      gap: 3vw;
+    }
+    aside {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    small {
+      color: #15725e;
+      font-weight: 700;
+    }
+    h1 {
+      font-size: 24px;
+      line-height: 1.4;
+      margin: 0;
+    }
+    p {
+      margin: 0;
+      color: #536169;
+      font-size: 14px;
+    }
+    nav {
+      display: grid;
+      gap: 4px;
+      margin: 6px 0;
+    }
+    button {
+      color: inherit;
+      background: none;
+      border: 0;
+      font: inherit;
+      cursor: pointer;
+      text-align: left;
+      border-radius: 9px;
+      padding: 7px 14px;
+    }
+    button:hover {
+      background: #ebe6db;
+    }
+    button[aria-current='true'] {
+      color: white;
+      background: #ae3826;
+    }
+    button span {
+      font: 14px monospace;
+      margin-right: 14px;
+      opacity: 0.8;
+    }
+    section {
+      min-width: 0;
+      align-self: center;
+    }
+    img {
+      display: block;
+      max-width: 100%;
+      max-height: 78vh;
+      margin: auto;
+      border-radius: 12px;
+      box-shadow: 0 6px 26px #192e3b12;
+    }
+    #note {
+      margin: 16px auto;
+      font-size: 16px;
+      text-align: center;
+    }
+    @media (max-width: 850px) {
+      main {
+        display: block;
+      }
+      nav {
+        display: flex;
+        overflow: auto;
+        white-space: nowrap;
+      }
+      aside {
+        gap: 6px;
+      }
+      section {
+        margin-top: 18px;
+      }
+    }
+  </style>
+  <main>
+    <aside>
+      <small>行间出行　/　本机联调回放</small>
+      <h1>西安钟楼 → 西安大雁塔</h1>
+      <p>本机隔离订单使用模拟定位与支付<br />使用离线地点和路线数据。</p>
+      <nav aria-label="行程步骤"></nav>
+      <p>点击步骤或按 ← → 切换。点击截图可查看原图。</p>
+    </aside>
+    <section>
+      <a target="_blank" rel="noopener"><img alt="" /></a>
+      <p id="note" aria-live="polite"></p>
+    </section>
+  </main>
+  <script>
+    const steps = [
+      ['contract-quote', '乘客预估车费', '经济型预估里程 5.8 公里，报价 15.60 元。'],
+      ['demo-offer', '司机收到首轮邀请', '司机初始位置距上车点约 13.3 公里。订单卡上的 5.8 公里是乘客行程预估。'],
+      ['demo-accepted', '接单并前往上车点', '司机确认接单，随后将测试设备的位置更新到西安钟楼。'],
+      ['demo-too-far', '提前送达被拒绝', '刚接到乘客，距终点还有 5,042 米。系统保留行程中状态。'],
+      ['unified-driver-navigation', '模拟移动至终点', '测试浏览器沿途上报位置，进入终点 200 米范围后再确认送达。'],
+      ['demo-settlement', '司机核对账单', '计费里程 5.04 公里。起步 10 元含 3 公里，超出 2.04 公里计 4.08 元。'],
+      ['demo-paid', '乘客模拟支付', '乘客确认支付 14.08 元，全程没有真实扣款。'],
+      ['demo-history-rider', '乘客订单记录', '乘客端显示已支付。可核对报价、实际里程和最终账单。'],
+      ['demo-history-driver', '司机行程记录', '司机端同一订单的支付结果和金额与乘客端一致。'],
+      ['demo-history-admin', '管理端核对', '三端均已核对完成，模拟支付 14.08 元。'],
+    ];
+    let current = 0;
+    const nav = document.querySelector('nav');
+    function show(i) {
+      current = Math.max(0, Math.min(i, steps.length - 1));
+      const [name, title, caption] = steps[current];
+      const img = document.querySelector('img');
+      img.src = name + '.png';
+      img.alt = title;
+      img.parentNode.href = img.src;
+      document.getElementById('note').textContent = caption;
+      Array.from(nav.children).forEach((b, n) => b.setAttribute('aria-current', n === current));
+      nav.children[current].scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+    steps.forEach(([, title], i) => {
+      const button = document.createElement('button');
+      const n = document.createElement('span');
+      n.textContent = String(i + 1).padStart(2, '0');
+      button.append(n, title);
+      button.onclick = () => show(i);
+      nav.append(button);
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight') show(current + 1);
+      if (e.key === 'ArrowLeft') show(current - 1);
+    });
+    show(0);
+  </script>
 </html>

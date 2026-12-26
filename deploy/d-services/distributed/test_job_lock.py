@@ -1,4 +1,5 @@
 """Exercise the real external scheduler boundary on two payment JVMs sharing disposable MySQL 8."""
+
 import concurrent.futures
 import json
 import os
@@ -42,7 +43,7 @@ def await_owner(lab, name, pending):
             return owner
         if pending is not None and pending.done():
             raise AssertionError(f"Job finished outside the expected lock: {pending.result()}")
-        time.sleep(.1)
+        time.sleep(0.1)
     raise AssertionError("Could not observe named lock " + name)
 
 
@@ -50,10 +51,24 @@ def await_owner(lab, name, pending):
 def pause_delivery(lab):
     # A separate, private SQL session blocks the first worker's SELECT after it acquires the job lock.
     # A second lock signals readiness so this test does not depend on a sleep or a tight network race.
-    args = ["mysql", "--no-defaults", "--protocol=TCP", "-h127.0.0.1", f"-P{lab.port}",
-            "-uroot", "--batch", "--unbuffered", "payment"]
-    with subprocess.Popen(args, env=dict(os.environ, MYSQL_PWD=lab.password), stdin=subprocess.PIPE,
-                          stdout=subprocess.DEVNULL, creationflags=HIDDEN) as barrier:
+    args = [
+        "mysql",
+        "--no-defaults",
+        "--protocol=TCP",
+        "-h127.0.0.1",
+        f"-P{lab.port}",
+        "-uroot",
+        "--batch",
+        "--unbuffered",
+        "payment",
+    ]
+    with subprocess.Popen(
+        args,
+        env=dict(os.environ, MYSQL_PWD=lab.password),
+        stdin=subprocess.PIPE,
+        stdout=subprocess.DEVNULL,
+        creationflags=HIDDEN,
+    ) as barrier:
         try:
             barrier.stdin.write(b"LOCK TABLES fund_events WRITE; SELECT GET_LOCK('d-lock-barrier',0);\n")
             barrier.stdin.flush()
@@ -83,20 +98,27 @@ def verify(directory):
         lab = first.lab
         lab.start()
         second.lab = lab
-        with patch.dict(os.environ, FUNDS_EXTERNAL_JOBS="true", FUNDS_CHANNEL_POLL="true",
-                        JAVA_TOOL_OPTIONS="-XX:ActiveProcessorCount=2 -XX:+UseSerialGC"):
+        with patch.dict(
+            os.environ,
+            FUNDS_EXTERNAL_JOBS="true",
+            FUNDS_CHANNEL_POLL="true",
+            JAVA_TOOL_OPTIONS="-XX:ActiveProcessorCount=2 -XX:+UseSerialGC",
+        ):
             for worker in workers:
                 worker.start("payment")
 
         # Match LabJobs' unsigned Java String.hashCode for the disposable schema.
         schema_hash = 0
         for c in "payment":
-            schema_hash = (31 * schema_hash + ord(c)) & 0xffffffff
+            schema_hash = (31 * schema_hash + ord(c)) & 0xFFFFFFFF
         name = f"ride-d-{schema_hash}-retry"
-        lab.cli("""INSERT INTO fund_events
+        lab.cli(
+            """INSERT INTO fund_events
                 (event_id,event_type,order_id,payment_id,amount_fen,created_at,state,next_attempt)
                 VALUES ('lock-probe','PAYMENT_SUCCEEDED',42,'lab-payment',2000,
-                        CURRENT_TIMESTAMP(3),'READY',CURRENT_TIMESTAMP(3))""", database="payment")
+                        CURRENT_TIMESTAMP(3),'READY',CURRENT_TIMESTAMP(3))""",
+            database="payment",
+        )
 
         with concurrent.futures.ThreadPoolExecutor(1) as pool:
             with pause_delivery(lab):
@@ -120,11 +142,15 @@ def verify(directory):
         assert invoke(second, "retry") is True
         assert invoke(second, "reconcile") is True
         assert first.state.deliveries == {"lock-probe": 1} and not second.state.deliveries
-        assert lab.cli("SELECT state FROM fund_events WHERE event_id='lock-probe'",
-                       database="payment").stdout.strip() == b"SENT"
+        assert (
+            lab.cli("SELECT state FROM fund_events WHERE event_id='lock-probe'", database="payment").stdout.strip()
+            == b"SENT"
+        )
         version = lab.cli("SELECT VERSION()").stdout.decode().strip()
-        print(f"MySQL {version}, two JVMs: one delivery, competing retry skipped, separate followup allowed, "
-              "job lock released after success and injected SQL failure, second replica recovered.")
+        print(
+            f"MySQL {version}, two JVMs: one delivery, competing retry skipped, separate followup allowed, "
+            "job lock released after success and injected SQL failure, second replica recovered."
+        )
     finally:
         for worker in reversed(workers):
             if worker is not workers[0]:

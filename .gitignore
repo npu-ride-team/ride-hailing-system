@@ -63,12 +63,16 @@ output/
 # --- IDE / 工具 ---
 .idea/
 *.iml
-.vscode/
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
 .codex/
 .agents/
 .aws/
 __pycache__/
 services/pricing/.jqwik-database
+.style-tools/
+.ruff_cache/
 
 # --- 操作系统 ---
 .DS_Store

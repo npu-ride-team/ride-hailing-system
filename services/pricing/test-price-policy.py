@@ -1,4 +1,5 @@
 """Use a temporary MySQL, a real pricing JVM and the local identity/order/route fixtures."""
+
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import sys
@@ -14,15 +15,29 @@ P = "/pricing/api/pricing"
 def verify(stack):
     stack.seed()
     now = datetime.now(timezone(timedelta(hours=8)))
-    rate = dict(cityCode="XIAN", vehicleType="STANDARD", baseFen=1100, includedMeters=3000,
-                perKmFen=200, perMinuteFen=10)
-    calendar = dict(nightStart=(now.hour - 1) % 24, nightEnd=(now.hour + 2) % 24, nightFen=200,
-                    holidayDates=[str(now.date()), str(now.date() + timedelta(days=1))], holidayFen=300)
+    rate = dict(
+        cityCode="XIAN",
+        vehicleType="STANDARD",
+        baseFen=1100,
+        includedMeters=3000,
+        perKmFen=200,
+        perMinuteFen=10,
+    )
+    calendar = dict(
+        nightStart=(now.hour - 1) % 24,
+        nightEnd=(now.hour + 2) % 24,
+        nightFen=200,
+        holidayDates=[str(now.date()), str(now.date() + timedelta(days=1))],
+        holidayFen=300,
+    )
     draft = dict(rate=rate, schedule=calendar, effectiveAt=None)
     route = dict(cityCode="XIAN", vehicleType="STANDARD", routeId="demo-route")
     path = P + "/policies"
-    compare = stack.call("ADMIN", path + "/simulate", dict(candidate=draft, at=now.isoformat(),
-                                                         distanceMeters=5000, durationSeconds=600))
+    compare = stack.call(
+        "ADMIN",
+        path + "/simulate",
+        dict(candidate=draft, at=now.isoformat(), distanceMeters=5000, durationSeconds=600),
+    )
     assert compare["changeFen"] == 600 and compare["proposed"]["amountFen"] == 2100
     item = stack.call("ADMIN", path, draft)
     change = path + "/" + item["id"] + "/"
@@ -35,7 +50,12 @@ def verify(stack):
     assert stack.call("ADMIN", change + "WITHDRAW", method="POST")["state"] == "WITHDRAWN"
     assert stack.call("PASSENGER", P + "/quotes", route)["amountFen"] == 1500
     bill = stack.call("DRIVER", f"{P}/orders/{order}/bill", method="POST")
-    assert (bill["nightFen"], bill["holidayFen"], bill["amountFen"], bill["ruleVersion"]) == (200, 300, 2600, 2)
+    assert (bill["nightFen"], bill["holidayFen"], bill["amountFen"], bill["ruleVersion"]) == (
+        200,
+        300,
+        2600,
+        2,
+    )
     print("MySQL: projected 1500 -> 2100 fen, quote matched. After withdrawal, new quote 1500, original bill 2600.")
 
 
