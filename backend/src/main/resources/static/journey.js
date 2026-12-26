@@ -79,18 +79,25 @@ desk.start(async user=>{
   byId('refresh').onclick=()=>location.reload();
   const data=await api(base);
   order=data.order;
-  byId('title').textContent='行程 #'+id+' · '+states[order.status];
+  byId('workspace').dataset.status=order.status;
+  byId('title').replaceChildren(el('span','行程 #'+id),el('span',states[order.status]||order.status,'j-status'));
   const summary=byId('summary');
-  summary.append(el('h2',order.origin_name+' → '+order.destination_name),
-    el('p',[order.city,date(order.created_at),order.bill_id?'账单 '+money(order.amount):'预估 '+money(order.amount)].join('　'),'muted'));
+  const route=el('h2',null,'j-route');
+  route.append(el('span',order.origin_name),el('span','→','j-arrow'),el('span',order.destination_name));
+  const meta=el('div',null,'j-meta');
+  meta.append(el('span',order.city,'j-pill'),el('span',date(order.created_at)),
+    el('span',(order.bill_id?'账单 ':'预估 ')+money(order.amount),'j-amount'));
+  summary.append(route,meta);
   const calc=data.calculation;
   if(calc) summary.append(el('p','规则 V'+calc.ruleVersion+' · '+calc.distance+' 公里 / '+calc.minutes+' 分钟 · 起步 '+money(calc.base)+
     ' + 里程 '+money(calc.mileage)+' + 时长 '+money(calc.time)+' = '+money(calc.total)+
-    (Number(calc.total)!==Number(order.amount)?'　核对后应付 '+money(order.amount):'')));
-  if(data.cancellation.length)summary.append(el('p','取消费用 ¥0.00 · '+(data.cancellation[0].reason||'未填写原因')));
+    (Number(calc.total)!==Number(order.amount)?'　核对后应付 '+money(order.amount):''),'j-calc'));
+  if(data.cancellation.length)summary.append(el('p','取消费用 ¥0.00 · '+(data.cancellation[0].reason||'未填写原因'),'j-cancel-note'));
   for(const p of data.parties) {
     const row=desk.entry(labels[p.role]+' · '+p.display_name,
       [p.username,p.real_name,p.phone,p.plate_no,p.vehicle_info,types[p.vehicle_type]].filter(Boolean).join(' · '));
+    row.dataset.role=p.role||'';
+    if(!p.avatar_id)row.prepend(el('span',p.role==='DRIVER'?'司':'乘','j-monogram'));
     byId('parties').append(row);
     void avatar(p,row).catch(()=>{});
   }
@@ -134,23 +141,44 @@ desk.start(async user=>{
     if(admin && item.state==='OPEN')row.append(resolve(item));
     byId('cases').append(row,el('hr'));
   }
-  const report=byId('report');
-  report.hidden=admin || order.status==='WAITING';
-  if(!report.hidden){
-    for(const [key,title] of Object.entries(desk.cases)) {
-      if(key==='BILL' && !order.bill_id || key==='INCIDENT' && !data.canChat)continue;
-      report.elements.category.add(new Option(title,key));
-    }
+  const report=byId('report'), reportPanel=byId('reportPanel');
+  let categories=0;
+  for(const [key,title] of Object.entries(desk.cases)) {
+    if(key==='BILL' && !order.bill_id || key==='INCIDENT' && !data.canChat)continue;
+    report.elements.category.add(new Option(title,key));
+    categories++;
+  }
+  const canReport=!admin && order.status!=='WAITING' && categories>0;
+  reportPanel.hidden=!canReport;
+  byId('reportShortcut').hidden=!canReport;
+  if(canReport){
+    const preferred=['INCIDENT','COMPLAINT','BILL','APPEAL'].find(k=>report.elements.category.querySelector('option[value="'+k+'"]'));
+    if(preferred)report.elements.category.value=preferred;
     form(report,f=>post('/cases',f));
-  } else if(!data.cases.length)byId('casePanel').hidden=true;
+    byId('reportShortcut').onclick=()=>{
+      reportPanel.scrollIntoView({behavior:'smooth',block:'center'});
+      reportPanel.classList.remove('j-flash');
+      void reportPanel.offsetWidth;
+      reportPanel.classList.add('j-flash');
+      report.elements.note.focus({preventScroll:true});
+    };
+  }
+  if(!data.cases.length){
+    if(admin)byId('cases').append(el('p','本单暂无问题或异常上报记录。','j-empty'));
+    else byId('casePanel').hidden=true;
+  }
+  const panels=[...document.querySelectorAll('.j-panels > article')];
+  document.querySelector('.j-split').classList.toggle('j-single',!panels.some(panel=>!panel.hidden));
+  const eventList=byId('events');
   for(const event of data.events) {
     const item=el('li');
     item.append(el('time',date(event.created_at)),el('strong',actions[event.action]||event.action));
     const actor=[labels[event.actor_role],event.actor_name].filter(Boolean).join(' ');
     const transition=[states[event.previous_state],states[event.current_state]].filter(Boolean).join(' → ');
     item.append(el('p',[actor,transition,event.note].filter(Boolean).join(' · '),'muted'));
-    byId('events').append(item);
+    eventList.append(item);
   }
+  byId('eventCount').textContent=data.events.length+' 条记录';
   if(data.canChat || order.status==='IN_PROGRESS') {
     await refreshLive();
     setInterval(refreshLive,5000);
