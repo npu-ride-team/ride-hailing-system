@@ -30,7 +30,7 @@
 .mail-tabs {position:relative;background:#f4f4f2;padding:4px;border-radius:12px;margin-right:auto;isolation:isolate}
 .mail-tabs::before {content:"";position:absolute;inset:4px auto 4px 4px;width:calc(50% - 4px);border-radius:9px;background:white;box-shadow:0 1px 5px #1f2f421a;z-index:-1;transition:transform .26s cubic-bezier(.22,1,.36,1)}
 .mail-tabs:has(#unreadMail[aria-pressed=true])::before {transform:translateX(100%)}
-.mail-tabs button {width:96px;padding:0;font-weight:600}
+.mail-tabs button {width:96px;padding:0;font-weight:600;white-space:nowrap}
 .mail-tabs button[aria-pressed=true] {color:var(--pressed)}
 #mailCount {background:#fae0d6;color:#a73620;font:600 12px/20px system-ui;min-width:20px;padding:0 5px;border-radius:12px}
 .inbox #letters {padding:0;margin:0;list-style:none}
@@ -86,7 +86,11 @@
   .mail-row+.mail-row:before {left:56px}
 }
 @media(max-width:400px){.inbox #readAll svg {display:none}}
-@media(max-width:355px){.mail-tabs button {width:60px}.inbox #refreshMail {padding:0 3px}}
+@media(max-width:355px){
+  .mail-tabs button {width:61px}
+  #mailCount {font-size:11px;padding:0 3px}
+  .inbox #refreshMail {padding:0 3px}
+}
 @media(prefers-reduced-motion:reduce){
   .mailbox *,.mailbox *::before {transition:none!important;animation:none!important}
   .mail-row:hover .mail-icon,.mail-row a:hover svg,.mailbox button:active:enabled {transform:none}
