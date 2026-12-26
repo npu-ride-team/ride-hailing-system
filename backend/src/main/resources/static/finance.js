@@ -4,9 +4,10 @@ const paymentForm = $('paymentForm');
 const pay = paymentForm.querySelector('[type=submit]');
 const orderInput = paymentForm.elements.orderId;
 let user;
-const node = (tag, text) => {
+const node = (tag, text, cls) => {
   const n = document.createElement(tag);
   if (text !== undefined) n.textContent = text;
+  if (cls) n.className = cls;
   return n;
 };
 
@@ -387,25 +388,57 @@ async function orderFunds(orderId) {
     $('refundForm').elements.orderId.value = orderId;
   }
   if (!payments.length) {
-    $('orderFunds').textContent = '订单 #' + orderId + ' 暂无支付记录';
+    $('orderFunds').append(node('p', '订单 #' + orderId + ' 暂无支付记录', 'funds-empty'));
   } else {
     const bill = await api('/finance/orders/' + orderId + '/checkout');
     if (revision !== lookupRevision) throw new DOMException('订单已切换', 'AbortError');
-    const status =
-      '订单 #' + orderId + ' · ' + ui.money(bill.amount) + ' · 支付' + labels[bill.status];
-    $('orderFunds').textContent =
-      bill.status === 'SUCCESS'
-        ? status + ' · 已退 ' + ui.money(bill.refunded) + ' · 可退 ' + ui.money(bill.refundable) +
-          (bill.pendingRefund ? ' · 在途 ' + ui.money(bill.pendingRefund) : '')
-        : status + (bill.paymentId ? ' · 支付编号 ' + bill.paymentId : '');
-    for (const refund of refunds) {
-      const row = node('span', (refund.status === 'PENDING' ? '退款处理中' : '退款' + labels[refund.status]) +
-        ' · ' + ui.money(refund.amount) + (refund.responsibility ? ' · 责任方 ' + labels[refund.responsibility] : '') +
-        (refund.note ? ' · ' + refund.note : ''));
-      if (user.role === 'ADMIN' && refund.status === 'PENDING')
-        row.append(action('核对退款', () => openReview('refundReview', refund.id)));
-      $('orderFunds').append(node('br'), row);
+    const panel = node('div', null, 'funds-panel');
+    const head = node('div', null, 'funds-head');
+    const state = node('span', '支付' + labels[bill.status], 'funds-state');
+    state.dataset.status = bill.status || '';
+    head.append(
+      node('span', '订单 #' + orderId, 'funds-tag'),
+      node('strong', ui.money(bill.amount), 'funds-amount'),
+      state,
+    );
+    panel.append(head);
+    if (bill.status === 'SUCCESS') {
+      const metrics = node('div', null, 'funds-metrics');
+      const metric = (label, value) => {
+        const item = node('span', null, 'funds-metric');
+        item.append(node('span', label + ' ', 'funds-metric-label'), node('strong', value, 'funds-metric-value'));
+        return item;
+      };
+      metrics.append(metric('已退', ui.money(bill.refunded)), metric('可退', ui.money(bill.refundable)));
+      if (bill.pendingRefund) metrics.append(metric('在途', ui.money(bill.pendingRefund)));
+      panel.append(metrics);
+    } else if (bill.paymentId) {
+      const meta = node('p', null, 'funds-meta');
+      meta.append('支付编号 ', node('code', bill.paymentId));
+      panel.append(meta);
     }
+    if (refunds.length) {
+      const list = node('ul', null, 'funds-refunds');
+      for (const refund of refunds) {
+        const item = node('li', null, 'funds-refund');
+        const body = node('div', null, 'funds-refund-text');
+        const title = node('div', null, 'funds-refund-title');
+        const stateText = refund.status === 'PENDING' ? '退款处理中' : '退款' + (labels[refund.status] || refund.status);
+        title.append(node('strong', stateText), node('span', ui.money(refund.amount), 'funds-refund-amount'));
+        body.append(title);
+        const detail = [
+          refund.responsibility ? '责任方 ' + labels[refund.responsibility] : '',
+          refund.note || '',
+        ].filter(Boolean).join('，');
+        if (detail) body.append(node('span', detail, 'funds-refund-detail'));
+        item.append(body);
+        if (user.role === 'ADMIN' && refund.status === 'PENDING')
+          item.append(action('核对退款', () => openReview('refundReview', refund.id)));
+        list.append(item);
+      }
+      panel.append(list);
+    }
+    $('orderFunds').append(panel);
   }
   return { payments, refunds };
 }
