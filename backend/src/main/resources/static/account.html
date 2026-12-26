@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>个人中心 - 行间</title>
     <link rel="stylesheet" href="/app.css?v=20261221b" />
-    <link rel="stylesheet" href="/account.css?v=20261221b" />
+    <link rel="stylesheet" href="/account.css?v=avatar4" />
     <link rel="stylesheet" href="/personal.css" />
     <link rel="stylesheet" href="/travel.css" />
   </head>
@@ -36,6 +36,10 @@
             <div id="motto"></div><a id="worn" hidden href="#medals"></a>
           </div>
         </header>
+        <div id="avatarFeedback" hidden>
+          <span id="avatarStatus" role="status"></span>
+          <button type="button" class="ink-link" id="avatarRetry" hidden>重新加载头像</button>
+        </div>
         <a class="personal-strip" id="summaryStrip" hidden href="#footprints" aria-label="查看行程统计"></a>
         <label class="mobile-menu">个人中心<select id="menuSelect"></select></label>
         <div class="settings-layout">
@@ -251,7 +255,8 @@
               <h2>个人资料</h2>
               <div class="portrait-library"
                 ><span>行间头像</span><div id="portraits"></div
-                ><button type="button" class="ink-link" id="customPhoto">上传照片</button></div
+                ><button type="button" class="ink-link" id="customPhoto">上传照片</button
+                ><small class="muted">JPG 或 PNG，最大 2 MB</small></div
               >
               <form id="profileForm" novalidate method="post">
                 <div class="field">
@@ -418,24 +423,38 @@
             ><button value="cancel" formnovalidate class="secondary">取消</button></form
           ></dialog
         >
-        <dialog id="cropper">
-          <h2>裁剪头像</h2>
-          <canvas id="preview" width="384" height="384"></canvas>
-          <label>缩放<input type="range" id="zoom" min="1" max="4" step="0.02" value="1" /></label>
-          <label>左右<input type="range" id="horizontal" min="-1" max="1" step="0.01" value="0" /></label>
-          <label>上下<input type="range" id="vertical" min="-1" max="1" step="0.01" value="0" /></label>
-          <p class="hint">仅支持 2 MB 以内的 JPG、PNG</p>
-          <button type="button" id="closeCrop" class="secondary">取消</button>
-          <button type="button" id="upload">保存头像</button>
+        <dialog id="cropper" aria-labelledby="cropTitle" aria-describedby="cropHint">
+          <div class="crop-heading">
+            <h2 id="cropTitle">裁剪头像</h2>
+            <button type="button" class="ink-link" id="resetCrop">重置</button>
+          </div>
+          <p id="cropHint">拖动照片或调整滑块，圆框内是头像显示区域。</p>
+          <div class="crop-frame">
+            <canvas id="preview" width="384" height="384" aria-label="头像裁剪预览"></canvas>
+          </div>
+          <div class="crop-controls">
+            <label for="zoom">缩放</label>
+            <input type="range" id="zoom" min="1" max="4" step="0.02" value="1" />
+            <output for="zoom" id="zoomValue">100%</output>
+            <label for="horizontal">左右</label>
+            <input type="range" id="horizontal" min="-1" max="1" step="0.01" value="0" />
+            <label for="vertical">上下</label>
+            <input type="range" id="vertical" min="-1" max="1" step="0.01" value="0" />
+          </div>
+          <p role="alert" id="cropStatus"></p>
+          <div class="crop-actions">
+            <button type="button" id="closeCrop" class="secondary">取消</button>
+            <button type="button" id="upload">保存头像</button>
+          </div>
         </dialog>
       </section>
     </main>
-    <script src="/ui.js?v=20261221b"></script>
+    <script src="/ui.js?v=avatar4"></script>
     <script src="/account-fields.js?v=20261221b"></script>
     <script src="/phone.js?v=20261221b"></script>
-    <script src="/account-avatar.js?v=20261221b"></script>
+    <script src="/account-avatar.js?v=avatar4"></script>
     <script src="/travel.js"></script>
-    <script src="/personal.js"></script>
+    <script src="/personal.js?v=avatar4"></script>
     <script src="/account.js?v=20261226c"></script>
   </body>
 </html>

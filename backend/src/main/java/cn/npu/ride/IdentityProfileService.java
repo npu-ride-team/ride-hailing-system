@@ -6,6 +6,7 @@ import java.util.ResourceBundle;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import cn.npu.ride.IdentityController.Contact;
@@ -89,13 +90,15 @@ public class IdentityProfileService {
         return profile(admin.id());
     }
 
-    @Transactional
+    // Read the committed profile after waiting for a concurrent upload, including on a no-op retry.
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Profile avatar(String bearer, Photo request) {
         var user = auth.user(bearer);
         ensure(db, user.id());
-        String id = images.save(user.id(), "avatar", request.image());
-        db.update("UPDATE ride_identity SET avatar_id=? WHERE user_id=?", id, user.id());
-        inbox.send(user.id(), message("topic.profile"), message("avatar.updated"), null);
+        images.saveChangedAvatar(user.id(), request.image()).ifPresent(id -> {
+            db.update("UPDATE ride_identity SET avatar_id=? WHERE user_id=?", id, user.id());
+            inbox.send(user.id(), message("topic.profile"), message("avatar.updated"), null);
+        });
         return profile(user.id());
     }
 
