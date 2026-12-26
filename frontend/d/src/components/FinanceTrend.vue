@@ -1,18 +1,18 @@
 <script setup>
-import { onMounted, onBeforeUnmount, ref, watch } from 'vue'
-import { init, use } from 'echarts/core'
-import { LineChart, BarChart } from 'echarts/charts'
-import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
-import { SVGRenderer } from 'echarts/renderers'
+import { onMounted, onBeforeUnmount, ref, watch } from 'vue';
+import { init, use } from 'echarts/core';
+import { LineChart, BarChart } from 'echarts/charts';
+import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components';
+import { SVGRenderer } from 'echarts/renderers';
 
 const props = defineProps({
   days: { type: Array, required: true },
-  labels: { type: Array, default: () => ['收入','退款','净收入'] },
-})
-const host = ref()
-let chart, observer
+  labels: { type: Array, default: () => ['收入', '退款', '净收入'] },
+});
+const host = ref();
+let chart, observer;
 function render() {
-  const days = props.days
+  const days = props.days;
   chart.setOption({
     animation: false,
     color: ['#c94c36', '#d89d50', '#28695e'],
@@ -53,23 +53,28 @@ function render() {
         data: days.map((d) => (d.incomeFen - d.refundedFen) / 100),
       },
     ],
-  })
+  });
 }
 onMounted(() => {
-  use([GridComponent, LegendComponent, TooltipComponent, LineChart, BarChart, SVGRenderer])
-  chart = init(host.value, null, { renderer: 'svg' })
-  render()
-  observer = new ResizeObserver(() => chart.resize())
-  observer.observe(host.value)
-})
-watch(() => props.days, render)
+  use([GridComponent, LegendComponent, TooltipComponent, LineChart, BarChart, SVGRenderer]);
+  chart = init(host.value, null, { renderer: 'svg' });
+  render();
+  observer = new ResizeObserver(() => chart.resize());
+  observer.observe(host.value);
+});
+watch(() => props.days, render);
 onBeforeUnmount(() => {
-  observer?.disconnect()
-  chart?.dispose()
-})
+  observer?.disconnect();
+  chart?.dispose();
+});
 </script>
 <template>
-  <div ref="host" class="trend" role="img" :aria-label="labels[0]+'、'+labels[1]+'和'+labels[2]+'趋势，数据见下表'"></div>
+  <div
+    ref="host"
+    class="trend"
+    role="img"
+    :aria-label="labels[0] + '、' + labels[1] + '和' + labels[2] + '趋势，数据见下表'"
+  ></div>
 </template>
 <style scoped>
 .trend {

@@ -1,5 +1,17 @@
 package com.rh.map.infra.client;
 
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.rh.common.error.BizException;
@@ -10,39 +22,29 @@ import com.rh.map.domain.model.GeoPoint;
 import com.rh.map.domain.model.Place;
 import com.rh.map.domain.model.RoutePlan;
 import com.rh.map.domain.port.GeoProviderPort;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.stereotype.Component;
-import org.springframework.web.client.RestClient;
-import org.springframework.web.client.RestClientException;
-
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
 
 /**
  * 高德地图适配层。
  *
- * <p>关键约束（来自 service-catalog §6.7 与 IF-04）：</p>
+ * <p>
+ * 关键约束（来自 service-catalog §6.7 与 IF-04）：
+ * </p>
  * <ul>
- *   <li>{@code status != 1} 一律视为失败，按能力抛 {@code MAP_UNAVAILABLE} / {@code ROUTE_UNAVAILABLE}；</li>
- *   <li>路线距离/时长缺失或非正数，同样视为失败——<b>绝不返回 0 距离继续下单</b>；</li>
- *   <li>日志只记录接口名与 {@code infocode}，不记录 Key、签名与完整坐标轨迹。</li>
+ * <li>{@code status != 1} 一律视为失败，按能力抛 {@code MAP_UNAVAILABLE} / {@code ROUTE_UNAVAILABLE}；</li>
+ * <li>路线距离/时长缺失或非正数，同样视为失败——<b>绝不返回 0 距离继续下单</b>；</li>
+ * <li>日志只记录接口名与 {@code infocode}，不记录 Key、签名与完整坐标轨迹。</li>
  * </ul>
  */
 @Component
 public class AmapGeoProvider implements GeoProviderPort {
 
-    private static final Logger log = LoggerFactory.getLogger(AmapGeoProvider.class);
+    private static final Logger LOG = LoggerFactory.getLogger(AmapGeoProvider.class);
 
     /**
-     * 直辖市的 adcode。高德把北京/上海/天津/重庆标为 province 级、下面直接是 district，
-     * 若只按 level=city 过滤，"北京市"不会出现在城市列表里——这是选城市时的经典坑。
+     * 直辖市的 adcode。高德把北京/上海/天津/重庆标为 province 级、下面直接是 district， 若只按 level=city 过滤，"北京市"不会出现在城市列表里——这是选城市时的经典坑。
      */
-    private static final java.util.Set<String> MUNICIPALITIES = java.util.Set.of(
-            "110000", "120000", "310000", "500000");
+    private static final java.util.Set<String> MUNICIPALITIES =
+        java.util.Set.of("110000", "120000", "310000", "500000");
 
     private final RestClient client;
     private final MapProperties properties;
@@ -94,9 +96,8 @@ public class AmapGeoProvider implements GeoProviderPort {
             return true;
         }
         // 查"城市"时把直辖市也算进去（它们在行政区划里是省级）
-        return "city".equalsIgnoreCase(level)
-                && "province".equalsIgnoreCase(district.level())
-                && MUNICIPALITIES.contains(district.adcode());
+        return "city".equalsIgnoreCase(level) && "province".equalsIgnoreCase(district.level())
+            && MUNICIPALITIES.contains(district.adcode());
     }
 
     private void collectDistrict(JsonNode node, List<District> bucket) {
@@ -161,7 +162,7 @@ public class AmapGeoProvider implements GeoProviderPort {
         JsonNode root = call("/v3/direction/driving", params, ErrorCode.ROUTE_UNAVAILABLE);
         JsonNode paths = root.path("route").path("paths");
         if (!paths.isArray() || paths.isEmpty()) {
-            log.warn("高德未返回可用路线 infocode={}", root.path("infocode").asText());
+            LOG.warn("高德未返回可用路线 infocode={}", root.path("infocode").asText());
             throw new BizException(ErrorCode.ROUTE_UNAVAILABLE);
         }
 
@@ -170,7 +171,7 @@ public class AmapGeoProvider implements GeoProviderPort {
         int duration = parseInt(path.path("duration").asText("0"));
         if (distance <= 0 || duration <= 0) {
             // 关键防线：0 距离会让计价与订单拿到假数据
-            log.warn("高德返回异常里程 distance={} duration={}", distance, duration);
+            LOG.warn("高德返回异常里程 distance={} duration={}", distance, duration);
             throw new BizException(ErrorCode.ROUTE_UNAVAILABLE);
         }
 
@@ -212,21 +213,18 @@ public class AmapGeoProvider implements GeoProviderPort {
 
         String body;
         try {
-            body = client.get()
-                    .uri(uriBuilder -> {
-                        uriBuilder.path(path);
-                        query.forEach((key, value) -> {
-                            if (value != null && !value.isEmpty()) {
-                                uriBuilder.queryParam(key, value);
-                            }
-                        });
-                        return uriBuilder.build();
-                    })
-                    .retrieve()
-                    .body(String.class);
+            body = client.get().uri(uriBuilder -> {
+                uriBuilder.path(path);
+                query.forEach((key, value) -> {
+                    if (value != null && !value.isEmpty()) {
+                        uriBuilder.queryParam(key, value);
+                    }
+                });
+                return uriBuilder.build();
+            }).retrieve().body(String.class);
         } catch (RestClientException ex) {
             // RestClient 的异常消息可能包含带 key 的请求地址。
-            log.warn("调用高德失败 path={} error={}", path, ex.getClass().getSimpleName());
+            LOG.warn("调用高德失败 path={} error={}", path, ex.getClass().getSimpleName());
             throw new BizException(failure, "地图服务暂时不可用，请稍后重试");
         }
 
@@ -234,14 +232,14 @@ public class AmapGeoProvider implements GeoProviderPort {
         try {
             root = objectMapper.readTree(body);
         } catch (Exception ex) {
-            log.warn("高德返回无法解析 path={}", path);
+            LOG.warn("高德返回无法解析 path={}", path);
             throw new BizException(failure, "地图服务返回异常，请稍后重试");
         }
 
         if (!"1".equals(root.path("status").asText())) {
             String info = root.path("info").asText("");
             String infocode = root.path("infocode").asText("");
-            log.warn("高德业务失败 path={} info={} infocode={}", path, info, infocode);
+            LOG.warn("高德业务失败 path={} info={} infocode={}", path, info, infocode);
             throw new BizException(failure, "地图服务暂时不可用（" + safeInfo(info, infocode) + "）");
         }
         return root;

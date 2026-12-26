@@ -2,7 +2,12 @@ import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 
 const routes: RouteRecordRaw[] = [
   { path: '/', name: 'home', component: () => import('../views/HomePage.vue'), meta: { title: '叫车' } },
-  { path: '/track/:orderId([0-9]+)', name: 'track', component: () => import('../views/OrderTrackPage.vue'), meta: { title: '行程进度' } },
+  {
+    path: '/track/:orderId([0-9]+)',
+    name: 'track',
+    component: () => import('../views/OrderTrackPage.vue'),
+    meta: { title: '行程进度' },
+  },
   { path: '/:pathMatch(.*)*', redirect: '/' },
 ];
 

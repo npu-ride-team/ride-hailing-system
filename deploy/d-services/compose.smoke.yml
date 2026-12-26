@@ -2,8 +2,8 @@ services:
   peer:
     image: python:3.12-alpine
     working_dir: /fixture
-    volumes: [".:/fixture:ro", "channel-data:/channel"]
-    command: ["python", "-B", "container_peer.py"]
+    volumes: ['.:/fixture:ro', 'channel-data:/channel']
+    command: ['python', '-B', 'container_peer.py']
     environment:
       D_CHANNEL_DB: /channel/receipts.sqlite
       D_INTERNAL_TOKEN: ${D_INTERNAL_TOKEN:?}

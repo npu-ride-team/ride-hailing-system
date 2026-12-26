@@ -1,5 +1,14 @@
 package com.rh.dispatch.api;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RestController;
+
 import com.rh.common.api.ApiResponse;
 import com.rh.common.error.BizException;
 import com.rh.common.error.ErrorCode;
@@ -9,14 +18,6 @@ import com.rh.dispatch.domain.model.DispatchTask;
 import com.rh.dispatch.domain.service.DispatchEngine;
 import com.rh.dispatch.infra.persistence.DispatchTaskRepository;
 import com.rh.web3.AuthContext;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RestController;
-
-import java.util.LinkedHashMap;
-import java.util.Map;
 
 /** 司机端派单任务：查询当前任务、拒单。 */
 @RestController
@@ -36,16 +37,13 @@ public class DispatchTaskController {
         if (!auth.isDriver()) {
             throw new BizException(ErrorCode.FORBIDDEN, "仅司机账号可查看派单任务");
         }
-        DispatchDtos.TaskView view = taskRepository.findPushedForDriver(auth.userId())
-                .map(this::view)
-                .orElse(null);
+        DispatchDtos.TaskView view = taskRepository.findPushedForDriver(auth.userId()).map(this::view).orElse(null);
         return ApiResponse.ok(view);
     }
 
     @PostMapping("/api/dispatch/tasks/{attemptId}/reject")
-    public ApiResponse<Map<String, Object>> reject(AuthContext auth,
-                                                   @PathVariable String attemptId,
-                                                   @RequestBody(required = false) Requests.RejectRequest request) {
+    public ApiResponse<Map<String, Object>> reject(AuthContext auth, @PathVariable String attemptId,
+        @RequestBody(required = false) Requests.RejectRequest request) {
         if (!auth.isDriver()) {
             throw new BizException(ErrorCode.FORBIDDEN, "仅司机账号可拒单");
         }
@@ -62,8 +60,8 @@ public class DispatchTaskController {
     /** 便于排障：返回任务详情（仅本人）。 */
     @GetMapping("/api/dispatch/tasks/{attemptId}")
     public ApiResponse<DispatchDtos.TaskView> detail(AuthContext auth, @PathVariable String attemptId) {
-        DispatchTask task = taskRepository.findByAttemptId(attemptId)
-                .orElseThrow(() -> new BizException(ErrorCode.TASK_NOT_FOUND));
+        DispatchTask task =
+            taskRepository.findByAttemptId(attemptId).orElseThrow(() -> new BizException(ErrorCode.TASK_NOT_FOUND));
         if (!auth.isAdmin() && !task.driverId().equals(auth.userId())) {
             throw new BizException(ErrorCode.RESOURCE_NOT_OWNED);
         }

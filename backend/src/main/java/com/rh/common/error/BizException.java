@@ -7,8 +7,9 @@ import java.util.Map;
 /**
  * 业务异常。由各服务的全局异常处理器翻译为统一响应体。
  *
- * <p>{@code data} 用于携带客户端需要的上下文，例如 409 冲突时的
- * {@code currentStatus} / {@code currentVersion}，或 422 时建议的下一步。</p>
+ * <p>
+ * {@code data} 用于携带客户端需要的上下文，例如 409 冲突时的 {@code currentStatus} / {@code currentVersion}，或 422 时建议的下一步。
+ * </p>
  */
 public class BizException extends RuntimeException {
 
@@ -24,8 +25,7 @@ public class BizException extends RuntimeException {
         this(errorCode, message, null, null);
     }
 
-    public BizException(ErrorCode errorCode, String message, Map<String, Object> data,
-                        List<FieldViolation> details) {
+    public BizException(ErrorCode errorCode, String message, Map<String, Object> data, List<FieldViolation> details) {
         super(message == null ? errorCode.defaultMessage() : message);
         this.errorCode = errorCode;
         this.data = data == null ? null : new LinkedHashMap<>(data);
@@ -43,7 +43,7 @@ public class BizException extends RuntimeException {
 
     public static BizException ofField(ErrorCode errorCode, String field, String message) {
         return new BizException(errorCode, errorCode.defaultMessage(), null,
-                List.of(new FieldViolation(field, message)));
+            List.of(new FieldViolation(field, message)));
     }
 
     public ErrorCode errorCode() {

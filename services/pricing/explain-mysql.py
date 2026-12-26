@@ -1,4 +1,5 @@
 """Inspect the current-rate lookup on an isolated MySQL 8 dataset."""
+
 from pathlib import Path
 import sys
 import tempfile
@@ -26,8 +27,10 @@ def measure():
                    SELECT CONCAT(code, '-', i), code, 'STANDARD', i, 1000, 3000, 200, 10
                    FROM pricing_city CROSS JOIN versions""")
             sql("ANALYZE TABLE pricing_rule")
-            query = ("SELECT * FROM pricing_rule WHERE city_code='C5' AND vehicle_type='STANDARD' "
-                     "ORDER BY rule_version DESC LIMIT 1")
+            query = (
+                "SELECT * FROM pricing_rule WHERE city_code='C5' AND vehicle_type='STANDARD' "
+                "ORDER BY rule_version DESC LIMIT 1"
+            )
             assert sql(query).split("\t")[0] == "C5-1000"
             print("MySQL", sql("SELECT VERSION()"), "rules", sql("SELECT COUNT(*) FROM pricing_rule"))
             print(sql("EXPLAIN ANALYZE " + query).replace("\\n", "\n"))

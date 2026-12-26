@@ -123,9 +123,7 @@
   overflow: hidden;
   margin-bottom: 18px;
   padding: clamp(20px, 2.4vw, 30px);
-  background:
-    radial-gradient(120% 140% at 100% 0%, #fff4ee 0%, rgba(255, 244, 238, 0) 55%),
-    #fff;
+  background: radial-gradient(120% 140% at 100% 0%, #fff4ee 0%, rgba(255, 244, 238, 0) 55%), #fff;
 }
 .journey .j-hero::before {
   content: '';

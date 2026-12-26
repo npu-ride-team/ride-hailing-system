@@ -24,13 +24,16 @@ export const usePosition = defineStore('position', () => {
 
   const simulation: ReturnType<typeof createTripSimulation> | undefined =
     import.meta.env.MODE === 'trip-demo' && location.hostname === '127.0.0.1'
-    ? createTripSimulation(() => {
-        ++revision;
-        tracking.value = false;
-        issue.value = '';
-        return current.value;
-      }, (id, point) => report(id, () => !!simulation?.matches(id), true, point))
-    : undefined;
+      ? createTripSimulation(
+          () => {
+            ++revision;
+            tracking.value = false;
+            issue.value = '';
+            return current.value;
+          },
+          (id, point) => report(id, () => !!simulation?.matches(id), true, point),
+        )
+      : undefined;
 
   async function startSimulation(order: OrderBrief, restoring = false) {
     if (!simulation || sending.value) return;
@@ -60,8 +63,12 @@ export const usePosition = defineStore('position', () => {
   }
 
   // 按钮和行程动作始终重新采样；后台查询晚于用户点击返回时丢弃旧结果。
-  async function report(orderId: string | undefined, stillCurrent: () => boolean, background = false,
-                        sample?: LngLat): Promise<boolean> {
+  async function report(
+    orderId: string | undefined,
+    stillCurrent: () => boolean,
+    background = false,
+    sample?: LngLat,
+  ): Promise<boolean> {
     if (sending.value || !stillCurrent()) return false;
     if (simulation?.active) {
       if (!simulation.matches(orderId)) return false;

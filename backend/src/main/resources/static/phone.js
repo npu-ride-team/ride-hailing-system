@@ -1,5 +1,5 @@
 function setupPhone(binding) {
-  const get = id => document.getElementById(id);
+  const get = (id) => document.getElementById(id);
   const form = get('phoneForm');
   const phone = get('phone');
   const send = get('sendCode');
@@ -11,7 +11,9 @@ function setupPhone(binding) {
     if (!phone.reportValidity() || send.disabled) return;
     send.disabled = true;
     try {
-      const { retrySeconds } = await ui.api(binding ? '/identity/phone/send' : '/auth/sms/send', 'POST', { phone: phone.value });
+      const { retrySeconds } = await ui.api(binding ? '/identity/phone/send' : '/auth/sms/send', 'POST', {
+        phone: phone.value,
+      });
       status('验证码已发送，5 分钟内有效。');
       get('code').focus();
       const until = Date.now() + retrySeconds * 1000;
@@ -27,7 +29,7 @@ function setupPhone(binding) {
       status(e.message, true);
     }
   };
-  form.onsubmit = async e => {
+  form.onsubmit = async (e) => {
     e.preventDefault();
     const button = form.querySelector('[type=submit]');
     if (button.disabled) return;

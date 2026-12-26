@@ -1,0 +1,10 @@
+{
+  "recommendations": [
+    "vscjava.vscode-java-pack",
+    "vue.volar",
+    "esbenp.prettier-vscode",
+    "editorconfig.editorconfig",
+    "charliermarsh.ruff",
+    "ms-vscode.powershell"
+  ]
+}

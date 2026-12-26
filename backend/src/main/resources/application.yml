@@ -8,7 +8,7 @@ server:
 spring:
   config:
     # 从仓库根目录或 backend 启动时均可读取本地地图配置。环境变量仍有更高优先级。
-    import: "optional:file:./backend/.env.local[.properties],optional:file:./.env.local[.properties]"
+    import: 'optional:file:./backend/.env.local[.properties],optional:file:./.env.local[.properties]'
   application:
     name: ride-backend
   lifecycle:
@@ -64,7 +64,7 @@ management:
 
 logging:
   pattern:
-    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%X{traceId:-}] [%X{requestId:-}] %logger{36} - %msg%n"
+    console: '%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%X{traceId:-}] [%X{requestId:-}] %logger{36} - %msg%n'
   level:
     com.rh: INFO
 

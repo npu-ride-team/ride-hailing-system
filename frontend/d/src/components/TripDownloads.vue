@@ -1,18 +1,18 @@
 <script setup>
-import { useAction } from '../action.js'
-import { download, fareRows, saveCsv, tripRows } from '../financeFiles.js'
-import { itinerary } from '../itinerary.js'
+import { useAction } from '../action.js';
+import { download, fareRows, saveCsv, tripRows } from '../financeFiles.js';
+import { itinerary } from '../itinerary.js';
 
-const props = defineProps({ explanation: { type: Object, required: true } })
-const { run, busy, message } = useAction()
+const props = defineProps({ explanation: { type: Object, required: true } });
+const { run, busy, message } = useAction();
 async function pdf() {
-  const data = props.explanation
-  const blob = await itinerary(data)
-  if (props.explanation === data) download(blob, '行程单-' + data.bill.orderId + '.pdf')
+  const data = props.explanation;
+  const blob = await itinerary(data);
+  if (props.explanation === data) download(blob, '行程单-' + data.bill.orderId + '.pdf');
 }
 function bill() {
-  const data = props.explanation
-  saveCsv([...tripRows(data), [], ...fareRows(data)], '账单-' + data.bill.orderId)
+  const data = props.explanation;
+  saveCsv([...tripRows(data), [], ...fareRows(data)], '账单-' + data.bill.orderId);
 }
 </script>
 <template>

@@ -1,4 +1,5 @@
 """Verify the gateway, Vue distribution, both container images, DNS and two databases."""
+
 import json
 import os
 import secrets
@@ -26,24 +27,42 @@ if traced:
     assert not request(base, city_path, passenger)
     request(base, city_path, admin, xian)
     assert request(base, city_path, passenger)[0]["status"] == "ENABLED"
-request(base, "/pricing/api/pricing/rules", admin, dict(cityCode="XIAN",vehicleType="STANDARD",
-        baseFen=1000, includedMeters=3000, perKmFen=200,perMinuteFen=10))
-quote = request(base, "/pricing/api/pricing/quotes", passenger,
-                dict(cityCode="XIAN", vehicleType="STANDARD", routeId="demo-route"))
+request(
+    base,
+    "/pricing/api/pricing/rules",
+    admin,
+    dict(
+        cityCode="XIAN",
+        vehicleType="STANDARD",
+        baseFen=1000,
+        includedMeters=3000,
+        perKmFen=200,
+        perMinuteFen=10,
+    ),
+)
+quote = request(
+    base,
+    "/pricing/api/pricing/quotes",
+    passenger,
+    dict(cityCode="XIAN", vehicleType="STANDARD", routeId="demo-route"),
+)
 assert quote["amountFen"] == 1500
-assert request(base, "/payment/api/finance/wallet",passenger)["balanceFen"] == 0
+assert request(base, "/payment/api/finance/wallet", passenger)["balanceFen"] == 0
 print("Container smoke passed: web, session, quote, wallet, two schema owners.")
 
 if traced:
     internal = os.environ["D_INTERNAL_TOKEN"]
-    bind = Request("http://127.0.0.1:8099/fixture/orders", data=quote["id"].encode("ascii"),
-                   headers={"X-Internal-Token": internal})
+    bind = Request(
+        "http://127.0.0.1:8099/fixture/orders",
+        data=quote["id"].encode("ascii"),
+        headers={"X-Internal-Token": internal},
+    )
     with urlopen(bind, timeout=5) as response:
         order = json.load(response)["id"]
     bill = request(base, f"/pricing/api/pricing/orders/{order}/bill", admin, method="POST")
     assert bill["amountFen"] == 2000
     trace_id = secrets.token_hex(16)
-    payload = dict(requestKey="smoke-"+quote["id"], channel="ALIPAY", outcome="SUCCESS")
+    payload = dict(requestKey="smoke-" + quote["id"], channel="ALIPAY", outcome="SUCCESS")
     path = f"/payment/api/finance/orders/{order}/payments"
     paid = request(base, path, passenger, payload, traceparent=f"00-{trace_id}-{secrets.token_hex(8)}-01")
     assert paid["amountFen"] == 2000 and paid["status"] == "SUCCESS"

@@ -13,7 +13,8 @@ const shapes = {
   locate: 'M12 2v4m10 6h-4m-6 10v-4M2 12h4m-2 0a8 8 0 1 0 16 0 8 8 0 1 0-16 0m6 0a2 2 0 1 0 4 0 2 2 0 1 0-4 0',
   swap: 'M7 4v16m-4-4 4 4 4-4M17 20V4m-4 4 4-4 4 4',
   pin: 'M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0M9 10a3 3 0 1 0 6 0 3 3 0 1 0-6 0',
-  route: 'M2 19a3 3 0 1 0 6 0 3 3 0 1 0-6 0m6 0h9a3.5 3.5 0 0 0 0-7H7a3.5 3.5 0 0 1 0-7h9m0 0a3 3 0 1 0 6 0 3 3 0 1 0-6 0',
+  route:
+    'M2 19a3 3 0 1 0 6 0 3 3 0 1 0-6 0m6 0h9a3.5 3.5 0 0 0 0-7H7a3.5 3.5 0 0 1 0-7h9m0 0a3 3 0 1 0 6 0 3 3 0 1 0-6 0',
   map: 'm3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2zm6-2v16m6-14v16',
   pulse: 'M2 12h5l3-8 4 16 3-8h5',
   chevron: 'm9 5 7 7-7 7',
@@ -31,15 +32,24 @@ const shapes = {
   bill: 'M5 3h14v18l-4-2-3 2-3-2-4 2ZM9 8h6m-6 5h5',
   eye: 'M2 12Q12-3 22 12 12 27 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
   hidden: 'M3 3l18 18M7 7q-3 2-5 5 6 9 14 6m4-3 2-3Q16 4 11 5',
-}
+};
 </script>
 <script setup>
-const paths = shapes
-defineProps({ name: { type: String, required: true }, size: { type: Number, default: 18 } })
+const paths = shapes;
+defineProps({ name: { type: String, required: true }, size: { type: Number, default: 18 } });
 </script>
 <template>
-  <svg :width="size" :height="size" aria-hidden="true" viewBox="0 0 24 24" fill="none"
-    stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+  <svg
+    :width="size"
+    :height="size"
+    aria-hidden="true"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.7"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  >
     <path :d="paths[name]" />
   </svg>
 </template>

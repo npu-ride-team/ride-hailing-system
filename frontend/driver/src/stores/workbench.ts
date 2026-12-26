@@ -57,9 +57,7 @@ export const useWorkbench = defineStore('workbench', () => {
   const backgroundOrders = ref<OrderBrief[]>([]);
   const lastError = ref<string | null>(null);
 
-  const pendingCount = computed(() =>
-    backgroundOrders.value.filter((o) => o.status === 6 || o.status === 7).length,
-  );
+  const pendingCount = computed(() => backgroundOrders.value.filter((o) => o.status === 6 || o.status === 7).length);
 
   const phase = computed<Phase>(() => {
     if (!workStatus.value) return 'BOOT';
@@ -97,8 +95,11 @@ export const useWorkbench = defineStore('workbench', () => {
       case 4:
         return { action: 'BOARD', label: '接到乘客' };
       case 5:
-        return { action: 'ARRIVE_DEST', label: '到达目的地',
-          disabled: position.simulation?.active && !position.simulation.arrived };
+        return {
+          action: 'ARRIVE_DEST',
+          label: '到达目的地',
+          disabled: position.simulation?.active && !position.simulation.arrived,
+        };
       default:
         return null;
     }
@@ -121,19 +122,29 @@ export const useWorkbench = defineStore('workbench', () => {
       position.syncTrip(currentOrder);
       backgroundOrders.value = pending;
       // 有进行中的订单时不再展示派单弹窗，避免 A 的停派回调延迟造成重复提示
-      task.value = !currentOrder && status.workStatus === 'ONLINE' && currentTask
-        && Date.parse(currentTask.expiresAt) - Date.now() >= 500 ? currentTask : null;
+      task.value =
+        !currentOrder &&
+        status.workStatus === 'ONLINE' &&
+        currentTask &&
+        Date.parse(currentTask.expiresAt) - Date.now() >= 500
+          ? currentTask
+          : null;
       // 统计和车辆信息单独刷新，不能让统计查询超时吞掉派单的响应时间。
-      void get<DriverStats>('/api/bill/statistics').then(data => {
-        if (version === refreshVersion) statistics.value = data;
-      }).catch(() => {
-        if (version === refreshVersion) statistics.value = null;
-      });
-      void http.get<Eligibility>('/api/driver/eligibility').then(({ data }) => {
-        if (version === refreshVersion) eligibility.value = data;
-      }).catch(() => {
-        if (version === refreshVersion) eligibility.value = null;
-      });
+      void get<DriverStats>('/api/bill/statistics')
+        .then((data) => {
+          if (version === refreshVersion) statistics.value = data;
+        })
+        .catch(() => {
+          if (version === refreshVersion) statistics.value = null;
+        });
+      void http
+        .get<Eligibility>('/api/driver/eligibility')
+        .then(({ data }) => {
+          if (version === refreshVersion) eligibility.value = data;
+        })
+        .catch(() => {
+          if (version === refreshVersion) eligibility.value = null;
+        });
       lastError.value = null;
     } catch (error) {
       if (version !== refreshVersion) return;
@@ -179,7 +190,9 @@ export const useWorkbench = defineStore('workbench', () => {
     actionPending.value = true;
     try {
       const { data } = await http.put<Eligibility>('/api/driver/additional-services', {
-        plateNo: binding.plateNo, vehicleType: binding.vehicleType, additionalServiceTypes,
+        plateNo: binding.plateNo,
+        vehicleType: binding.vehicleType,
+        additionalServiceTypes,
       });
       eligibility.value = data;
       toast('兼接设置已保存', 'success');
@@ -223,8 +236,8 @@ export const useWorkbench = defineStore('workbench', () => {
     try {
       const offer = task.value;
       const detail = await get<OrderBrief>(`/api/order/${offer.orderId}`);
-      if (task.value?.attemptId !== offer.attemptId || detail.status !== 1
-          || Date.parse(offer.expiresAt) <= Date.now()) throw Error('派单已更新，请重新确认');
+      if (task.value?.attemptId !== offer.attemptId || detail.status !== 1 || Date.parse(offer.expiresAt) <= Date.now())
+        throw Error('派单已更新，请重新确认');
       await put('/api/order', {
         orderId: detail.orderId,
         action: 'ACCEPT',
@@ -252,7 +265,8 @@ export const useWorkbench = defineStore('workbench', () => {
     actionPending.value = true;
     try {
       await http.post(`/api/orders/${ride.orderId}/cancel`, {
-        reason: reason.trim(), expectedVersion: ride.version,
+        reason: reason.trim(),
+        expectedVersion: ride.version,
       });
       toast('订单已取消', 'info');
     } catch (error) {
@@ -281,14 +295,25 @@ export const useWorkbench = defineStore('workbench', () => {
 
   async function performAction(action: string) {
     const current = order.value;
-    if (!current || actionPending.value || position.sending || primaryAction.value?.action !== action
-        || primaryAction.value.disabled) return;
+    if (
+      !current ||
+      actionPending.value ||
+      position.sending ||
+      primaryAction.value?.action !== action ||
+      primaryAction.value.disabled
+    )
+      return;
     actionPending.value = true;
     try {
       if (action === 'ARRIVE_PICKUP' || action === 'BOARD' || action === 'ARRIVE_DEST') {
-        const sameTrip = () => isOnline.value && order.value?.orderId === current.orderId
-          && order.value?.version === current.version;
-        if (current.originLng == null || current.originLat == null || current.destLng == null || current.destLat == null)
+        const sameTrip = () =>
+          isOnline.value && order.value?.orderId === current.orderId && order.value?.version === current.version;
+        if (
+          current.originLng == null ||
+          current.originLat == null ||
+          current.destLng == null ||
+          current.destLat == null
+        )
           throw Error('订单缺少路线坐标，请联系管理员核对。');
         const accepted = await position.report(current.orderId, sameTrip);
         if (!sameTrip()) throw Error('行程状态已变化，请查看最新订单。');

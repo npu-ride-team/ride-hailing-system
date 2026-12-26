@@ -1,12 +1,14 @@
 package com.rh.map.infra.cache;
 
-import com.rh.common.cache.RedisGate;
-import io.micrometer.core.instrument.MeterRegistry;
+import java.time.Duration;
+import java.util.Optional;
+
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
-import java.time.Duration;
-import java.util.Optional;
+import com.rh.common.cache.RedisGate;
+
+import io.micrometer.core.instrument.MeterRegistry;
 
 /** 地图缓存读写失败回源。仅统计实际命中和未命中，不将 Redis 故障算作缓存未命中。 */
 @Component

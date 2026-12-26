@@ -1,10 +1,10 @@
-# One loopback backend. Optional team HTTPS access in a second terminal.
+﻿# One loopback backend. Optional team HTTPS access in a second terminal.
 [CmdletBinding()]
 param(
-    [ValidateRange(1,65535)][int]$Port = 8083,
+    [ValidateRange(1, 65535)][int]$Port = 8083,
     [switch]$ShareOnly,
     [string]$LanAddress,
-    [ValidateRange(1,65535)][int]$TeamPort = 8443,
+    [ValidateRange(1, 65535)][int]$TeamPort = 8443,
     [switch]$BuildOnly,
     [switch]$Reuse,
     [switch]$Memory,
@@ -23,7 +23,7 @@ if (-not $ShareOnly -and ($LanAddress -or $PSBoundParameters.ContainsKey('TeamPo
 $root = $PSScriptRoot
 $backend = Join-Path $root 'backend'
 $jar = Join-Path $backend 'target/ride-combined-local.jar'
-$keys = 'JAVA_HOME','Path','RIDE_ADMIN_PASSWORD','RIDE_ADMIN_USERNAME','DB_URL','SERVER_PORT','SERVER_ADDRESS','RH_REDIS_HOST','RH_REDIS_PORT','AMAP_WEB_KEY'
+$keys = 'JAVA_HOME', 'Path', 'RIDE_ADMIN_PASSWORD', 'RIDE_ADMIN_USERNAME', 'DB_URL', 'SERVER_PORT', 'SERVER_ADDRESS', 'RH_REDIS_HOST', 'RH_REDIS_PORT', 'AMAP_WEB_KEY'
 $original = @{}
 foreach ($key in $keys) { $original[$key] = [Environment]::GetEnvironmentVariable($key, 'Process') }
 Push-Location -LiteralPath $backend
@@ -59,7 +59,7 @@ try {
             else { $MavenPath = Join-Path $root 'tmp/tools/apache-maven-3.9.9/bin/mvn.cmd' }
         }
         if (-not (Test-Path -LiteralPath $MavenPath)) { throw 'Install Maven or pass -MavenPath.' }
-        foreach ($folder in 'frontend','frontend/d') {
+        foreach ($folder in 'frontend', 'frontend/d') {
             $project = Join-Path $root $folder
             if (-not (Test-Path -LiteralPath "$project/node_modules/vite/bin/vite.js")) {
                 if ($Offline) { throw "Install dependencies in $folder first." }
@@ -79,10 +79,10 @@ try {
         # A plain Maven package keeps deleted controllers and scripts in its output.
         # Clean only generated classes, leaving running jars and backend/data alone.
         $target = Join-Path $backend 'target'
-        foreach ($folder in 'classes','test-classes') {
+        foreach ($folder in 'classes', 'test-classes') {
             $output = Join-Path $target $folder
             if (-not (Test-Path -LiteralPath $output)) { continue }
-            foreach ($path in $backend,$target,$output) {
+            foreach ($path in $backend, $target, $output) {
                 $item = Get-Item -LiteralPath $path -Force
                 if (-not $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
                     (Resolve-Path -LiteralPath $path).Path -ne $path) {
@@ -114,7 +114,7 @@ try {
     }
     if ($env:RIDE_ADMIN_PASSWORD.Length -lt 12) { throw 'Initial admin password must have at least 12 characters.' }
     $env:DB_URL = if ($Memory) { 'jdbc:h2:mem:unified;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1' }
-                  else { 'jdbc:h2:file:./data/unified;MODE=MySQL;DATABASE_TO_LOWER=TRUE;AUTO_SERVER=FALSE' }
+    else { 'jdbc:h2:file:./data/unified;MODE=MySQL;DATABASE_TO_LOWER=TRUE;AUTO_SERVER=FALSE' }
     $env:SERVER_ADDRESS = '127.0.0.1'
     $env:SERVER_PORT = "$Port"
     Write-Host "Open http://127.0.0.1:$Port/ after startup. Press Ctrl+C to stop."

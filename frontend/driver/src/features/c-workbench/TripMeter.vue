@@ -23,9 +23,12 @@ async function refresh() {
     pending = false;
   }
 }
-watch(() => position.simulation?.stage, stage => {
-  if (stage === 'paused' || stage === 'arrived') void refresh();
-});
+watch(
+  () => position.simulation?.stage,
+  (stage) => {
+    if (stage === 'paused' || stage === 'arrived') void refresh();
+  },
+);
 onMounted(() => {
   void refresh();
   timer = window.setInterval(refresh, 5000);
@@ -40,7 +43,10 @@ onBeforeUnmount(() => {
 <template>
   <section class="meter" aria-label="实时计费">
     <template v-if="reading">
-      <span>已行驶 {{ reading.distanceKm.toFixed(2) }} 公里　{{ Math.floor(reading.durationSeconds / 60) }} 分 {{ reading.durationSeconds % 60 }} 秒</span>
+      <span
+        >已行驶 {{ reading.distanceKm.toFixed(2) }} 公里　{{ Math.floor(reading.durationSeconds / 60) }} 分
+        {{ reading.durationSeconds % 60 }} 秒</span
+      >
       <b>累计 ¥{{ reading.amount.toFixed(2) }}</b>
     </template>
     <span v-if="failed">计费数据更新失败，正在重试</span>
@@ -49,6 +55,20 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.meter { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center; margin: 10px 0; padding: 12px; background: var(--rh-primary-weak); border-radius: var(--rh-radius-m); font-size: 14px; }
-.meter b { color: var(--rh-primary-press); font-variant-numeric: tabular-nums; }
+.meter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: space-between;
+  align-items: center;
+  margin: 10px 0;
+  padding: 12px;
+  background: var(--rh-primary-weak);
+  border-radius: var(--rh-radius-m);
+  font-size: 14px;
+}
+.meter b {
+  color: var(--rh-primary-press);
+  font-variant-numeric: tabular-nums;
+}
 </style>

@@ -4,7 +4,8 @@ import { buildTripPath } from '../src/services/tripPath.ts';
 
 const start = { lng: 108.9, lat: 34.2 };
 const end = { lng: 108.91, lat: 34.23 };
-const a = [start.lng, start.lat], b = [end.lng, end.lat];
+const a = [start.lng, start.lat],
+  b = [end.lng, end.lat];
 
 test('路线按累计距离插值，经过转角并精确落在订单起终点', () => {
   const corner = [end.lng, start.lat];
@@ -19,7 +20,8 @@ test('路线按累计距离插值，经过转角并精确落在订单起终点',
 });
 
 test('矫正逆序线路，跳过异常与重复点，补齐端点且不改动原数组', () => {
-  const p = [108.901, 34.2], q = [108.91, 34.229];
+  const p = [108.901, 34.2],
+    q = [108.91, 34.229];
   const route = [q, q, null, [Infinity, 34], [181, 34], [108, -91], ['108', 34], [], p];
   const original = structuredClone(route);
   const path = buildTripPath(start, end, route);

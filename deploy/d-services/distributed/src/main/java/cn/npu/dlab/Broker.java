@@ -1,7 +1,7 @@
 package cn.npu.dlab;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PreDestroy;
+
 import org.apache.rocketmq.client.consumer.DefaultMQPushConsumer;
 import org.apache.rocketmq.client.consumer.listener.ConsumeConcurrentlyStatus;
 import org.apache.rocketmq.client.consumer.listener.MessageListenerConcurrently;
@@ -12,6 +12,8 @@ import org.apache.rocketmq.common.message.Message;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 @Component
 class Broker {
@@ -28,12 +30,13 @@ class Broker {
         consumer.setNamesrvAddr(nameserver);
         consumer.setConsumeFromWhere(ConsumeFromWhere.CONSUME_FROM_FIRST_OFFSET);
         consumer.subscribe(TOPIC, "*");
-        consumer.registerMessageListener((MessageListenerConcurrently) (messages, context) -> {
+        consumer.registerMessageListener((MessageListenerConcurrently)(messages, context) -> {
             for (var message : messages) {
-                try { inbox.receive(message.getBody()); }
-                catch (Exception problem) {
-                    LoggerFactory.getLogger(Broker.class).warn("Inbox rejected message={} type={}",
-                            message.getMsgId(), problem.getClass().getSimpleName());
+                try {
+                    inbox.receive(message.getBody());
+                } catch (Exception problem) {
+                    LoggerFactory.getLogger(Broker.class).warn("Inbox rejected message={} type={}", message.getMsgId(),
+                        problem.getClass().getSimpleName());
                     return ConsumeConcurrentlyStatus.RECONSUME_LATER;
                 }
             }
@@ -45,11 +48,17 @@ class Broker {
 
     void publish(Inbox.Fact fact) throws Exception {
         var message = new Message(TOPIC, fact.eventType(), fact.eventId(), mapper.writeValueAsBytes(fact));
-        if (producer.send(message).getSendStatus() != SendStatus.SEND_OK)
+        if (producer.send(message).getSendStatus() != SendStatus.SEND_OK) {
             throw new IllegalStateException("Unconfirmed broker write");
+        }
     }
 
-    @PreDestroy void close() {
-        try { consumer.shutdown(); } finally { producer.shutdown(); }
+    @PreDestroy
+    void close() {
+        try {
+            consumer.shutdown();
+        } finally {
+            producer.shutdown();
+        }
     }
 }

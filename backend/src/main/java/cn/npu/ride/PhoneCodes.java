@@ -18,9 +18,13 @@ import static cn.npu.ride.ApiError.require;
 @Component
 public class PhoneCodes {
     @FunctionalInterface
-    interface Sender { void send(String phone, String code); }
+    interface Sender {
+        void send(String phone, String code);
+    }
 
-    private record Challenge(String scope, String code, Instant sent, int failures) {}
+    private record Challenge(String scope, String code, Instant sent, int failures) {
+    }
+
     private final Map<String, Challenge> pending = new HashMap<>();
     private final SecureRandom rng = new SecureRandom();
     private final Clock clock;
@@ -30,7 +34,7 @@ public class PhoneCodes {
 
     @Autowired
     public PhoneCodes(@Value("${RIDE_SMS_URL:}") String endpoint, @Value("${RIDE_SMS_TOKEN:}") String token,
-                      @Value("${RIDE_SMS_CONSOLE:false}") boolean interactive) {
+        @Value("${RIDE_SMS_CONSOLE:false}") boolean interactive) {
         this(Clock.systemUTC(), (phone, code) -> {
             if (endpoint.isBlank() && interactive && System.console() != null) {
                 System.console().printf("仅限测试，尾号 %s 的验证码 %s，5 分钟有效%n", phone.substring(7), code);
@@ -68,7 +72,10 @@ public class PhoneCodes {
         synchronized (pending) {
             Instant now = clock.instant();
             pending.values().removeIf(c -> !now.isBefore(c.sent.plusSeconds(300)));
-            if (!now.isBefore(window.plusSeconds(60))) { window = now; count = 0; }
+            if (!now.isBefore(window.plusSeconds(60))) {
+                window = now;
+                count = 0;
+            }
             Challenge old = pending.get(phone);
             require(old == null || Duration.between(old.sent, now).toSeconds() >= 60, 429, "验证码已发送，请稍候再试");
             require(count < 30, 429, "当前请求过多，请稍后再试");
@@ -79,7 +86,9 @@ public class PhoneCodes {
         try {
             sender.send(phone, challenge.code);
         } catch (RuntimeException ex) {
-            synchronized (pending) { pending.remove(phone, challenge); }
+            synchronized (pending) {
+                pending.remove(phone, challenge);
+            }
             throw ex;
         }
     }
@@ -89,8 +98,8 @@ public class PhoneCodes {
         require(code != null && code.matches("[0-9]{6}"), 400, "请输入 6 位数字验证码");
         synchronized (pending) {
             Challenge c = pending.get(phone);
-            require(c != null && c.scope.equals(scope) && clock.instant().isBefore(c.sent.plusSeconds(300)),
-                    400, "验证码已过期或未发送，请重新获取");
+            require(c != null && c.scope.equals(scope) && clock.instant().isBefore(c.sent.plusSeconds(300)), 400,
+                "验证码已过期或未发送，请重新获取");
             require(c.failures < 5, 429, "错误次数已达上限，请重新获取验证码");
             if (!c.code.equals(code)) {
                 pending.put(phone, new Challenge(scope, c.code, c.sent, c.failures + 1));

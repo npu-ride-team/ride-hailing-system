@@ -17,7 +17,7 @@ public interface OrderPort {
      * 接单。
      *
      * @param expectedVersion 前端拿到的订单版本，用于乐观并发
-     * @param idempotencyKey  同一司机同一次点击的重试键
+     * @param idempotencyKey 同一司机同一次点击的重试键
      */
     AcceptResult accept(String orderId, String driverId, long expectedVersion, String idempotencyKey);
 }

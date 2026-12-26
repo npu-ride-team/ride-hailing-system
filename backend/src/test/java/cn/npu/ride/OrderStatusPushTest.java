@@ -1,8 +1,7 @@
 package cn.npu.ride;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.rh.dispatch.infra.persistence.DispatchTaskRepository;
+import java.util.Map;
+
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -13,26 +12,38 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import java.util.Map;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.rh.dispatch.infra.persistence.DispatchTaskRepository;
 
-import static org.junit.jupiter.api.Assertions.*;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:h2:mem:order_status_push;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
-        "spring.data.redis.port=1", "rh.dispatch.timeout-scan-interval-ms=3600000"
-})
+    "spring.datasource.url=jdbc:h2:mem:order_status_push;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
+    "spring.data.redis.port=1", "rh.dispatch.timeout-scan-interval-ms=3600000"})
 @AutoConfigureMockMvc
 class OrderStatusPushTest extends CachedRouteTestSupport {
-    @Autowired MockMvc http;
-    @Autowired ObjectMapper json;
-    @Autowired AuthService auth;
-    @Autowired DriverEligibilityService eligibility;
-    @Autowired DispatchTaskRepository tasks;
-    @Autowired JdbcTemplate db;
-    @Autowired OrderService orders;
-    @Autowired TransactionTemplate transaction;
+    @Autowired
+    MockMvc http;
+    @Autowired
+    ObjectMapper json;
+    @Autowired
+    AuthService auth;
+    @Autowired
+    DriverEligibilityService eligibility;
+    @Autowired
+    DispatchTaskRepository tasks;
+    @Autowired
+    JdbcTemplate db;
+    @Autowired
+    OrderService orders;
+    @Autowired
+    TransactionTemplate transaction;
     private String passenger, driver, id;
     private int initialVersion;
 
@@ -56,7 +67,8 @@ class OrderStatusPushTest extends CachedRouteTestSupport {
         assertTrue(tasks.findActiveByOrderId(id).isEmpty());
         action("CANCEL", initialVersion + 2, 200);
         assertEquals(2, statusCount());
-        assertEquals("DRIVER", db.queryForObject("SELECT actor_role FROM ride_cancellation WHERE order_id=?", String.class, id));
+        assertEquals("DRIVER",
+            db.queryForObject("SELECT actor_role FROM ride_cancellation WHERE order_id=?", String.class, id));
     }
 
     @Test
@@ -77,7 +89,8 @@ class OrderStatusPushTest extends CachedRouteTestSupport {
         action("CANCEL", initialVersion + 2, 400);
         assertEquals(2, statusCount());
         assertEquals("BUSY", work());
-        call(driver, post("/api/order/" + id + "/cancel"), Map.of("expectedVersion", initialVersion + 2, "reason", "车辆故障"), 200);
+        call(driver, post("/api/order/" + id + "/cancel"),
+            Map.of("expectedVersion", initialVersion + 2, "reason", "车辆故障"), 200);
         assertStatus(initialVersion + 3, 9);
         assertEquals(3, statusCount());
         assertEquals("ONLINE", work());
@@ -85,9 +98,9 @@ class OrderStatusPushTest extends CachedRouteTestSupport {
 
     private void assertStatus(int version, int expected) throws Exception {
         String body = db.queryForObject("""
-                SELECT payload FROM t_event_outbox
-                WHERE event_type='ORDER_STATUS' AND aggregate_id=? AND aggregate_version=?
-                """, String.class, "order:" + id, version);
+            SELECT payload FROM t_event_outbox
+            WHERE event_type='ORDER_STATUS' AND aggregate_id=? AND aggregate_version=?
+            """, String.class, "order:" + id, version);
         var event = json.readTree(body);
         assertEquals(id, event.at("/payload/orderId").asText());
         assertEquals(expected, event.at("/payload/status").asInt());
@@ -101,8 +114,9 @@ class OrderStatusPushTest extends CachedRouteTestSupport {
     }
 
     private int statusCount() {
-        return db.queryForObject("SELECT COUNT(*) FROM t_event_outbox WHERE event_type='ORDER_STATUS' AND aggregate_id=?",
-                Integer.class, "order:" + id);
+        return db.queryForObject(
+            "SELECT COUNT(*) FROM t_event_outbox WHERE event_type='ORDER_STATUS' AND aggregate_id=?", Integer.class,
+            "order:" + id);
     }
 
     private String work() throws Exception {
@@ -110,7 +124,8 @@ class OrderStatusPushTest extends CachedRouteTestSupport {
     }
 
     private JsonNode action(String name, int version, int status) throws Exception {
-        return call(driver, put("/api/order"), Map.of("orderId", id, "action", name, "expectedVersion", version), status);
+        return call(driver, put("/api/order"), Map.of("orderId", id, "action", name, "expectedVersion", version),
+            status);
     }
 
     private void book(String suffix, double lng) throws Exception {
@@ -119,7 +134,7 @@ class OrderStatusPushTest extends CachedRouteTestSupport {
         long driverId = auth.user(driver).id();
         IdentityFixture.submit(db, driverId, "陕A" + String.format("%05d", driverId), "ECONOMY");
         eligibility.approveAndBind(driverId, "陕A" + String.format("%05d", driverId), "ECONOMY");
-        call(driver, put("/api/city/setting"), Map.of("cityCodes", new String[]{"XIAN"}, "expectedVersion", 0), 200);
+        call(driver, put("/api/city/setting"), Map.of("cityCodes", new String[] {"XIAN"}, "expectedVersion", 0), 200);
         call(driver, post("/api/point/upload"), Map.of("lng", lng, "lat", 34.34, "seq", 1), 200);
         call(driver, put("/api/driver-user-work-status"), Map.of("workStatus", "ONLINE", "expectedVersion", 1), 200);
         var order = placeOrder(passenger, "XIAN", lng, 34.34);
@@ -134,10 +149,13 @@ class OrderStatusPushTest extends CachedRouteTestSupport {
         return "Bearer " + auth.login(name, password).get("token");
     }
 
-    private JsonNode call(String token, MockHttpServletRequestBuilder request, Object body, int expected) throws Exception {
-        if (body != null) request.contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(body));
-        var response = http.perform(request.header("Authorization", token))
-                .andExpect(status().is(expected)).andReturn().getResponse();
+    private JsonNode call(String token, MockHttpServletRequestBuilder request, Object body, int expected)
+        throws Exception {
+        if (body != null) {
+            request.contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(body));
+        }
+        var response = http.perform(request.header("Authorization", token)).andExpect(status().is(expected)).andReturn()
+            .getResponse();
         return json.readTree(response.getContentAsByteArray());
     }
 }

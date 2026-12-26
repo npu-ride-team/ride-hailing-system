@@ -2,6 +2,7 @@ package cn.npu.ride;
 
 import java.math.BigDecimal;
 import java.util.Map;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -9,29 +10,43 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
-@SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:h2:mem:split_test;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
-        "ride.finance.recovery-ms=3600000"
-})
+@SpringBootTest(
+    properties = {"spring.datasource.url=jdbc:h2:mem:split_test;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
+        "ride.finance.recovery-ms=3600000"})
 @Transactional
 class SplitServiceTest extends CachedRouteFixture {
     private static final String PASSWORD = "test-split-password";
-    @Autowired JdbcTemplate db;
-    @Autowired AuthService auth;
-    @Autowired PricingService pricing;
-    @Autowired OrderService orders;
-    @Autowired SplitService splits;
-    @Autowired FinanceService money;
-    @Autowired WorkspaceController workspace;
+    @Autowired
+    JdbcTemplate db;
+    @Autowired
+    AuthService auth;
+    @Autowired
+    PricingService pricing;
+    @Autowired
+    OrderService orders;
+    @Autowired
+    SplitService splits;
+    @Autowired
+    FinanceService money;
+    @Autowired
+    WorkspaceController workspace;
     private AuthService.User rider, driver, admin;
     private long order;
 
-    private static BigDecimal n(String text) { return new BigDecimal(text); }
-    private static String id(Object row) { return (String)((Map<?,?>)row).get("id"); }
+    private static BigDecimal n(String text) {
+        return new BigDecimal(text);
+    }
 
-    @BeforeEach void prepare() {
+    private static String id(Object row) {
+        return (String)((Map<?, ?>)row).get("id");
+    }
+
+    @BeforeEach
+    void prepare() {
         rider = auth.register("split_rider", PASSWORD, "PASSENGER");
         driver = auth.register("split_driver", PASSWORD, "DRIVER");
         auth.bootstrapAdmin("split_admin", PASSWORD);
@@ -41,7 +56,7 @@ class SplitServiceTest extends CachedRouteFixture {
     }
 
     private void prepareBill() {
-        String quote = id(pricing.quote(rider.id(), "SPLIT", "STANDARD", cacheRoute(5000,600), n("5"), n("10")));
+        String quote = id(pricing.quote(rider.id(), "SPLIT", "STANDARD", cacheRoute(5000, 600), n("5"), n("10")));
         order = ((Number)orders.createQuoted(rider, quote, "学校", "车站", quote).get("id")).longValue();
         db.update("UPDATE ride_orders SET driver_id=?,status='FINISHED' WHERE id=?", driver.id(), order);
         // 报价 14 元，结算为 18 元。分账必须使用最终结算金额。
@@ -52,19 +67,23 @@ class SplitServiceTest extends CachedRouteFixture {
     private void rate(String value) {
         splits.saveRate(admin, "SPLIT", "STANDARD", n(value), PASSWORD);
     }
+
     private BigDecimal balance(AuthService.User user) {
-        return (BigDecimal)((Map<?,?>)money.wallet(user)).get("balance");
+        return (BigDecimal)((Map<?, ?>)money.wallet(user)).get("balance");
     }
+
     private String refund(String amount, String key) {
         return id(money.refund(admin, order, n(amount), key, "演示退款", PASSWORD));
     }
+
     private BigDecimal amount(String sql, Object... args) {
         return db.queryForObject(sql, BigDecimal.class, args);
     }
 
-    @Test void defaultRateIsFixedAtBookingAndPassengerPaysFullBillOnce() {
-        assertTrue(splits.rates(admin, "SPLIT").stream().allMatch(r ->
-                !r.configured() && n("20.00").equals(r.platformRate())));
+    @Test
+    void defaultRateIsFixedAtBookingAndPassengerPaysFullBillOnce() {
+        assertTrue(splits.rates(admin, "SPLIT").stream()
+            .allMatch(r -> !r.configured() && n("20.00").equals(r.platformRate())));
         prepareBill();
         rate("27.36");
         assertEquals(1, splits.rates(admin, "SPLIT").stream().filter(SplitService.Rate::configured).count());
@@ -85,20 +104,22 @@ class SplitServiceTest extends CachedRouteFixture {
         assertThrows(ApiError.Failure.class, () -> refund("0.01", "over"));
     }
 
-    @Test void operationsSeparatesPassengerTurnoverFromPlatformNet() {
+    @Test
+    void operationsSeparatesPassengerTurnoverFromPlatformNet() {
         prepareBill();
         money.pay(rider, order, "pay", "WECHAT", "SUCCESS");
         money.refund(admin, order, n("1.03"), "adjust", "平台责任", PASSWORD, "PLATFORM");
         String token = "Bearer " + auth.login(admin.username(), PASSWORD).get("token");
-        var overview = (Map<?,?>)workspace.overview(token,0,0);
-        var stats = (Map<?,?>)overview.get("stats");
+        var overview = (Map<?, ?>)workspace.overview(token, 0, 0);
+        var stats = (Map<?, ?>)overview.get("stats");
         assertEquals(0, n("18.00").compareTo((BigDecimal)stats.get("gross")));
         assertEquals(0, n("1.03").compareTo((BigDecimal)stats.get("refunded")));
         assertEquals(0, n("3.39").compareTo((BigDecimal)stats.get("platform_net")));
         assertEquals(n("13.58"), balance(driver));
     }
 
-    @Test void multiplePendingRefundsReserveOnlyNetAndAllocateRoundingInSettlementOrder() {
+    @Test
+    void multiplePendingRefundsReserveOnlyNetAndAllocateRoundingInSettlementOrder() {
         rate("33.33");
         prepareBill();
         rate("0");
@@ -114,7 +135,7 @@ class SplitServiceTest extends CachedRouteFixture {
         assertEquals(n("0.01"), splits.reserved(driver.id()));
         assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM money_refund_splits", Integer.class));
         money.reviewWithdrawal(admin, hold, false, PASSWORD, "释放占款");
-        assertEquals(n("11.99"), ((Map<?,?>)money.wallet(driver)).get("withdrawable"));
+        assertEquals(n("11.99"), ((Map<?, ?>)money.wallet(driver)).get("withdrawable"));
         money.reviewRefund(admin, second, true, PASSWORD, "先处理第二笔");
         money.recheckRefund(second);
         money.recheckRefund(first);
@@ -127,7 +148,8 @@ class SplitServiceTest extends CachedRouteFixture {
         assertEquals(n("6.00"), amount("SELECT SUM(platform_amount) FROM money_refund_splits"));
     }
 
-    @Test void allPlatformStillWritesZeroDriverEvidenceAndRefundsWithoutAvailableBalance() {
+    @Test
+    void allPlatformStillWritesZeroDriverEvidenceAndRefundsWithoutAvailableBalance() {
         rate("100");
         prepareBill();
         String payment = id(money.pay(rider, order, "pay", "ALIPAY", "UNKNOWN"));
@@ -141,7 +163,8 @@ class SplitServiceTest extends CachedRouteFixture {
         assertEquals(n("0.00"), balance(driver));
     }
 
-    @Test void recoveryChecksPlatformAndDriverTogetherBeforeRestoringSuccess() {
+    @Test
+    void recoveryChecksPlatformAndDriverTogetherBeforeRestoringSuccess() {
         prepareBill();
         String payment = id(money.pay(rider, order, "pay", "WECHAT", "SUCCESS"));
         db.update("UPDATE money_payments SET status='UNKNOWN' WHERE id=?", payment);
@@ -157,7 +180,8 @@ class SplitServiceTest extends CachedRouteFixture {
         assertEquals(1, db.queryForObject("SELECT COUNT(*) FROM money_ledger WHERE kind='INCOME'", Integer.class));
     }
 
-    @Test void zeroRateAndMissingLegacySnapshotPreserveFullDriverIncome() {
+    @Test
+    void zeroRateAndMissingLegacySnapshotPreserveFullDriverIncome() {
         rate("0");
         prepareBill();
         money.pay(rider, order, "p1", "ALIPAY", "SUCCESS");
@@ -172,11 +196,13 @@ class SplitServiceTest extends CachedRouteFixture {
         assertEquals(n("18.00"), balance(driver));
     }
 
-    @Test void rateConfigurationRequiresAdminPasswordAndValidPercentage() {
+    @Test
+    void rateConfigurationRequiresAdminPasswordAndValidPercentage() {
         assertThrows(ApiError.Failure.class, () -> splits.rates(driver, null));
         assertThrows(ApiError.Failure.class, () -> splits.saveRate(driver, "SPLIT", "STANDARD", n("1"), PASSWORD));
         assertThrows(ApiError.Failure.class, () -> splits.saveRate(admin, "SPLIT", "STANDARD", n("1"), "wrong"));
-        for (var invalid : new String[]{"-0.01","100.01","0.001"})
+        for (var invalid : new String[] {"-0.01", "100.01", "0.001"}) {
             assertThrows(ApiError.Failure.class, () -> rate(invalid));
+        }
     }
 }

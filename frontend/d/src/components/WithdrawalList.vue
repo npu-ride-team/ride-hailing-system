@@ -1,70 +1,73 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
-import { money, withdrawalStatus } from '../api.js'
-import WithdrawalProgress from './WithdrawalProgress.vue'
+import { computed, onMounted, ref } from 'vue';
+import { money, withdrawalStatus } from '../api.js';
+import WithdrawalProgress from './WithdrawalProgress.vue';
 
-const props = defineProps({ client: Object, admin: Boolean, busy: Boolean })
-const emit = defineEmits(['review', 'loaded'])
-const statuses = ['PENDING', 'PROCESSING', 'PAID', 'REJECTED', 'FAILED']
-const status = ref(props.admin ? 'PENDING' : '')
-const id = ref('')
-const appliedId = ref('')
-const overdue = ref(false)
-const alerts = ref(null)
-const rows = ref([])
-const cursor = ref('')
-const loading = ref(false)
-const error = ref('')
-const disabled = computed(() => props.busy || loading.value)
+const props = defineProps({ client: Object, admin: Boolean, busy: Boolean });
+const emit = defineEmits(['review', 'loaded']);
+const statuses = ['PENDING', 'PROCESSING', 'PAID', 'REJECTED', 'FAILED'];
+const status = ref(props.admin ? 'PENDING' : '');
+const id = ref('');
+const appliedId = ref('');
+const overdue = ref(false);
+const alerts = ref(null);
+const rows = ref([]);
+const cursor = ref('');
+const loading = ref(false);
+const error = ref('');
+const disabled = computed(() => props.busy || loading.value);
 const clock = new Intl.DateTimeFormat('zh-CN', {
-  timeZone: 'Asia/Shanghai', dateStyle: 'short', timeStyle: 'medium', hour12: false,
-})
+  timeZone: 'Asia/Shanghai',
+  dateStyle: 'short',
+  timeStyle: 'medium',
+  hour12: false,
+});
 
 // A wallet refresh after submitting a new application supersedes any in-flight page.
-let revision = 0
+let revision = 0;
 async function load(more = false) {
-  const current = ++revision
-  loading.value = true
-  error.value = ''
+  const current = ++revision;
+  loading.value = true;
+  error.value = '';
   if (!more) {
-    rows.value = []
-    cursor.value = ''
+    rows.value = [];
+    cursor.value = '';
   }
-  const params = new URLSearchParams()
-  if (status.value) params.set('status', status.value)
-  if (overdue.value) params.set('overdue', 'true')
-  if (appliedId.value) params.set('id', appliedId.value)
-  if (more) params.set('cursor', cursor.value)
+  const params = new URLSearchParams();
+  if (status.value) params.set('status', status.value);
+  if (overdue.value) params.set('overdue', 'true');
+  if (appliedId.value) params.set('id', appliedId.value);
+  if (more) params.set('cursor', cursor.value);
   try {
-    const page = await props.client.finance('/withdrawals/page' + (params.size ? '?' + params : ''))
-    if (current !== revision) return
-    rows.value = more ? [...rows.value, ...page.items] : page.items
-    cursor.value = page.nextCursor
-    alerts.value = page.alerts
-    emit('loaded', rows.value.length > 0)
+    const page = await props.client.finance('/withdrawals/page' + (params.size ? '?' + params : ''));
+    if (current !== revision) return;
+    rows.value = more ? [...rows.value, ...page.items] : page.items;
+    cursor.value = page.nextCursor;
+    alerts.value = page.alerts;
+    emit('loaded', rows.value.length > 0);
   } catch (e) {
-    if (current === revision) error.value = e.message || '提现记录加载失败，请重试'
+    if (current === revision) error.value = e.message || '提现记录加载失败，请重试';
   } finally {
-    if (current === revision) loading.value = false
+    if (current === revision) loading.value = false;
   }
 }
 
 function filter(value, late = false) {
-  status.value = value
-  overdue.value = late
-  id.value = appliedId.value = ''
-  return load()
+  status.value = value;
+  overdue.value = late;
+  id.value = appliedId.value = '';
+  return load();
 }
 function search() {
-  appliedId.value = id.value
+  appliedId.value = id.value;
   if (id.value) {
-    status.value = ''
-    overdue.value = false
+    status.value = '';
+    overdue.value = false;
   }
-  return load()
+  return load();
 }
-defineExpose({ refresh: () => load() })
-onMounted(() => load())
+defineExpose({ refresh: () => load() });
+onMounted(() => load());
 </script>
 <template>
   <div v-if="admin && alerts" class="queue" role="status">
@@ -80,11 +83,13 @@ onMounted(() => load())
         :aria-pressed="overdue && status === key"
         :disabled="disabled || !count"
         @click="filter(key, true)"
-      >{{ caption }} {{ count }}</button>
+        >{{ caption }} {{ count }}</button
+      >
     </div>
   </div>
   <form v-if="admin" @submit.prevent="search">
-    <label>提现状态
+    <label
+      >提现状态
       <select :value="status" :disabled="disabled" @change="filter($event.target.value)">
         <option value="">全部状态</option>
         <option v-for="code in statuses" :key="code" :value="code">
@@ -95,7 +100,8 @@ onMounted(() => load())
     <button v-if="overdue" class="text" type="button" :disabled="disabled" @click="filter(status)">
       仅看超时　取消
     </button>
-    <label>按提现单号查全部状态
+    <label
+      >按提现单号查全部状态
       <input v-model.trim="id" maxlength="36" :disabled="disabled" placeholder="填写完整单号" />
     </label>
     <button class="secondary" :disabled="disabled">查询申请</button>
@@ -118,9 +124,7 @@ onMounted(() => load())
   <p v-if="error" class="error" role="alert">
     {{ error }} <button class="text" :disabled="disabled" @click="load(!!cursor)">重试</button>
   </p>
-  <button v-else-if="cursor" class="secondary" :disabled="disabled" @click="load(true)">
-    加载更多提现
-  </button>
+  <button v-else-if="cursor" class="secondary" :disabled="disabled" @click="load(true)"> 加载更多提现 </button>
 </template>
 <style scoped>
 .queue {
@@ -129,5 +133,7 @@ onMounted(() => load())
   border-radius: 0.65rem;
   margin-bottom: 0.75rem;
 }
-.queue .actions { margin: 0.5rem 0 0; }
+.queue .actions {
+  margin: 0.5rem 0 0;
+}
 </style>

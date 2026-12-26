@@ -3,7 +3,9 @@ export * from './http';
 export * from './sse';
 
 export const serviceTypeLabels: Record<string, string> = {
-  ECONOMY: '经济型', STANDARD: '标准型', PREMIUM: '舒适型',
+  ECONOMY: '经济型',
+  STANDARD: '标准型',
+  PREMIUM: '舒适型',
 };
 
 /** 派单任务（与服务端 DispatchDtos.TaskView 对齐） */

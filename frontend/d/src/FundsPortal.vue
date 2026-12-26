@@ -1,77 +1,77 @@
 <script setup>
 import { displayStop } from '../../packages/tokens/src/index.ts';
-import { computed, onMounted, ref } from 'vue'
-import { createClient, money, orderPath, statusLabel } from './api.js'
-import { useAction } from './action.js'
-import LineIcon from './brand/LineIcon.vue'
-import FinanceDashboard from './components/FinanceDashboard.vue'
-import FareComparison from './components/FareComparison.vue'
-import PaymentReceipt from './components/PaymentReceipt.vue'
-import TripDownloads from './components/TripDownloads.vue'
-import './brand/theme.css'
+import { computed, onMounted, ref } from 'vue';
+import { createClient, money, orderPath, statusLabel } from './api.js';
+import { useAction } from './action.js';
+import LineIcon from './brand/LineIcon.vue';
+import FinanceDashboard from './components/FinanceDashboard.vue';
+import FareComparison from './components/FareComparison.vue';
+import PaymentReceipt from './components/PaymentReceipt.vue';
+import TripDownloads from './components/TripDownloads.vue';
+import './brand/theme.css';
 
-const query = new URLSearchParams(location.search)
-const orderId = query.get('orderId')
-const role = ref('')
-const details = ref(null)
-const payment = ref(null)
-const { busy, message, run } = useAction()
-const canReport = computed(() => ['ADMIN', 'DRIVER'].includes(role.value))
-const reporting = computed(() => canReport.value && !orderId)
-const title = computed(() => (role.value === 'ADMIN' ? '财务报表' : '收入报表'))
+const query = new URLSearchParams(location.search);
+const orderId = query.get('orderId');
+const role = ref('');
+const details = ref(null);
+const payment = ref(null);
+const { busy, message, run } = useAction();
+const canReport = computed(() => ['ADMIN', 'DRIVER'].includes(role.value));
+const reporting = computed(() => canReport.value && !orderId);
+const title = computed(() => (role.value === 'ADMIN' ? '财务报表' : '收入报表'));
 const date = new Intl.DateTimeFormat('zh-CN', {
   timeZone: 'Asia/Shanghai',
   dateStyle: 'medium',
   timeStyle: 'short',
   hour12: false,
-})
+});
 
 // 复用独立组件的读取契约，仅访问当前登录用户在同一后端可见的数据。
-const token = sessionStorage.getItem('ride.token')
-const api = createClient(token, 'reports')
+const token = sessionStorage.getItem('ride.token');
+const api = createClient(token, 'reports');
 async function request(path) {
   if (!token || sessionStorage.getItem('ride.token') !== token) {
-    location.replace('/')
-    throw Error('请重新登录')
+    location.replace('/');
+    throw Error('请重新登录');
   }
   try {
-    const result = await api.request('/api' + path)
-    if (sessionStorage.getItem('ride.token') !== token) throw Error('当前账号已切换')
-    return result
+    const result = await api.request('/api' + path);
+    if (sessionStorage.getItem('ride.token') !== token) throw Error('当前账号已切换');
+    return result;
   } catch (error) {
     if (error.status === 401 && sessionStorage.getItem('ride.token') === token) {
-      sessionStorage.removeItem('ride.token')
-      location.replace('/login.html?reason=expired')
+      sessionStorage.removeItem('ride.token');
+      location.replace('/login.html?reason=expired');
     }
-    throw error
+    throw error;
   }
 }
-const client = { finance: (path) => request('/finance' + path) }
+const client = { finance: (path) => request('/finance' + path) };
 
 async function load() {
-  role.value = (await request('/auth/me')).role
-  if (reporting.value) return
-  if (!orderId) return location.replace('/history.html?status=COMPLETED')
-  const path = orderPath(orderId)
+  role.value = (await request('/auth/me')).role;
+  if (reporting.value) return;
+  if (!orderId) return location.replace('/history.html?status=COMPLETED');
+  const path = orderPath(orderId);
   const [explanation, checkout] = await Promise.all([
     client.finance(path + '/explanation'),
     client.finance(path + '/checkout'),
-  ])
+  ]);
   if (checkout.billId !== explanation.bill.id || String(explanation.order.id) !== orderId)
-    throw Error('账单已变化，请重新查询')
-  details.value = explanation
-  payment.value = checkout
+    throw Error('账单已变化，请重新查询');
+  details.value = explanation;
+  payment.value = checkout;
 }
 
 function paymentState({ status, refunded, refundStatus }) {
   if (status === 'SUCCESS') {
-    const detail = { FULL: '已全额退款', PARTIAL: '已部分退款', PENDING: '退款处理中', FAILED: '退款未通过' }
-    return '已支付' + (detail[refundStatus] ? '　' + detail[refundStatus] : Number(refunded) ? '　含退款' : '')
+    const detail = { FULL: '已全额退款', PARTIAL: '已部分退款', PENDING: '退款处理中', FAILED: '退款未通过' };
+    return '已支付' + (detail[refundStatus] ? '　' + detail[refundStatus] : Number(refunded) ? '　含退款' : '');
   }
-  return status && status !== 'UNPAID' ? '支付' + statusLabel(status) : '待支付'
+  return status && status !== 'UNPAID' ? '支付' + statusLabel(status) : '待支付';
 }
 
-onMounted(() => run(load))
+onMounted(() => run(load));
 </script>
 
 <template>
@@ -131,10 +131,7 @@ onMounted(() => run(load))
             :payment-id="payment.paymentId"
           />
           <div class="links">
-            <a
-              v-if="payment.canPay || role !== 'DRIVER'"
-              :href="'/finance.html?orderId=' + orderId"
-            >
+            <a v-if="payment.canPay || role !== 'DRIVER'" :href="'/finance.html?orderId=' + orderId">
               {{ payment.canPay ? '核对并支付' : '查看支付与退款' }}
             </a>
           </div>

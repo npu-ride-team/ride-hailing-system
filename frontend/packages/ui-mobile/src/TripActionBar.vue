@@ -20,12 +20,7 @@ const emit = defineEmits<{ primary: []; secondary: [] }>();
   <div class="trip-bar">
     <div v-if="hint" class="trip-bar__hint">{{ hint }}</div>
     <div class="trip-bar__actions">
-      <RhButton
-        v-if="secondaryLabel"
-        type="ghost"
-        class="trip-bar__secondary"
-        @click="emit('secondary')"
-      >
+      <RhButton v-if="secondaryLabel" type="ghost" class="trip-bar__secondary" @click="emit('secondary')">
         {{ secondaryLabel }}
       </RhButton>
       <RhButton :loading="primaryLoading" :disabled="primaryDisabled" @click="emit('primary')">

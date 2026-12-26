@@ -1,85 +1,125 @@
 <!doctype html>
 <html lang="zh-CN">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>城市计价 - 行间</title>
-  <link rel="stylesheet" href="/app.css?v=20261221b">
-  <link rel="stylesheet" href="/desk.css?v=20261221b">
-  <link rel="stylesheet" href="/pricing.css?v=20261226">
-</head>
-<body>
-<header id="appHeader" hidden></header>
-<main class="container">
-  <div id="notice" role="status"></div>
-  <section id="workspace" class="desk" hidden>
-
-    <div id="admin" hidden>
-      <div class="strip"><h1>城市与计价</h1><button id="newCity">新增城市</button></div>
-      <article hidden id="area">
-        <h2 id="heading">编辑运营范围</h2>
-        <form id="city">
-          <div class="fields">
-            <label>城市编码<input name="code" required pattern="[A-Z0-9_]{2,20}" placeholder="如 CHENGDU"></label>
-            <label>城市名称<input name="name" required maxlength="40"></label>
-            <label>中心经度<input name="lng" required type="number" min="73" max="136" step="0.000001"></label>
-            <label>中心纬度<input name="lat" required type="number" min="3" max="54" step="0.000001"></label>
-            <label>半径（公里）<input name="radius" required type="number" min="1" max="200" step="0.001" value="50"></label>
-            <label>城市总开关<select name="enabled"><option value="false">暂不开通</option><option value="true">开通</option></select></label>
-          </div>
-          <p class="muted">中心点使用高德地图坐标。城市开通后，乘客只能选择已启用的车型。</p>
-          <div id="citySetup" hidden>
-            <h3>车型与价格</h3>
-            <p class="muted">可同时开通多种车型，也可以先保存价格，稍后单独开通。</p>
-            <div id="setupRows"></div>
-          </div>
-          <p id="availabilityHint" role="status"></p>
-          <div class="actions"><button>保存城市</button><button type="button" id="close" class="secondary">取消</button></div>
-        </form>
-      </article>
-      <article id="tariff" hidden>
-        <div class="strip">
-          <h2 id="ruleTitle">价格版本</h2>
-          <button type="button" id="closePrices" class="plain">收起</button>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>城市计价 - 行间</title>
+    <link rel="stylesheet" href="/app.css?v=20261221b" />
+    <link rel="stylesheet" href="/desk.css?v=20261221b" />
+    <link rel="stylesheet" href="/pricing.css?v=20261226" />
+  </head>
+  <body>
+    <header id="appHeader" hidden></header>
+    <main class="container">
+      <div id="notice" role="status"></div>
+      <section id="workspace" class="desk" hidden>
+        <div id="admin" hidden>
+          <div class="strip"><h1>城市与计价</h1><button id="newCity">新增城市</button></div>
+          <article hidden id="area">
+            <h2 id="heading">编辑运营范围</h2>
+            <form id="city">
+              <div class="fields">
+                <label>城市编码<input name="code" required pattern="[A-Z0-9_]{2,20}" placeholder="如 CHENGDU" /></label>
+                <label>城市名称<input name="name" required maxlength="40" /></label>
+                <label>中心经度<input name="lng" required type="number" min="73" max="136" step="0.000001" /></label>
+                <label>中心纬度<input name="lat" required type="number" min="3" max="54" step="0.000001" /></label>
+                <label
+                  >半径（公里）<input name="radius" required type="number" min="1" max="200" step="0.001" value="50"
+                /></label>
+                <label
+                  >城市总开关<select name="enabled"
+                    ><option value="false">暂不开通</option
+                    ><option value="true">开通</option></select
+                  ></label
+                >
+              </div>
+              <p class="muted">中心点使用高德地图坐标。城市开通后，乘客只能选择已启用的车型。</p>
+              <div id="citySetup" hidden>
+                <h3>车型与价格</h3>
+                <p class="muted">可同时开通多种车型，也可以先保存价格，稍后单独开通。</p>
+                <div id="setupRows"></div>
+              </div>
+              <p id="availabilityHint" role="status"></p>
+              <div class="actions"
+                ><button>保存城市</button><button type="button" id="close" class="secondary">取消</button></div
+              >
+            </form>
+          </article>
+          <article id="tariff" hidden>
+            <div class="strip">
+              <h2 id="ruleTitle">价格版本</h2>
+              <button type="button" id="closePrices" class="plain">收起</button>
+            </div>
+            <form id="rule">
+              <div class="fields">
+                <label>车型<select name="vehicleType"></select></label>
+                <label
+                  >起步价（元）<input
+                    name="baseAmount"
+                    type="number"
+                    step=".01"
+                    value="10"
+                    min=".01"
+                    max="99999"
+                    required
+                /></label>
+                <label
+                  >含公里数<input name="includedKm" type="number" step=".01" value="3" min="0" max="1000" required
+                /></label>
+                <label
+                  >每公里（元）<input name="perKm" type="number" step=".01" value="2" min="0" max="9999" required
+                /></label>
+                <label
+                  >每分钟（元）<input name="perMinute" type="number" step=".01" value="0" min="0" max="9999" required
+                /></label>
+              </div>
+              <div class="actions">
+                <label><input id="publishEnabled" type="checkbox" />发布后启用此车型</label>
+                <span class="muted" id="publishHint"></span>
+              </div>
+              <h3>发布前试算</h3>
+              <div class="fields">
+                <label
+                  >公里数<input name="distanceKm" type="number" step=".01" value="5" min=".1" max="200" required
+                /></label>
+                <label
+                  >分钟数<input name="minutes" type="number" step=".01" value="15" min="0" max="10080" required
+                /></label>
+                <button class="secondary" type="button" id="preview">试算</button>
+                <button>发布新版本</button>
+              </div>
+              <p id="prediction" role="status"></p>
+            </form>
+            <h3>历史版本</h3>
+            <div id="rules"></div>
+          </article>
+          <article>
+            <form id="cityQuery" class="fields">
+              <label>名称或编码<input name="q" type="search" placeholder="搜索城市" /></label>
+              <label
+                >状态<select name="state"
+                  ><option value="">全部</option
+                  ><option>已开通</option
+                  ><option>待开通</option
+                  ><option>已归档</option></select
+                ></label
+              >
+              <label
+                >排序<select name="sort"
+                  ><option value="name">城市名称</option
+                  ><option value="code">城市编码</option
+                  ><option value="enabled">开通优先</option></select
+                ></label
+              >
+              <button id="reload">查询</button>
+            </form>
+            <div id="cities"></div>
+            <div id="pager" class="actions"></div>
+          </article>
         </div>
-        <form id="rule">
-          <div class="fields">
-            <label>车型<select name="vehicleType"></select></label>
-            <label>起步价（元）<input name="baseAmount" type="number" step=".01" value="10" min=".01" max="99999" required></label>
-            <label>含公里数<input name="includedKm" type="number" step=".01" value="3" min="0" max="1000" required></label>
-            <label>每公里（元）<input name="perKm" type="number" step=".01" value="2" min="0" max="9999" required></label>
-            <label>每分钟（元）<input name="perMinute" type="number" step=".01" value="0" min="0" max="9999" required></label>
-          </div>
-          <div class="actions">
-            <label><input id="publishEnabled" type="checkbox">发布后启用此车型</label>
-            <span class="muted" id="publishHint"></span>
-          </div>
-          <h3>发布前试算</h3>
-          <div class="fields">
-            <label>公里数<input name="distanceKm" type="number" step=".01" value="5" min=".1" max="200" required></label>
-            <label>分钟数<input name="minutes" type="number" step=".01" value="15" min="0" max="10080" required></label>
-            <button class="secondary" type="button" id="preview">试算</button>
-            <button>发布新版本</button>
-          </div>
-          <p id="prediction" role="status"></p>
-        </form>
-        <h3>历史版本</h3>
-        <div id="rules"></div>
-      </article>
-      <article>
-        <form id="cityQuery" class="fields">
-          <label>名称或编码<input name="q" type="search" placeholder="搜索城市"></label>
-          <label>状态<select name="state"><option value="">全部</option><option>已开通</option><option>待开通</option><option>已归档</option></select></label>
-          <label>排序<select name="sort"><option value="name">城市名称</option><option value="code">城市编码</option><option value="enabled">开通优先</option></select></label>
-          <button id="reload">查询</button>
-        </form>
-        <div id="cities"></div>
-        <div id="pager" class="actions"></div>
-      </article>
-    </div>
-  </section>
-</main>
-<script src="/ui.js?v=20261221b"></script>
-<script src="/desk.js?v=20261221b"></script>
-<script src="/pricing.js?v=20261226"></script>
-</body></html>
+      </section>
+    </main>
+    <script src="/ui.js?v=20261221b"></script>
+    <script src="/desk.js?v=20261221b"></script>
+    <script src="/pricing.js?v=20261226"></script> </body
+></html>

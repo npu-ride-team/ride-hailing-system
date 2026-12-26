@@ -5,13 +5,13 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 /**
  * 鉴权相关配置。
  *
- * <p>{@code rh.auth.mode}：</p>
+ * <p>
+ * {@code rh.auth.mode}：
+ * </p>
  * <ul>
- *   <li>{@code dev-headers} —— 网关（B 侧）尚未就绪时的本地联调模式，直接读
- *       {@code X-Dev-User-Id / X-Dev-Role / X-Dev-Terminal}；<b>严禁用于任何联网环境</b>，
- *       {@code prod} profile 启动时会被强制拒绝。</li>
- *   <li>{@code gateway} —— 生产口径：只信任网关注入的 {@code X-Auth-*} 头，
- *       客户端自带的同名头必须由网关剥离。</li>
+ * <li>{@code dev-headers} —— 网关（B 侧）尚未就绪时的本地联调模式，直接读
+ * {@code X-Dev-User-Id / X-Dev-Role / X-Dev-Terminal}；<b>严禁用于任何联网环境</b>， {@code prod} profile 启动时会被强制拒绝。</li>
+ * <li>{@code gateway} —— 生产口径：只信任网关注入的 {@code X-Auth-*} 头， 客户端自带的同名头必须由网关剥离。</li>
  * </ul>
  */
 @ConfigurationProperties(prefix = "rh.auth")

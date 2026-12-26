@@ -1,70 +1,330 @@
-.desk.guide-page {max-width:1000px}
-.guide-page #firstSteps {background:linear-gradient(115deg,#203444,#29495a);color:#fff;padding:22px 26px;border-radius:18px;margin:0 0 20px}
-.walk-heading,.walk-detail {display:flex;align-items:center;justify-content:space-between;gap:12px}
-.guide-page .walk-heading h2 {color:white;margin:0;font-size:17px}
-.walk-heading>span {font-size:13px;color:#d3e1e9}
-.walk-nav {display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:6px;margin:18px 0}
-.walk-nav button {color:#e4eef4;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px;background:#ffffff0d;border:1px solid #ffffff20;font-size:14px;padding:10px 4px;min-height:44px}
-.walk-nav button span {color:#abc3d0;font:600 12px/1.2 system-ui}
-.walk-nav button:is(:hover,:focus-visible) {background:#ffffff20}
-.walk-nav button[aria-pressed=true] {color:#192e3c;background:white;border-color:white}
-.walk-nav button[aria-pressed=true] span {color:#b43d29}
-.walk-detail p {font-size:14px;line-height:1.8;color:#e5edf1;margin:0;max-width:75ch}
-.walk-detail a {display:inline-flex;justify-content:center;background:#c34530;color:white;font-size:14px;font-weight:600;text-decoration:none;white-space:nowrap;padding:11px 18px;border-radius:10px}
-.walk-detail a:hover {background:#b63b28}
-#firstSteps :is(a,button):focus-visible {outline:2px solid white;outline-offset:2px}
-.guide-page #query {display:grid;grid-template-columns:minmax(180px,1fr) minmax(115px,180px) 126px auto;gap:10px;margin:0}
-.guide-page #query :is(input,select) {width:100%;min-width:0;border-radius:10px}
-#topics {display:flex;flex-wrap:wrap;gap:6px;margin:14px 0}
-#topics button {width:auto;border:0;border-radius:8px;padding:6px 12px;min-height:34px;color:#516174;background:#f5f5f3;font-size:13px;font-weight:500}
-#topics button:is([aria-pressed=true],:hover) {background:#ffede5;color:#ad3927}
-#topics button[aria-pressed=true] {font-weight:650;box-shadow:inset 0 0 0 1px #f4ccbd}
-#library section h2 {margin:24px 0 10px}
-#library details {margin:0;border-top:1px solid #efeee9;transition:background .15s}
-#library details[open] {background:#fffaf7;border-left:0;padding:0 14px 16px;border-radius:10px}
-#library summary {display:flex;align-items:center;gap:12px;list-style:none;padding:15px 0;font-size:14px;font-weight:550;margin:0;cursor:pointer}
-#library summary::-webkit-details-marker {display:none}
-#library summary:after {content:"";width:7px;height:7px;border:solid #6b7884;border-width:0 1.6px 1.6px 0;rotate:45deg;flex:none;margin:0 6px 4px auto}
-#library details[open] summary:after {rotate:225deg;margin-bottom:-4px}
-#library summary:hover,#library details[open] summary {color:var(--ride-accent)}
-#library .category-label {font-size:12px;font-weight:500;color:#3f6276;background:#edf4f7;border-radius:6px;padding:4px 8px;flex:none}
-#library .prose {color:#455867;margin:0 0 10px;line-height:1.85;max-width:85ch}
-#library .actions:not(:empty) {margin:12px 0}
-#library #resultNote:not(:empty) {padding:20px 0;color:#617083}
-#library #resetGuide {margin-top:16px;width:auto}
+.desk.guide-page {
+  max-width: 1000px;
+}
+.guide-page #firstSteps {
+  background: linear-gradient(115deg, #203444, #29495a);
+  color: #fff;
+  padding: 22px 26px;
+  border-radius: 18px;
+  margin: 0 0 20px;
+}
+.walk-heading,
+.walk-detail {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.guide-page .walk-heading h2 {
+  color: white;
+  margin: 0;
+  font-size: 17px;
+}
+.walk-heading > span {
+  font-size: 13px;
+  color: #d3e1e9;
+}
+.walk-nav {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 6px;
+  margin: 18px 0;
+}
+.walk-nav button {
+  color: #e4eef4;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: #ffffff0d;
+  border: 1px solid #ffffff20;
+  font-size: 14px;
+  padding: 10px 4px;
+  min-height: 44px;
+}
+.walk-nav button span {
+  color: #abc3d0;
+  font: 600 12px/1.2 system-ui;
+}
+.walk-nav button:is(:hover, :focus-visible) {
+  background: #ffffff20;
+}
+.walk-nav button[aria-pressed='true'] {
+  color: #192e3c;
+  background: white;
+  border-color: white;
+}
+.walk-nav button[aria-pressed='true'] span {
+  color: #b43d29;
+}
+.walk-detail p {
+  font-size: 14px;
+  line-height: 1.8;
+  color: #e5edf1;
+  margin: 0;
+  max-width: 75ch;
+}
+.walk-detail a {
+  display: inline-flex;
+  justify-content: center;
+  background: #c34530;
+  color: white;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  padding: 11px 18px;
+  border-radius: 10px;
+}
+.walk-detail a:hover {
+  background: #b63b28;
+}
+#firstSteps :is(a, button):focus-visible {
+  outline: 2px solid white;
+  outline-offset: 2px;
+}
+.guide-page #query {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) minmax(115px, 180px) 126px auto;
+  gap: 10px;
+  margin: 0;
+}
+.guide-page #query :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  border-radius: 10px;
+}
+#topics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 14px 0;
+}
+#topics button {
+  width: auto;
+  border: 0;
+  border-radius: 8px;
+  padding: 6px 12px;
+  min-height: 34px;
+  color: #516174;
+  background: #f5f5f3;
+  font-size: 13px;
+  font-weight: 500;
+}
+#topics button:is([aria-pressed='true'], :hover) {
+  background: #ffede5;
+  color: #ad3927;
+}
+#topics button[aria-pressed='true'] {
+  font-weight: 650;
+  box-shadow: inset 0 0 0 1px #f4ccbd;
+}
+#library section h2 {
+  margin: 24px 0 10px;
+}
+#library details {
+  margin: 0;
+  border-top: 1px solid #efeee9;
+  transition: background 0.15s;
+}
+#library details[open] {
+  background: #fffaf7;
+  border-left: 0;
+  padding: 0 14px 16px;
+  border-radius: 10px;
+}
+#library summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  list-style: none;
+  padding: 15px 0;
+  font-size: 14px;
+  font-weight: 550;
+  margin: 0;
+  cursor: pointer;
+}
+#library summary::-webkit-details-marker {
+  display: none;
+}
+#library summary:after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border: solid #6b7884;
+  border-width: 0 1.6px 1.6px 0;
+  rotate: 45deg;
+  flex: none;
+  margin: 0 6px 4px auto;
+}
+#library details[open] summary:after {
+  rotate: 225deg;
+  margin-bottom: -4px;
+}
+#library summary:hover,
+#library details[open] summary {
+  color: var(--ride-accent);
+}
+#library .category-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: #3f6276;
+  background: #edf4f7;
+  border-radius: 6px;
+  padding: 4px 8px;
+  flex: none;
+}
+#library .prose {
+  color: #455867;
+  margin: 0 0 10px;
+  line-height: 1.85;
+  max-width: 85ch;
+}
+#library .actions:not(:empty) {
+  margin: 12px 0;
+}
+#library #resultNote:not(:empty) {
+  padding: 20px 0;
+  color: #617083;
+}
+#library #resetGuide {
+  margin-top: 16px;
+  width: auto;
+}
 #rideTour {
-  box-sizing:border-box;position:fixed;bottom:18px;left:50%;translate:-50% 0;z-index:10020;
-  width:min(510px,calc(100vw - 24px));max-height:45dvh;overflow:auto;
-  border:1px solid #e6e4df;border-radius:16px;background:#fff;color:#1f3041;
-  padding:16px 18px;box-shadow:0 12px 50px #142a4530;font:14px/1.65 "Microsoft YaHei UI",sans-serif;
+  box-sizing: border-box;
+  position: fixed;
+  bottom: 18px;
+  left: 50%;
+  translate: -50% 0;
+  z-index: 10020;
+  width: min(510px, calc(100vw - 24px));
+  max-height: 45dvh;
+  overflow: auto;
+  border: 1px solid #e6e4df;
+  border-radius: 16px;
+  background: #fff;
+  color: #1f3041;
+  padding: 16px 18px;
+  box-shadow: 0 12px 50px #142a4530;
+  font:
+    14px/1.65 'Microsoft YaHei UI',
+    sans-serif;
 }
-#rideTour.tour-above {bottom:auto;top:12px}
-#rideTour strong {font-size:16px}
-#rideTour p {margin:6px 0 12px;color:#46576b;line-height:1.65}
-#rideTour div {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-#rideTour button {font:500 13px/1.4 "Microsoft YaHei UI",sans-serif;border:0;min-height:36px;padding:8px 12px;background:#f4f5f6;color:#253647;width:auto;border-radius:8px;cursor:pointer}
-#rideTour button:first-child {margin-right:auto;color:#52667a;background:transparent}
-#rideTour button:last-child {background:#bf412e;color:white}
-#rideTour button:hover {filter:brightness(.95)}
-body .tour-target {outline:3px solid #cf4c34;outline-offset:4px;scroll-margin:24px}
-@media(prefers-reduced-motion:no-preference){
-  #rideTour {animation:ride-rise .24s ease-out}
-  #library summary::after {transition:rotate .2s}
-  .walk-nav button[aria-pressed=true] span {animation:ride-check .27s ease-out}
-  body .tour-target {animation:ride-ring 1s ease-out 2}
+#rideTour.tour-above {
+  bottom: auto;
+  top: 12px;
 }
-@media(max-width:760px){
-  .guide-page #firstSteps {padding:16px}
-  .walk-nav {grid-auto-flow:row;grid-template-columns:repeat(3,1fr);margin:12px 0}
-  .walk-nav button {font-size:13px;gap:4px;padding:7px 2px}
-  .walk-detail {align-items:stretch;flex-direction:column}
-  .guide-page #query {grid-template-columns:1fr 1fr auto;gap:6px}
-  .guide-page #query input {grid-column:1/-1}
-  #query :is(select,button) {padding-inline:7px;font-size:13px}
-  #topics {flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}
-  #topics button {flex:none}
-  #library summary {gap:8px}
-  #rideTour {padding:14px;bottom:calc(8px + env(safe-area-inset-bottom))}
-  #rideTour button {padding:7px}
+#rideTour strong {
+  font-size: 16px;
 }
-@media(max-width:400px){.walk-nav button span{display:none}}
+#rideTour p {
+  margin: 6px 0 12px;
+  color: #46576b;
+  line-height: 1.65;
+}
+#rideTour div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+#rideTour button {
+  font:
+    500 13px/1.4 'Microsoft YaHei UI',
+    sans-serif;
+  border: 0;
+  min-height: 36px;
+  padding: 8px 12px;
+  background: #f4f5f6;
+  color: #253647;
+  width: auto;
+  border-radius: 8px;
+  cursor: pointer;
+}
+#rideTour button:first-child {
+  margin-right: auto;
+  color: #52667a;
+  background: transparent;
+}
+#rideTour button:last-child {
+  background: #bf412e;
+  color: white;
+}
+#rideTour button:hover {
+  filter: brightness(0.95);
+}
+body .tour-target {
+  outline: 3px solid #cf4c34;
+  outline-offset: 4px;
+  scroll-margin: 24px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #rideTour {
+    animation: ride-rise 0.24s ease-out;
+  }
+  #library summary::after {
+    transition: rotate 0.2s;
+  }
+  .walk-nav button[aria-pressed='true'] span {
+    animation: ride-check 0.27s ease-out;
+  }
+  body .tour-target {
+    animation: ride-ring 1s ease-out 2;
+  }
+}
+@media (max-width: 760px) {
+  .guide-page #firstSteps {
+    padding: 16px;
+  }
+  .walk-nav {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(3, 1fr);
+    margin: 12px 0;
+  }
+  .walk-nav button {
+    font-size: 13px;
+    gap: 4px;
+    padding: 7px 2px;
+  }
+  .walk-detail {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .guide-page #query {
+    grid-template-columns: 1fr 1fr auto;
+    gap: 6px;
+  }
+  .guide-page #query input {
+    grid-column: 1/-1;
+  }
+  #query :is(select, button) {
+    padding-inline: 7px;
+    font-size: 13px;
+  }
+  #topics {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+  #topics button {
+    flex: none;
+  }
+  #library summary {
+    gap: 8px;
+  }
+  #rideTour {
+    padding: 14px;
+    bottom: calc(8px + env(safe-area-inset-bottom));
+  }
+  #rideTour button {
+    padding: 7px;
+  }
+}
+@media (max-width: 400px) {
+  .walk-nav button span {
+    display: none;
+  }
+}

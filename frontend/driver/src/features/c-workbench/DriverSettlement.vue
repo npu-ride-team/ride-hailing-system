@@ -63,7 +63,9 @@ async function requestPayment() {
     <form v-else @submit.prevent="requestPayment">
       <p>{{ displayStop(order.originAddress) }} → {{ displayStop(order.destAddress) }}</p>
       <p>实际里程 {{ bill.actual_km.toFixed(2) }} 公里　{{ bill.actual_minutes.toFixed(2) }} 分钟</p>
-      <p>本次应收 <strong data-actual-fare>¥{{ bill.amount.toFixed(2) }}</strong></p>
+      <p
+        >本次应收 <strong data-actual-fare>¥{{ bill.amount.toFixed(2) }}</strong></p
+      >
       <a :href="'/journey.html?id=' + order.orderId">查看计费依据与反馈问题</a>
       <div class="actions">
         <button type="button" :disabled="pending" @click="bill = null">稍后处理</button>
@@ -75,12 +77,40 @@ async function requestPayment() {
 </template>
 
 <style scoped>
-.settlement { margin-bottom: 14px; font-size: 14px; }
-form { display: grid; gap: 12px; background: var(--rh-bg-page); border-radius: var(--rh-radius-m); padding: 14px; }
-p { margin: 0; }
-.actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-button { padding: 8px 0; }
-button[type="submit"] { background: var(--rh-primary-press); color: white; padding: 10px 14px; border-radius: 8px; }
-button:disabled { opacity: .6; }
-.open, [role="alert"] { color: var(--rh-primary-press); }
+.settlement {
+  margin-bottom: 14px;
+  font-size: 14px;
+}
+form {
+  display: grid;
+  gap: 12px;
+  background: var(--rh-bg-page);
+  border-radius: var(--rh-radius-m);
+  padding: 14px;
+}
+p {
+  margin: 0;
+}
+.actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+button {
+  padding: 8px 0;
+}
+button[type='submit'] {
+  background: var(--rh-primary-press);
+  color: white;
+  padding: 10px 14px;
+  border-radius: 8px;
+}
+button:disabled {
+  opacity: 0.6;
+}
+.open,
+[role='alert'] {
+  color: var(--rh-primary-press);
+}
 </style>

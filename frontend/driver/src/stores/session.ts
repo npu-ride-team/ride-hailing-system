@@ -73,9 +73,11 @@ export const useSession = defineStore('session', () => {
     const token = identity.value?.token;
     clear();
     try {
-      if (token) await http.post('/api/auth/logout', null, {
-        headers: { Authorization: `Bearer ${token}` }, timeout: 4000,
-      });
+      if (token)
+        await http.post('/api/auth/logout', null, {
+          headers: { Authorization: `Bearer ${token}` },
+          timeout: 4000,
+        });
       returnToLogin();
     } catch {
       returnToLogin('已退出本机登录，未能确认服务端会话已注销');

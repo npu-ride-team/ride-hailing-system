@@ -59,7 +59,9 @@
     flex-direction: column;
     padding: 22px;
   }
-  #app > * { width: 100%; }
+  #app > * {
+    width: 100%;
+  }
 }
 
 .road-view {
@@ -78,7 +80,9 @@
   background: var(--rh-bg-page);
   font-size: 14px;
 }
-.inactive-map svg { color: var(--rh-primary); }
+.inactive-map svg {
+  color: var(--rh-primary);
+}
 .road-view > .controls {
   padding: 18px 20px calc(20px + var(--rh-safe-bottom));
   background: white;

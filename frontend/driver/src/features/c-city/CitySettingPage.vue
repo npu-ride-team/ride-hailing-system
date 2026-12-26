@@ -16,29 +16,37 @@ const savingType = ref('');
 const driver = computed(() => workbench.eligibility);
 const offline = computed(() => workbench.workStatus?.workStatus === 'OFFLINE');
 const extras = computed(() => driver.value?.additionalServiceTypes || []);
-const vehicleCity = computed(() => cities.value.find(city => city.cityCode === driver.value?.cityCode));
-const choices = computed(() => optionalTypes(driver.value?.vehicleType).map(type => ({
-  type,
-  checked: extras.value.includes(type),
-  offered: !!vehicleCity.value?.opened && !!vehicleCity.value.carTypes?.includes(type),
-})));
-const rows = computed(() => cities.value.map(city => ({
-  ...city,
-  available: !!availableTypes(city, driver.value).length,
-  reason: availabilityLabel(city, driver.value),
-})));
-const validSelection = computed(() => selected.value.filter(code =>
-  rows.value.some(row => row.available && row.cityCode === code)));
+const vehicleCity = computed(() => cities.value.find((city) => city.cityCode === driver.value?.cityCode));
+const choices = computed(() =>
+  optionalTypes(driver.value?.vehicleType).map((type) => ({
+    type,
+    checked: extras.value.includes(type),
+    offered: !!vehicleCity.value?.opened && !!vehicleCity.value.carTypes?.includes(type),
+  })),
+);
+const rows = computed(() =>
+  cities.value.map((city) => ({
+    ...city,
+    available: !!availableTypes(city, driver.value).length,
+    reason: availabilityLabel(city, driver.value),
+  })),
+);
+const validSelection = computed(() =>
+  selected.value.filter((code) => rows.value.some((row) => row.available && row.cityCode === code)),
+);
 const busy = computed(() => workbench.actionPending || !!savingType.value);
-const reasons: Record<string,string> = {
+const reasons: Record<string, string> = {
   VEHICLE_CITY_UNSUPPORTED: '不在车辆允许的运营范围内',
   CAR_TYPE_UNSUPPORTED: '暂未开通当前车型',
   CITY_NOT_OPEN: '暂未开通',
 };
 
-watch(() => workbench.workStatus, (value, previous) => {
-  if (!previous && value) selected.value = [...value.operatingCityCodes];
-});
+watch(
+  () => workbench.workStatus,
+  (value, previous) => {
+    if (!previous && value) selected.value = [...value.operatingCityCodes];
+  },
+);
 
 async function loadCities() {
   loading.value = true;
@@ -65,7 +73,7 @@ async function changeType(type: string, event: Event) {
   else next.delete(type);
   savingType.value = type;
   try {
-    if (!await workbench.setAdditionalServices([...next])) await loadCities();
+    if (!(await workbench.setAdditionalServices([...next]))) await loadCities();
   } finally {
     input.checked = extras.value.includes(type);
     savingType.value = '';
@@ -112,9 +120,13 @@ async function save() {
         <p class="muted">按乘客选择的车型计费。勾选或取消后自动保存，不改变车辆档案。</p>
         <div class="choices">
           <label v-for="item in choices" :key="item.type" :class="{ active: item.checked }">
-            <input type="checkbox" :id="'also-' + item.type" :checked="item.checked"
+            <input
+              type="checkbox"
+              :id="'also-' + item.type"
+              :checked="item.checked"
               :disabled="busy || !offline || (!item.checked && !item.offered)"
-              @change="changeType(item.type, $event)" />
+              @change="changeType(item.type, $event)"
+            />
             {{ serviceTypeLabels[item.type] }}
             <small v-if="savingType === item.type">保存中…</small>
             <small v-else-if="!item.offered">未开通</small>
@@ -123,10 +135,17 @@ async function save() {
         <p v-if="!offline" class="cities__note">收车后可调整兼接设置。</p>
       </fieldset>
       <ul class="city-list">
-        <li v-for="city in rows" :key="city.cityCode" class="city-list__item"
-          :class="{ 'city-list__item--active': validSelection.includes(city.cityCode) }">
-          <button :disabled="busy || !city.available || workbench.workStatus?.workStatus === 'BUSY'"
-            :aria-pressed="validSelection.includes(city.cityCode)" @click="toggle(city.cityCode)">
+        <li
+          v-for="city in rows"
+          :key="city.cityCode"
+          class="city-list__item"
+          :class="{ 'city-list__item--active': validSelection.includes(city.cityCode) }"
+        >
+          <button
+            :disabled="busy || !city.available || workbench.workStatus?.workStatus === 'BUSY'"
+            :aria-pressed="validSelection.includes(city.cityCode)"
+            @click="toggle(city.cityCode)"
+          >
             <div>
               <p class="city-list__name">{{ city.name }}</p>
               <p class="muted">{{ city.cityCode }}　{{ city.reason }}</p>
@@ -139,12 +158,25 @@ async function save() {
     </template>
 
     <p v-for="issue in workbench.cityIssues" :key="issue.cityCode" role="status" class="cities__note">
-      {{ cities.find(c => c.cityCode === issue.cityCode)?.name || issue.cityCode }}未保存，{{ reasons[issue.reason] || '请核对开通状态' }}。
+      {{ cities.find((c) => c.cityCode === issue.cityCode)?.name || issue.cityCode }}未保存，{{
+        reasons[issue.reason] || '请核对开通状态'
+      }}。
     </p>
     <footer class="cities__footer">
       <p class="muted">已选 {{ validSelection.length }} 个城市</p>
-      <RhButton :disabled="!workbench.workStatus || workbench.workStatus.workStatus === 'BUSY' || loading || !!loadError || busy || !validSelection.length"
-        :loading="workbench.actionPending && !savingType" @click="save">保存</RhButton>
+      <RhButton
+        :disabled="
+          !workbench.workStatus ||
+          workbench.workStatus.workStatus === 'BUSY' ||
+          loading ||
+          !!loadError ||
+          busy ||
+          !validSelection.length
+        "
+        :loading="workbench.actionPending && !savingType"
+        @click="save"
+        >保存</RhButton
+      >
     </footer>
   </div>
 </template>
@@ -169,9 +201,20 @@ async function save() {
   border: 1px solid var(--rh-line);
   border-radius: var(--rh-radius-m);
 }
-.preferences legend { font-weight: 600; padding: 0 5px; }
-.preferences p { margin: 0; line-height: 1.6; }
-.choices { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.preferences legend {
+  font-weight: 600;
+  padding: 0 5px;
+}
+.preferences p {
+  margin: 0;
+  line-height: 1.6;
+}
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+}
 .choices label {
   display: inline-flex;
   gap: 8px;
@@ -181,15 +224,27 @@ async function save() {
   border: 1px solid var(--rh-line);
   cursor: pointer;
 }
-.choices .active { border-color: var(--rh-primary); background: var(--rh-primary-weak); }
-.choices input { width: 18px; height: 18px; accent-color: var(--rh-primary); }
-.choices small { color: var(--rh-text-2); }
-.choices label:has(input:disabled), .city-list__item button:disabled {
+.choices .active {
+  border-color: var(--rh-primary);
+  background: var(--rh-primary-weak);
+}
+.choices input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--rh-primary);
+}
+.choices small {
+  color: var(--rh-text-2);
+}
+.choices label:has(input:disabled),
+.city-list__item button:disabled {
   background: var(--rh-surface-2, #f6f6f5);
   cursor: not-allowed;
   opacity: 1;
 }
-.retry { color: var(--rh-primary); }
+.retry {
+  color: var(--rh-primary);
+}
 .city-list {
   list-style: none;
   margin: var(--rh-space-3) 0 0;
@@ -246,7 +301,13 @@ async function save() {
   gap: 12px;
   background: white;
 }
-.cities__footer button { width: min(48%, 210px); }
-.cities__head .muted { line-height: 1.6; }
-.cities__note { color: var(--rh-warning); }
+.cities__footer button {
+  width: min(48%, 210px);
+}
+.cities__head .muted {
+  line-height: 1.6;
+}
+.cities__note {
+  color: var(--rh-warning);
+}
 </style>

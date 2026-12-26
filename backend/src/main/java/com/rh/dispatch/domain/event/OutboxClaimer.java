@@ -1,17 +1,20 @@
 package com.rh.dispatch.domain.event;
 
-import com.rh.dispatch.infra.persistence.OutboxRepository;
-import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
-
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.rh.dispatch.infra.persistence.OutboxRepository;
+
 /**
  * 抢占待发事件：在短事务内 {@code SELECT ... FOR UPDATE SKIP LOCKED} 并标记为 SENDING。
  *
- * <p>与"发送 HTTP"分离，避免把网络调用放进数据库事务（长事务会拖垮连接池）。</p>
+ * <p>
+ * 与"发送 HTTP"分离，避免把网络调用放进数据库事务（长事务会拖垮连接池）。
+ * </p>
  */
 @Component
 public class OutboxClaimer {
@@ -32,7 +35,7 @@ public class OutboxClaimer {
             return List.of();
         }
         repository.markSending(events.stream().map(OutboxEvent::id).toList(),
-                now.plus(LOCK_SECONDS, ChronoUnit.SECONDS));
+            now.plus(LOCK_SECONDS, ChronoUnit.SECONDS));
         return events;
     }
 }

@@ -1,5 +1,18 @@
 package com.rh.dispatch.domain.service;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
 import com.rh.common.error.BizException;
 import com.rh.common.error.ErrorCode;
 import com.rh.dispatch.domain.model.DriverWorkStatus;
@@ -10,29 +23,18 @@ import com.rh.dispatch.domain.port.OpenCityView;
 import com.rh.dispatch.domain.port.QualificationView;
 import com.rh.dispatch.infra.persistence.WorkStatusRepository;
 import com.rh.dispatch.infra.redis.DriverGeoIndex;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import java.util.Set;
 
 /**
  * 司机运营城市（用例 02-011）。
  *
- * <p>三个条件求交：<b>平台已开城</b>（D）∩ <b>车辆可运营城市</b>（B）∩ <b>司机勾选</b>。
- * 被拒绝的城市要逐个返回原因，前端才能给出"该城市暂未开通"这类可操作提示。</p>
+ * <p>
+ * 三个条件求交：<b>平台已开城</b>（D）∩ <b>车辆可运营城市</b>（B）∩ <b>司机勾选</b>。 被拒绝的城市要逐个返回原因，前端才能给出"该城市暂未开通"这类可操作提示。
+ * </p>
  */
 @Service
 public class CitySettingService {
 
-    private static final Logger log = LoggerFactory.getLogger(CitySettingService.class);
+    private static final Logger LOG = LoggerFactory.getLogger(CitySettingService.class);
 
     public record IgnoredCity(String cityCode, String reason) {
     }
@@ -46,7 +48,7 @@ public class CitySettingService {
     private final DriverGeoIndex geoIndex;
 
     public CitySettingService(WorkStatusRepository repository, DriverQualificationPort qualificationPort,
-                              CityCatalogPort cityCatalogPort, DriverGeoIndex geoIndex) {
+        CityCatalogPort cityCatalogPort, DriverGeoIndex geoIndex) {
         this.repository = repository;
         this.qualificationPort = qualificationPort;
         this.cityCatalogPort = cityCatalogPort;
@@ -60,16 +62,16 @@ public class CitySettingService {
         }
 
         DriverWorkStatus current = repository.findOrCreate(driverId)
-                .orElseThrow(() -> new BizException(ErrorCode.RESOURCE_NOT_FOUND, "司机状态初始化失败"));
+            .orElseThrow(() -> new BizException(ErrorCode.RESOURCE_NOT_FOUND, "司机状态初始化失败"));
 
         QualificationView qualification = qualificationPort.get(driverId)
-                .orElseThrow(() -> new BizException(ErrorCode.DRIVER_NOT_APPROVED, "请先完成资质审核"));
+            .orElseThrow(() -> new BizException(ErrorCode.DRIVER_NOT_APPROVED, "请先完成资质审核"));
 
         if (!qualification.approved() || !qualification.hasVehicle()) {
             throw new BizException(ErrorCode.DRIVER_NOT_APPROVED, "请先通过审核并绑定可运营的车辆");
         }
         if (current.workStatus() == WorkStatus.BUSY) {
-            throw new BizException(ErrorCode.ACTIVE_ORDER_EXISTS,"行程结束后才可更改运营城市");
+            throw new BizException(ErrorCode.ACTIVE_ORDER_EXISTS, "行程结束后才可更改运营城市");
         }
         Set<String> accepted = new LinkedHashSet<>();
         List<IgnoredCity> ignored = new ArrayList<>();
@@ -120,13 +122,13 @@ public class CitySettingService {
 
         // 已上线的司机切换城市后，GEO 索引必须跟着迁移，否则新城市派不到、老城市还在派
         if (current.workStatus() == WorkStatus.ONLINE && current.lastLng() != null && current.lastLat() != null) {
-            current.operatingCityCodes().stream()
-                    .filter(old -> !cities.contains(old))
-                    .forEach(old -> geoIndex.remove(old, driverId));
-            cities.forEach(city -> geoIndex.add(city, driverId, current.lastLng(), current.lastLat(), current.lastFixAt()));
+            current.operatingCityCodes().stream().filter(old -> !cities.contains(old))
+                .forEach(old -> geoIndex.remove(old, driverId));
+            cities.forEach(
+                city -> geoIndex.add(city, driverId, current.lastLng(), current.lastLat(), current.lastFixAt()));
         }
 
-        log.info("设置运营城市 driverId={} accepted={} ignored={}", driverId, cities, ignored);
+        LOG.info("设置运营城市 driverId={} accepted={} ignored={}", driverId, cities, ignored);
         return new Result(cities, ignored, repository.findOrCreate(driverId).orElse(current));
     }
 }

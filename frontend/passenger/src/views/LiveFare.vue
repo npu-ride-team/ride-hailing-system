@@ -1,22 +1,35 @@
 <script setup lang="ts">
 import { onUnmounted, ref, watch } from 'vue';
 import { http } from '@rh/api';
-const props=defineProps<{id:number}>();
-type Reading={amount:number; distanceKm:number; durationMinutes:number; ruleVersion:number};
-const reading=ref<Reading>();
-const failed=ref(false);
+const props = defineProps<{ id: number }>();
+type Reading = { amount: number; distanceKm: number; durationMinutes: number; ruleVersion: number };
+const reading = ref<Reading>();
+const failed = ref(false);
 async function update() {
-  const id=props.id;
-  if(document.hidden) return;
+  const id = props.id;
+  if (document.hidden) return;
   try {
-    const {data}=await http.get<Reading>('/api/orders/'+id+'/meter',
-      {headers:{Authorization:'Bearer '+sessionStorage.getItem('ride.token')}});
-    if(id===props.id){reading.value=data;failed.value=false;}
-  } catch {if(id===props.id)failed.value=true;}
+    const { data } = await http.get<Reading>('/api/orders/' + id + '/meter', {
+      headers: { Authorization: 'Bearer ' + sessionStorage.getItem('ride.token') },
+    });
+    if (id === props.id) {
+      reading.value = data;
+      failed.value = false;
+    }
+  } catch {
+    if (id === props.id) failed.value = true;
+  }
 }
-watch(()=>props.id,()=>{reading.value=undefined;void update();},{immediate:true});
-const timer=setInterval(update,5000);
-onUnmounted(()=>clearInterval(timer));
+watch(
+  () => props.id,
+  () => {
+    reading.value = undefined;
+    void update();
+  },
+  { immediate: true },
+);
+const timer = setInterval(update, 5000);
+onUnmounted(() => clearInterval(timer));
 </script>
 <template>
   <p class="live-fare" aria-live="polite">
@@ -31,6 +44,14 @@ onUnmounted(()=>clearInterval(timer));
   </p>
 </template>
 <style scoped>
-.live-fare {display:flex;flex-wrap:wrap;gap:4px 12px;margin:8px 0;font-size:13px}
-.live-fare strong {color:#973e2d}
+.live-fare {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 8px 0;
+  font-size: 13px;
+}
+.live-fare strong {
+  color: #973e2d;
+}
 </style>

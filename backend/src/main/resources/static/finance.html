@@ -29,7 +29,10 @@
             <article class="money-stats">
               <div class="section-title">
                 <h2>收支概况</h2>
-                <div class="money-segment" id="period"><button data-period="today" aria-pressed="true">今日</button><button data-period="total" aria-pressed="false">累计</button></div>
+                <div class="money-segment" id="period"
+                  ><button data-period="today" aria-pressed="true">今日</button
+                  ><button data-period="total" aria-pressed="false">累计</button></div
+                >
               </div>
               <div id="metricSlot"></div>
             </article>
@@ -37,12 +40,16 @@
               <article>
                 <div class="section-title">
                   <h2 id="chartTitle">平台净收入</h2>
-                  <div class="money-segment" id="dimension"><button aria-pressed="true">近 7 天</button><button aria-pressed="false">按城市</button></div>
+                  <div class="money-segment" id="dimension"
+                    ><button aria-pressed="true">近 7 天</button><button aria-pressed="false">按城市</button></div
+                  >
                 </div>
                 <div id="trend"></div>
               </article>
               <article>
-                <div class="section-title"><h2>待办事项 <span id="taskCount"></span></h2><a href="#reconciliation">查看对账 →</a></div>
+                <div class="section-title"
+                  ><h2>待办事项 <span id="taskCount"></span></h2><a href="#reconciliation">查看对账 →</a></div
+                >
                 <div id="inboxTasks"></div>
               </article>
             </div>
@@ -56,20 +63,32 @@
               <div class="section-title">
                 <h2>订单与退款</h2>
                 <form class="inline" id="adminQuery" autocomplete="off">
-                  <label>订单编号<input name="orderId" inputmode="numeric" pattern="[1-9][0-9]{0,18}" placeholder="输入订单号查账" required /></label>
+                  <label
+                    >订单编号<input
+                      name="orderId"
+                      inputmode="numeric"
+                      pattern="[1-9][0-9]{0,18}"
+                      placeholder="输入订单号查账"
+                      required
+                  /></label>
                   <button>查询订单</button><button class="secondary" type="button" id="allOrders">返回全部</button>
                 </form>
               </div>
               <div id="adminFunds" aria-live="polite"></div>
               <div id="allSplits">
-                <p class="muted">已成功支付的订单按收款时间排列。点击明细查看分账、申请退款。未确认的支付可按订单号查询。</p>
+                <p class="muted"
+                  >已成功支付的订单按收款时间排列。点击明细查看分账、申请退款。未确认的支付可按订单号查询。</p
+                >
                 <div id="splitRows" class="split-list"></div><div id="splitPages" class="finance-page"></div>
               </div>
             </article>
           </section>
           <article id="rates" hidden>
             <div class="section-title">
-              <div><h2>分账设置</h2><p class="muted">按城市和车型设置平台服务费比例。下单时确定比例，调价只影响新订单。</p></div>
+              <div
+                ><h2>分账设置</h2
+                ><p class="muted">按城市和车型设置平台服务费比例。下单时确定比例，调价只影响新订单。</p></div
+              >
               <label>运营城市<select id="rateCity"></select></label>
             </div>
             <div id="rateRows"></div>
@@ -81,7 +100,10 @@
             <div id="taskRows"></div><div id="taskPages" class="finance-page"></div>
           </article>
           <dialog id="moneyDialog" aria-labelledby="dialogTitle">
-            <div class="section-title"><h2 id="dialogTitle"></h2><button class="plain" type="button" aria-label="关闭" id="closeMoney">×</button></div>
+            <div class="section-title"
+              ><h2 id="dialogTitle"></h2
+              ><button class="plain" type="button" aria-label="关闭" id="closeMoney">×</button></div
+            >
             <div id="dialogBody"></div>
             <p id="dialogError" role="alert"></p>
           </dialog>
@@ -134,7 +156,9 @@
           <dl id="balance"></dl>
         </article>
         <article id="driverSplits" hidden>
-          <div class="section-title"><h2>每单收入</h2><span class="muted">司机净收入已扣除平台服务费及司机承担的退款</span></div>
+          <div class="section-title"
+            ><h2>每单收入</h2><span class="muted">司机净收入已扣除平台服务费及司机承担的退款</span></div
+          >
           <div id="driverSplitRows" class="split-list"></div>
           <div id="driverSplitPages" class="finance-page"></div>
         </article>
@@ -144,7 +168,8 @@
             <a href="#withdrawalPanel">提现审核</a>
           </div>
           <form class="inline" id="reconcileFilter">
-            <label>类型
+            <label
+              >类型
               <select name="kind">
                 <option value="ALL">全部业务</option>
                 <option value="PAYMENT">支付及收入</option>
@@ -155,20 +180,25 @@
                 <option value="ORDER">缺失支付的订单</option>
               </select>
             </label>
-            <label>核对范围
+            <label
+              >核对范围
               <select name="issuesOnly">
                 <option value="true">待处理与差异</option>
                 <option value="false">全部记录</option>
               </select>
             </label>
-            <label>订单编号
+            <label
+              >订单编号
               <input name="orderId" inputmode="numeric" pattern="[1-9][0-9]{0,18}" placeholder="可选" />
             </label>
             <button>核对账务</button>
           </form>
           <div id="reconcileRows"></div>
           <div class="finance-page" id="reconcilePages"></div>
-          <p class="muted">系统每 30 秒核对未决支付和在途退款。支付超过 15 分钟、退款超过 24 小时会通知管理员。余额差异需核对原始流水。</p>
+          <p class="muted"
+            >系统每 30 秒核对未决支付和在途退款。支付超过 15 分钟、退款超过 24
+            小时会通知管理员。余额差异需核对原始流水。</p
+          >
         </article>
         <div class="columns">
           <section>
@@ -183,7 +213,8 @@
                 <button id="withdrawals" class="secondary">刷新提现记录</button>
               </div>
               <form id="withdrawalFilter" class="inline">
-                <label>处理状态
+                <label
+                  >处理状态
                   <select name="status">
                     <option value="ALL">全部</option>
                     <option value="PENDING">待审核</option>
@@ -191,7 +222,8 @@
                     <option value="REJECTED">已驳回</option>
                   </select>
                 </label>
-                <label id="ownerFilter" hidden>司机编号
+                <label id="ownerFilter" hidden
+                  >司机编号
                   <input name="ownerId" pattern="[1-9][0-9]{0,18}" inputmode="numeric" placeholder="可选" />
                 </label>
                 <button>筛选</button>

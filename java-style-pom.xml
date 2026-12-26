@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<project
+  xmlns="http://maven.apache.org/POM/4.0.0"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd"
+>
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>cn.npu.ride.tools</groupId>
+  <artifactId>java-style</artifactId>
+  <version>1.0.0</version>
+  <packaging>pom</packaging>
+  <properties>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <repository.root>${project.basedir}</repository.root>
+  </properties>
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>com.diffplug.spotless</groupId>
+        <artifactId>spotless-maven-plugin</artifactId>
+        <version>3.10.4</version>
+        <configuration>
+          <encoding>UTF-8</encoding>
+          <lineEndings>UNIX</lineEndings>
+          <java>
+            <includes>
+              <include>backend/src/**/*.java</include>
+              <include>services/*/src/**/*.java</include>
+              <include>deploy/d-services/distributed/src/**/*.java</include>
+              <include>tools/style/java/**/*.java</include>
+            </includes>
+            <importOrder>
+              <order>java,javax,jakarta,org,com,cn,,\#</order>
+            </importOrder>
+            <removeUnusedImports />
+            <forbidWildcardImports />
+            <eclipse>
+              <version>4.35</version>
+              <file>${repository.root}/config/style/java-eclipse.xml</file>
+            </eclipse>
+            <trimTrailingWhitespace />
+            <endWithNewline />
+          </java>
+        </configuration>
+        <executions>
+          <execution>
+            <id>check-java-format</id>
+            <phase>verify</phase>
+            <goals>
+              <goal>check</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-checkstyle-plugin</artifactId>
+        <version>3.6.0</version>
+        <dependencies>
+          <dependency>
+            <groupId>com.puppycrawl.tools</groupId>
+            <artifactId>checkstyle</artifactId>
+            <version>10.21.4</version>
+          </dependency>
+        </dependencies>
+        <configuration>
+          <configLocation>${repository.root}/config/style/java-checkstyle.xml</configLocation>
+          <sourceDirectories>
+            <sourceDirectory>${repository.root}/backend/src</sourceDirectory>
+            <sourceDirectory>${repository.root}/services/payment/src</sourceDirectory>
+            <sourceDirectory>${repository.root}/services/pricing/src</sourceDirectory>
+            <sourceDirectory>${repository.root}/deploy/d-services/distributed/src</sourceDirectory>
+            <sourceDirectory>${repository.root}/tools/style/java</sourceDirectory>
+          </sourceDirectories>
+          <includeResources>false</includeResources>
+          <includeTestResources>false</includeTestResources>
+          <consoleOutput>true</consoleOutput>
+          <failOnViolation>true</failOnViolation>
+          <linkXRef>false</linkXRef>
+        </configuration>
+        <executions>
+          <execution>
+            <id>check-java-conventions</id>
+            <phase>verify</phase>
+            <goals>
+              <goal>check</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+</project>

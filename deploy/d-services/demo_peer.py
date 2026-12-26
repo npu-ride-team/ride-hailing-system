@@ -1,4 +1,5 @@
 """Loopback A/B/C contract fixtures for the D profile. Never use live credentials."""
+
 import hmac
 import json
 import re
@@ -16,8 +17,7 @@ class DemoState:
         self.secret = secrets.token_urlsafe(32)
         self.password = secrets.token_urlsafe(16)
         self.tokens = {role: secrets.token_urlsafe(24) for role in ("PASSENGER", "DRIVER", "ADMIN")}
-        self.identities = {self.tokens[role]: {"id": i, "role": role}
-                           for i, role in enumerate(self.tokens, 1)}
+        self.identities = {self.tokens[role]: {"id": i, "role": role} for i, role in enumerate(self.tokens, 1)}
         self.orders = {}
         self.events = {}
         self.deliveries = {}
@@ -31,8 +31,14 @@ class DemoState:
     def add_order(self, quote, order_id=None):
         with self.lock:
             order_id = order_id or max(self.orders, default=0) + 1
-            self.orders[order_id] = dict(id=order_id, passengerId=1, driverId=2,
-                                         status="PAYMENT_REQUESTED", quoteId=quote, cityCode="XIAN")
+            self.orders[order_id] = dict(
+                id=order_id,
+                passengerId=1,
+                driverId=2,
+                status="PAYMENT_REQUESTED",
+                quoteId=quote,
+                cityCode="XIAN",
+            )
             return order_id
 
     def accept_event(self, event):
@@ -41,10 +47,15 @@ class DemoState:
                 return 503, {"message": "fixture receiver offline"}
             key = event.get("eventId")
             kind = event.get("eventType")
-            if (not key or not event.get("paymentId") or not event.get("orderId")
-                    or not isinstance(event.get("amountFen"), int) or event["amountFen"] <= 0
-                    or kind not in ("PAYMENT_SUCCEEDED", "REFUND_SUCCEEDED")
-                    or (kind == "REFUND_SUCCEEDED" and not event.get("refundId"))):
+            if (
+                not key
+                or not event.get("paymentId")
+                or not event.get("orderId")
+                or not isinstance(event.get("amountFen"), int)
+                or event["amountFen"] <= 0
+                or kind not in ("PAYMENT_SUCCEEDED", "REFUND_SUCCEEDED")
+                or (kind == "REFUND_SUCCEEDED" and not event.get("refundId"))
+            ):
                 return 400, {"message": "invalid funding event"}
             order = self.orders.get(event["orderId"])
             if not order:
@@ -100,17 +111,26 @@ class Fixture(JsonHandler):
             route_id = path.rsplit("/", 1)[1]
             if route_id != "demo-route":
                 return self.send_json(404, {})
-            return self.send_json(200, dict(routeId=route_id, cityCode="XIAN",
-                                            distanceMeters=5000, durationSeconds=600))
+            return self.send_json(
+                200,
+                dict(routeId=route_id, cityCode="XIAN", distanceMeters=5000, durationSeconds=600),
+            )
         match = re.fullmatch(r"/internal/orders/(\d+)(/measurement)?", path)
         if match:
             order = state.orders.get(int(match[1]))
             if not order:
                 return self.send_json(404, {})
             if match[2]:
-                return self.send_json(200, dict(routeId="demo-route", cityCode="XIAN",
-                                                distanceMeters=7000, durationSeconds=1200,
-                                                measurementRef="measured-" + match[1]))
+                return self.send_json(
+                    200,
+                    dict(
+                        routeId="demo-route",
+                        cityCode="XIAN",
+                        distanceMeters=7000,
+                        durationSeconds=1200,
+                        measurementRef="measured-" + match[1],
+                    ),
+                )
             return self.send_json(200, order)
         if path == "/internal/cities/XIAN/occupancy":
             with state.lock:
@@ -137,8 +157,15 @@ class Fixture(JsonHandler):
                 if state.drop_payout_ack:
                     state.drop_payout_ack = False
                     return self.send_json(503, {})
-            return self.send_json(200, dict(withdrawalId=payout[1], ownerId=body["ownerId"],
-                                            amountFen=body["amountFen"], status=result))
+            return self.send_json(
+                200,
+                dict(
+                    withdrawalId=payout[1],
+                    ownerId=body["ownerId"],
+                    amountFen=body["amountFen"],
+                    status=result,
+                ),
+            )
         if path == "/internal/events" and self.command == "POST":
             return self.send_json(*state.accept_event(body))
         return self.send_json(HTTPStatus.NOT_FOUND, {})

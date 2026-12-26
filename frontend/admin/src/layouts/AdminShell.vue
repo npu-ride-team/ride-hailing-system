@@ -26,12 +26,16 @@ function signOut() {
   <main class="page" :class="{ 'xj-console': !integrated }">
     <nav v-if="!integrated" aria-label="管理功能">
       <span class="nav-label">运营</span>
-      <button :aria-current="$route.name === 'dispatch-monitor' ? 'page' : undefined"
-        @click="router.push('/dispatch/monitor')">
+      <button
+        :aria-current="$route.name === 'dispatch-monitor' ? 'page' : undefined"
+        @click="router.push('/dispatch/monitor')"
+      >
         <LineIcon name="dispatch" />派单监控
       </button>
-      <button :aria-current="$route.name === 'driver-review' ? 'page' : undefined"
-        @click="router.push('/drivers/review')">
+      <button
+        :aria-current="$route.name === 'driver-review' ? 'page' : undefined"
+        @click="router.push('/drivers/review')"
+      >
         <LineIcon name="review" />司机审核
       </button>
       <FinanceEntry terminal="admin" :token="session.identity?.token">
@@ -91,16 +95,34 @@ header {
   color: var(--rh-text-2);
   font-size: 13px;
 }
-.topbar button:hover { color: var(--rh-primary); }
-main { padding-block: 22px 40px; }
+.topbar button:hover {
+  color: var(--rh-primary);
+}
+main {
+  padding-block: 22px 40px;
+}
 @media (max-width: 560px) {
-  .topbar { height: 56px; gap: 10px; }
-  .account span { display: none; }
-  .role { padding-left: 10px; font-size: 13px; }
-  main { padding-top: 12px; }
+  .topbar {
+    height: 56px;
+    gap: 10px;
+  }
+  .account span {
+    display: none;
+  }
+  .role {
+    padding-left: 10px;
+    font-size: 13px;
+  }
+  main {
+    padding-top: 12px;
+  }
 }
 @media (max-width: 390px) {
-  .topbar button { margin-left: auto; }
-  .account { display: none; }
+  .topbar button {
+    margin-left: auto;
+  }
+  .account {
+    display: none;
+  }
 }
 </style>

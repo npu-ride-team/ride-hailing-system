@@ -2,10 +2,13 @@
 const ui = (() => {
   const token = sessionStorage.getItem('ride.token');
   const header = document.getElementById('appHeader');
-  const mode = header && token
-    ? fetch('/api/ui/manifest', { cache: 'no-store', signal: AbortSignal.timeout(12000) })
-        .then((res) => res.json()).then((info) => info.integrated === true).catch(() => false)
-    : Promise.resolve(false);
+  const mode =
+    header && token
+      ? fetch('/api/ui/manifest', { cache: 'no-store', signal: AbortSignal.timeout(12000) })
+          .then((res) => res.json())
+          .then((info) => info.integrated === true)
+          .catch(() => false)
+      : Promise.resolve(false);
   if (header) {
     const css = document.createElement('link');
     css.rel = 'stylesheet';
@@ -22,9 +25,14 @@ const ui = (() => {
     pricing: '/pricing.html',
     finance: '/finance.html',
     account: '/account.html',
-    history: '/history.html', journey: '/journey.html', inbox: '/inbox.html',
-    guides: '/guides.html', operations: '/operations.html', vehicles: '/vehicles.html',
-    passengers: '/passengers.html', credentials: '/drivers-docs.html',
+    history: '/history.html',
+    journey: '/journey.html',
+    inbox: '/inbox.html',
+    guides: '/guides.html',
+    operations: '/operations.html',
+    vehicles: '/vehicles.html',
+    passengers: '/passengers.html',
+    credentials: '/drivers-docs.html',
   };
 
   // 只保留已知站内入口和数字订单号，换号、退出或会话过期时清除旧上下文。
@@ -32,13 +40,14 @@ const ui = (() => {
     const track = location.pathname.match(/^\/passenger\/track\/(\d+)$/);
     if (track) return '/login.html?next=track&orderId=' + track[1];
     const target = Object.keys(destinations).find((key) => destinations[key] === location.pathname);
-    const order = new URLSearchParams(location.search).get(target==='journey'?'id':'orderId');
+    const order = new URLSearchParams(location.search).get(target === 'journey' ? 'id' : 'orderId');
     if (!target) return '/login.html';
     return (
       '/login.html?next=' +
       target +
-      (['finance', 'history', 'funds', 'orders', 'pricing','journey'].includes(target) && /^[1-9]\d{0,18}$/.test(order)
-        ? '&orderId=' + order + (target === 'history' && location.hash === '#detail' ? '&detail=1' : '') : '')
+      (['finance', 'history', 'funds', 'orders', 'pricing', 'journey'].includes(target) && /^[1-9]\d{0,18}$/.test(order)
+        ? '&orderId=' + order + (target === 'history' && location.hash === '#detail' ? '&detail=1' : '')
+        : '')
     );
   }
   function enter() {
@@ -46,12 +55,13 @@ const ui = (() => {
     const next = params.get('next');
     const path = Object.hasOwn(destinations, next) ? destinations[next] : '/';
     const order = params.get('orderId');
-    if (next === 'journey') return location.replace(/^[1-9]\d*$/.test(order) ? path+'?id='+order : '/history.html');
+    if (next === 'journey') return location.replace(/^[1-9]\d*$/.test(order) ? path + '?id=' + order : '/history.html');
     if (next === 'track') return location.replace(/^\d+$/.test(order) ? path + order : '/');
     location.replace(
       path +
         (['finance', 'history', 'funds', 'orders', 'pricing'].includes(next) && /^[1-9]\d{0,18}$/.test(order)
-          ? '?orderId=' + order + (next === 'history' && params.get('detail') === '1' ? '#detail' : '') : ''),
+          ? '?orderId=' + order + (next === 'history' && params.get('detail') === '1' ? '#detail' : '')
+          : ''),
     );
   }
   if (header && !token) location.replace(loginPath());
@@ -76,14 +86,16 @@ const ui = (() => {
     let checkingConnection = false;
     let retryTimer;
     // 仅真实输入续期，后台推送和自动刷新不续期。失败时留给下一次交互重试。
-    let nextActivity=0;
+    let nextActivity = 0;
     const recordActivity = (event) => {
-      if (!event.isTrusted || document.hidden || !navigator.onLine || Date.now()<nextActivity) return;
-      nextActivity=Date.now()+30000;
-      api('/auth/activity','POST').catch(()=>{ nextActivity=Date.now()+3000; });
+      if (!event.isTrusted || document.hidden || !navigator.onLine || Date.now() < nextActivity) return;
+      nextActivity = Date.now() + 30000;
+      api('/auth/activity', 'POST').catch(() => {
+        nextActivity = Date.now() + 3000;
+      });
     };
-    for(const name of ['pointerdown','keydown','wheel']) {
-      window.addEventListener(name,recordActivity,{passive:true});
+    for (const name of ['pointerdown', 'keydown', 'wheel']) {
+      window.addEventListener(name, recordActivity, { passive: true });
     }
     function disconnected() {
       clearTimeout(retryTimer);
@@ -117,11 +129,15 @@ const ui = (() => {
     if (!navigator.onLine) disconnected();
     window.addEventListener('offline', disconnected);
     window.addEventListener('online', recheck);
-    window.addEventListener('pagehide', () => {
-      clearTimeout(retryTimer);
-      window.removeEventListener('offline', disconnected);
-      window.removeEventListener('online', recheck);
-    }, { once:true });
+    window.addEventListener(
+      'pagehide',
+      () => {
+        clearTimeout(retryTimer);
+        window.removeEventListener('offline', disconnected);
+        window.removeEventListener('online', recheck);
+      },
+      { once: true },
+    );
     window.addEventListener('focus', async () => {
       if (header.hidden) return;
       try {
@@ -191,23 +207,42 @@ const ui = (() => {
     return element;
   };
   const money = (value) => '¥' + Number(value).toFixed(2);
-  const date = (value) =>
-    new Date(value).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false });
+  const date = (value) => new Date(value).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false });
   function links(role, integrated) {
     if (!integrated) {
-      if (role === 'ADMIN') return [
-        ['/orders.html', '司机审核'], ['/history.html', '订单管理'],
-        ['/pricing.html', '城市计价'], ['/finance.html', '资金管理'],
+      if (role === 'ADMIN')
+        return [
+          ['/orders.html', '司机审核'],
+          ['/history.html', '订单管理'],
+          ['/pricing.html', '城市计价'],
+          ['/finance.html', '资金管理'],
+        ];
+      return [
+        ['/history.html', role === 'DRIVER' ? '行程记录' : '我的订单'],
+        ['/finance.html', '我的钱包'],
       ];
-      return [['/history.html', role === 'DRIVER' ? '行程记录' : '我的订单'], ['/finance.html', '我的钱包']];
     }
     const items = {
-      PASSENGER: [['/passenger/', '地图叫车'], ['/history.html', '我的订单'], ['/finance.html', '我的钱包']],
-      DRIVER: [['/driver/workbench', '司机工作台'], ['/history.html', '行程记录'], ['/finance.html', '我的钱包']],
+      PASSENGER: [
+        ['/passenger/', '地图叫车'],
+        ['/history.html', '我的订单'],
+        ['/finance.html', '我的钱包'],
+      ],
+      DRIVER: [
+        ['/driver/workbench', '司机工作台'],
+        ['/history.html', '行程记录'],
+        ['/finance.html', '我的钱包'],
+      ],
       ADMIN: [
-        ['/operations.html', '概览'], ['/passengers.html', '乘客'], ['/vehicles.html', '车辆'],
-        ['/admin/drivers/review', '司机审核'], ['/admin/dispatch/monitor', '派单监控'],
-        ['/history.html', '订单管理'], ['/pricing.html', '城市计价'], ['/finance.html', '资金管理'], ['/guides.html','指南'],
+        ['/operations.html', '概览'],
+        ['/passengers.html', '乘客'],
+        ['/vehicles.html', '车辆'],
+        ['/admin/drivers/review', '司机审核'],
+        ['/admin/dispatch/monitor', '派单监控'],
+        ['/history.html', '订单管理'],
+        ['/pricing.html', '城市计价'],
+        ['/finance.html', '资金管理'],
+        ['/guides.html', '指南'],
       ],
     };
     return [...items[role], ['/account.html', '个人中心']];
@@ -243,7 +278,9 @@ const ui = (() => {
         link.hidden = !data || data.expiresInSeconds <= 0 || data.status !== 'PUSHED';
         if (!link.hidden) {
           link.textContent = '收到新订单 #' + data.orderId + '，返回工作台接单 →';
-          expiry = setTimeout(() => { link.hidden = true; }, data.expiresInSeconds * 1000);
+          expiry = setTimeout(() => {
+            link.hidden = true;
+          }, data.expiresInSeconds * 1000);
         }
       } catch {
         link.hidden = true;
@@ -253,26 +290,33 @@ const ui = (() => {
     }
     const timer = setInterval(check, 4000);
     document.addEventListener('visibilitychange', check);
-    window.addEventListener('pagehide', () => {
-      clearInterval(timer);
-      clearTimeout(expiry);
-      document.removeEventListener('visibilitychange', check);
-    }, { once: true });
+    window.addEventListener(
+      'pagehide',
+      () => {
+        clearInterval(timer);
+        clearTimeout(expiry);
+        document.removeEventListener('visibilitychange', check);
+      },
+      { once: true },
+    );
     queueMicrotask(check);
   }
   // 头像接口要求登录。资料卡与导航共用同一份图片，旧请求不能覆盖新头像。
-  let avatarVersion = 0, avatarKey, avatarUrl;
+  let avatarVersion = 0,
+    avatarKey,
+    avatarUrl;
   async function refreshAvatar(profile) {
     const version = ++avatarVersion;
     const current = () => version === avatarVersion && token === sessionStorage.getItem('ride.token');
-    const info = profile || await api('/identity');
+    const info = profile || (await api('/identity'));
     if (!current()) return;
     const id = info.avatarId;
     let next = avatarUrl;
     if (!id) next = null;
     else if (id !== avatarKey || !next) {
       const response = await fetch('/api/identity/avatars/' + encodeURIComponent(id), {
-        headers: { Authorization: 'Bearer ' + token }, signal: AbortSignal.timeout(10000),
+        headers: { Authorization: 'Bearer ' + token },
+        signal: AbortSignal.timeout(10000),
       });
       if (!response.ok) throw Error('无法加载头像');
       const blob = await response.blob();
@@ -289,17 +333,17 @@ const ui = (() => {
     avatarKey = id;
     avatarUrl = next;
   }
-  window.addEventListener('pagehide', e => {
+  window.addEventListener('pagehide', (e) => {
     if (!e.persisted && avatarUrl) URL.revokeObjectURL(avatarUrl);
   });
 
   function icon(path) {
     const ns = 'http://www.w3.org/2000/svg';
-    const svg = document.createElementNS(ns,'svg');
-    svg.setAttribute('viewBox','0 0 24 24');
-    svg.setAttribute('aria-hidden','true');
-    const shape = document.createElementNS(ns,'path');
-    shape.setAttribute('d',path);
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    const shape = document.createElementNS(ns, 'path');
+    shape.setAttribute('d', path);
     svg.append(shape);
     return svg;
   }
@@ -309,12 +353,15 @@ const ui = (() => {
     button.id = 'identity';
     const portrait = create('span');
     portrait.className = 'portrait';
-    portrait.setAttribute('aria-hidden','true');
+    portrait.setAttribute('aria-hidden', 'true');
     const photo = create('img');
     photo.id = 'navAvatar';
     photo.alt = '';
     photo.hidden = true;
-    photo.onerror = () => { photo.hidden = true; avatarKey = null; };
+    photo.onerror = () => {
+      photo.hidden = true;
+      avatarKey = null;
+    };
     portrait.append(photo);
     const name = create('span');
     name.id = 'navName';
@@ -330,8 +377,12 @@ const ui = (() => {
     const title = create('strong');
     title.id = 'profileTitle';
     panel.append(title);
-    for (const [hash, label] of [['profileForm','编辑个人资料'],['passwordForm','修改密码'],['phoneForm','管理手机号']]) {
-      const link = create('a',label);
+    for (const [hash, label] of [
+      ['profileForm', '编辑个人资料'],
+      ['passwordForm', '修改密码'],
+      ['phoneForm', '管理手机号'],
+    ]) {
+      const link = create('a', label);
       link.href = '/account.html#' + hash;
       link.onclick = () => panel.hidePopover();
       panel.append(link);
@@ -339,16 +390,18 @@ const ui = (() => {
     function position() {
       const bounds = button.getBoundingClientRect();
       panel.style.top = bounds.bottom + 8 + 'px';
-      panel.style.right = Math.max(12,innerWidth - bounds.right) + 'px';
+      panel.style.right = Math.max(12, innerWidth - bounds.right) + 'px';
     }
-    panel.addEventListener('beforetoggle', e => {
+    panel.addEventListener('beforetoggle', (e) => {
       const open = e.newState === 'open';
       button.setAttribute('aria-expanded', String(open));
       if (open) position();
     });
-    window.addEventListener('resize', () => { if (panel.matches(':popover-open')) position(); });
-    window.addEventListener('scroll', () => panel.hidePopover(), {passive:true});
-    return [button,panel];
+    window.addEventListener('resize', () => {
+      if (panel.matches(':popover-open')) position();
+    });
+    window.addEventListener('scroll', () => panel.hidePopover(), { passive: true });
+    return [button, panel];
   }
   async function identity(user, profileData) {
     if (!user || !Object.hasOwn(roles, user.role)) {
@@ -377,7 +430,7 @@ const ui = (() => {
       }
       const profile = create('div');
       profile.className = 'profile';
-      const [name,panel] = accountControl();
+      const [name, panel] = accountControl();
       const logout = create('button', '退出登录');
       logout.className = 'plain';
       logout.id = 'logout';
@@ -394,61 +447,78 @@ const ui = (() => {
       const unread = create('span');
       unread.className = 'unread';
       unread.hidden = true;
-      mail.append(icon('M18 9a6 6 0 0 0-12 0c0 5-2 6-2 8h16c0-2-2-3-2-8M10 20q2 3 4 0M12 2v1'), create('span','消息'), unread);
+      mail.append(
+        icon('M18 9a6 6 0 0 0-12 0c0 5-2 6-2 8h16c0-2-2-3-2-8M10 20q2 3 4 0M12 2v1'),
+        create('span', '消息'),
+        unread,
+      );
       mail.title = '消息中心';
-      mail.href='/inbox.html';
-      mail.className='settings';
-      mail.id='messageBadge';
-      mail.setAttribute('aria-live','polite');
+      mail.href = '/inbox.html';
+      mail.className = 'settings';
+      mail.id = 'messageBadge';
+      mail.setAttribute('aria-live', 'polite');
       profile.append(mail);
       if (user.role !== 'ADMIN') {
-        const guide=create('a');
+        const guide = create('a');
         guide.title = '使用指南';
-        guide.setAttribute('aria-label','使用指南');
+        guide.setAttribute('aria-label', '使用指南');
         guide.append(icon('M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14'));
-        guide.href='/guides.html';
-        guide.className='settings';
+        guide.href = '/guides.html';
+        guide.className = 'settings';
         profile.append(guide);
       }
-      let last, polling=false;
-      const checkMail=async () => {
+      let last,
+        polling = false;
+      const checkMail = async () => {
         if (document.hidden || polling || header.hidden) return;
-        polling=true;
+        polling = true;
         try {
-          const data=await api('/inbox?unread=true&size=1');
+          const data = await api('/inbox?unread=true&size=1');
           const count = Number(data.unread) || 0;
           unread.hidden = !count;
           unread.textContent = count ? (count > 99 ? '99+' : String(count)) : '';
           mail.setAttribute('aria-label', count ? '消息，未读 ' + count + ' 条' : '消息');
-          const item=data.items[0];
-          if (item && item.id!==last && !location.pathname.endsWith('inbox.html')) {
-            const banner=get('mailAlert') || create('a');
-            banner.id='mailAlert';
-            banner.href=item.order_id?'/journey.html?id='+item.order_id:'/inbox.html';
-            banner.textContent=item.content+'　查看 →';
-            if (last!==undefined || item.topic==='支付提醒') {
+          const item = data.items[0];
+          if (item && item.id !== last && !location.pathname.endsWith('inbox.html')) {
+            const banner = get('mailAlert') || create('a');
+            banner.id = 'mailAlert';
+            banner.href = item.order_id ? '/journey.html?id=' + item.order_id : '/inbox.html';
+            banner.textContent = item.content + '　查看 →';
+            if (last !== undefined || item.topic === '支付提醒') {
               header.append(banner);
-              setTimeout(()=>banner.remove(),9000);
+              setTimeout(() => banner.remove(), 9000);
             }
           }
-          last=item?.id || 0;
-        } catch { /* 断线自动重试，登录态由 api 统一处理 */ }
-        finally { polling=false; }
-      };
-      const heartbeat=async () => {
-        if (!header.hidden && !document.hidden) {
-          try { await api('/driver/heartbeat','POST'); } catch { /* 下一次心跳恢复 */ }
+          last = item?.id || 0;
+        } catch {
+          /* 断线自动重试，登录态由 api 统一处理 */
+        } finally {
+          polling = false;
         }
       };
-      const poll=window.setInterval(checkMail,10000);
-      const beat=user.role==='DRIVER'?window.setInterval(heartbeat,20000):0;
-      window.addEventListener('online',checkMail);
-      window.addEventListener('inbox-change',checkMail);
-      window.addEventListener('pagehide',()=>{
-        clearInterval(poll); clearInterval(beat);
-        window.removeEventListener('online',checkMail);
-        window.removeEventListener('inbox-change',checkMail);
-      },{once:true});
+      const heartbeat = async () => {
+        if (!header.hidden && !document.hidden) {
+          try {
+            await api('/driver/heartbeat', 'POST');
+          } catch {
+            /* 下一次心跳恢复 */
+          }
+        }
+      };
+      const poll = window.setInterval(checkMail, 10000);
+      const beat = user.role === 'DRIVER' ? window.setInterval(heartbeat, 20000) : 0;
+      window.addEventListener('online', checkMail);
+      window.addEventListener('inbox-change', checkMail);
+      window.addEventListener(
+        'pagehide',
+        () => {
+          clearInterval(poll);
+          clearInterval(beat);
+          window.removeEventListener('online', checkMail);
+          window.removeEventListener('inbox-change', checkMail);
+        },
+        { once: true },
+      );
       queueMicrotask(checkMail);
       if (!integrated) {
         const settings = create('a', '个人中心');
@@ -457,7 +527,7 @@ const ui = (() => {
         profile.append(settings);
       }
       logout.title = '退出登录';
-      logout.setAttribute('aria-label','退出登录');
+      logout.setAttribute('aria-label', '退出登录');
       logout.replaceChildren(icon('M10 4H4v16h6M9 12h12m-5-5 5 5-5 5'));
       profile.append(name, panel, logout);
       bar.append(brand, nav, profile);
@@ -465,15 +535,16 @@ const ui = (() => {
       const help = bar.querySelector('a[href="/guides.html"]');
       const seenGuide = 'ride.guide.seen.' + user.role + '.' + user.id;
       try {
-        if (location.pathname === '/guides.html') localStorage.setItem(seenGuide,'1');
+        if (location.pathname === '/guides.html') localStorage.setItem(seenGuide, '1');
         else if (help && !localStorage.getItem(seenGuide)) {
           help.classList.add('guide-intro');
           help.title = '第一次使用？点这里跟着步骤操作';
         }
-      } catch { /* 浏览器未开放本地存储，仍保留入口 */ }
+      } catch {
+        /* 浏览器未开放本地存储，仍保留入口 */
+      }
       window.dispatchEvent(new Event('ride:header-ready'));
-      if (integrated && user.role === 'DRIVER' && !location.pathname.startsWith('/driver/'))
-        watchOffers();
+      if (integrated && user.role === 'DRIVER' && !location.pathname.startsWith('/driver/')) watchOffers();
       new ResizeObserver(() => {
         document.documentElement.style.setProperty('--ride-nav-height', header.offsetHeight + 'px');
         const active = nav.querySelector('[aria-current]');
@@ -485,14 +556,18 @@ const ui = (() => {
     get('navName').textContent = label;
     get('navRole').textContent = roles[user.role];
     get('profileTitle').textContent = user.username;
-    name.setAttribute('aria-label',label + '，' + roles[user.role] + '，账号菜单');
+    name.setAttribute('aria-label', label + '，' + roles[user.role] + '，账号菜单');
     name.querySelector('.portrait').dataset.initial = Array.from(label)[0]?.toUpperCase() || '';
-    refreshAvatar(profileData).catch(() => { /* 头像暂不可用时仍可使用导航 */ });
+    refreshAvatar(profileData).catch(() => {
+      /* 头像暂不可用时仍可使用导航 */
+    });
     header.hidden = false;
     get('workspace').hidden = false;
     const tourStep = new URLSearchParams(location.search).get('guideStep');
     if (tourStep && !document.getElementById('rideTour')) {
-      import('/guide-walk.js').then(m => m.visit(user, tourStep)).catch(() => notice('引导加载失败，请返回指南重试。', true));
+      import('/guide-walk.js')
+        .then((m) => m.visit(user, tourStep))
+        .catch(() => notice('引导加载失败，请返回指南重试。', true));
     }
   }
   function notice(message, error = false) {
@@ -523,7 +598,7 @@ const ui = (() => {
     const body = table.createTBody();
     for (const cells of rows) {
       const row = body.insertRow();
-      for (const [i,value] of cells.entries()) {
+      for (const [i, value] of cells.entries()) {
         const cell = row.insertCell();
         cell.dataset.label = columns[i];
         cell.textContent = value;
@@ -533,10 +608,7 @@ const ui = (() => {
     target.append(wrap);
     if (raw) {
       const details = create('details');
-      details.append(
-        create('summary', '查看原始记录'),
-        create('pre', JSON.stringify(raw, null, 2)),
-      );
+      details.append(create('summary', '查看原始记录'), create('pre', JSON.stringify(raw, null, 2)));
       target.append(details);
     }
   }
@@ -559,10 +631,11 @@ const ui = (() => {
     money,
     date,
     requestKey,
-    displayStop(value) { return (value ?? '').replace(/ \u00b7 /g, '　'); },
+    displayStop(value) {
+      return (value ?? '').replace(/ \u00b7 /g, '　');
+    },
   };
 })();
 
 // 与业务路由独立，助手模块加载失败不会影响下单或支付。
-import('/tang/start.js').then(m => m.mount(ui, true))
-  .catch(() => console.warn('唐小天暂时无法加载。'));
+import('/tang/start.js').then((m) => m.mount(ui, true)).catch(() => console.warn('唐小天暂时无法加载。'));

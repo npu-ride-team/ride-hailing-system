@@ -1,19 +1,19 @@
 <script setup>
-import { ref, reactive, computed, onMounted } from 'vue'
-import { money, orderPath, parseFen, withdrawalStatus } from './api.js'
-import FareDetails from './components/FareDetails.vue'
-import PricePolicies from './components/PricePolicies.vue'
-import RuleHistory from './components/RuleHistory.vue'
-import CitySearch from './components/CitySearch.vue'
-import { useCityPages } from './cityPages.js'
-import FinanceReview from './components/FinanceReview.vue'
-import FinanceDashboard from './components/FinanceDashboard.vue'
-import FinanceIncidents from './components/FinanceIncidents.vue'
-import RefundPanel from './components/RefundPanel.vue'
-import WithdrawalList from './components/WithdrawalList.vue'
-import { useAction } from './action.js'
-import LineIcon from './brand/LineIcon.vue'
-import './brand/admin.css'
+import { ref, reactive, computed, onMounted } from 'vue';
+import { money, orderPath, parseFen, withdrawalStatus } from './api.js';
+import FareDetails from './components/FareDetails.vue';
+import PricePolicies from './components/PricePolicies.vue';
+import RuleHistory from './components/RuleHistory.vue';
+import CitySearch from './components/CitySearch.vue';
+import { useCityPages } from './cityPages.js';
+import FinanceReview from './components/FinanceReview.vue';
+import FinanceDashboard from './components/FinanceDashboard.vue';
+import FinanceIncidents from './components/FinanceIncidents.vue';
+import RefundPanel from './components/RefundPanel.vue';
+import WithdrawalList from './components/WithdrawalList.vue';
+import { useAction } from './action.js';
+import LineIcon from './brand/LineIcon.vue';
+import './brand/admin.css';
 
 const menus = [
   { key: 'pricing', label: '城市与计价', group: '运营' },
@@ -21,13 +21,13 @@ const menus = [
   { key: 'review', label: '资金核查' },
   { key: 'dashboard', label: '财务报表' },
   { key: 'incidents', label: '异常处理' },
-]
+];
 
-const props = defineProps({ client: Object, orderId: String })
+const props = defineProps({ client: Object, orderId: String });
 const section = ref('pricing'),
   order = ref(props.orderId || ''),
-  city = reactive({ code: '', name: '', enabled: true })
-const { cities, page, sort, load } = useCityPages(props.client)
+  city = reactive({ code: '', name: '', enabled: true });
+const { cities, page, sort, load } = useCityPages(props.client);
 const rule = reactive({
     cityCode: '',
     vehicleType: 'STANDARD',
@@ -37,7 +37,7 @@ const rule = reactive({
     perMinuteFen: 10,
   }),
   history = ref(null),
-  bill = ref(null)
+  bill = ref(null);
 const password = ref(''),
   paymentId = ref(''),
   withdrawals = ref(null),
@@ -45,86 +45,86 @@ const password = ref(''),
   differences = ref(null),
   payee = ref(''),
   topup = ref(''),
-  topped = ref(false)
-const { busy, failed, message, run } = useAction()
-const submittedStop = ref('')
-const selectedCity = computed(() => cities.value.find((item) => item.code === city.code))
-const checkingCity = computed(() => !!submittedStop.value || selectedCity.value?.status === 'CHECKING')
+  topped = ref(false);
+const { busy, failed, message, run } = useAction();
+const submittedStop = ref('');
+const selectedCity = computed(() => cities.value.find((item) => item.code === city.code));
+const checkingCity = computed(() => !!submittedStop.value || selectedCity.value?.status === 'CHECKING');
 function cityLabel(item) {
-  if (item.status === 'CHECKING' || item.code === submittedStop.value) return '停用核验中'
-  return item.enabled ? '开通' : '停用'
+  if (item.status === 'CHECKING' || item.code === submittedStop.value) return '停用核验中';
+  return item.enabled ? '开通' : '停用';
 }
 async function listCities(next, query) {
-  const wasChecking = selectedCity.value?.status === 'CHECKING'
-  await load(next, query)
-  if (selectedCity.value) city.enabled = selectedCity.value.enabled
-  else if (wasChecking) Object.assign(city, { code: '', name: '', enabled: true })
+  const wasChecking = selectedCity.value?.status === 'CHECKING';
+  await load(next, query);
+  if (selectedCity.value) city.enabled = selectedCity.value.enabled;
+  else if (wasChecking) Object.assign(city, { code: '', name: '', enabled: true });
 }
-onMounted(() => run(listCities))
+onMounted(() => run(listCities));
 function editCity({ code, name, enabled }) {
-  Object.assign(city, { code, name, enabled })
-  rule.cityCode = code
+  Object.assign(city, { code, name, enabled });
+  rule.cityCode = code;
 }
 async function saveCity() {
-  if (checkingCity.value) return
-  if (!city.enabled && !window.confirm('确认停用 ' + city.name + '？系统将检查订单、司机及车辆占用。')) return
-  if (!city.enabled) submittedStop.value = city.code
+  if (checkingCity.value) return;
+  if (!city.enabled && !window.confirm('确认停用 ' + city.name + '？系统将检查订单、司机及车辆占用。')) return;
+  if (!city.enabled) submittedStop.value = city.code;
   try {
-    await props.client.price('/cities', 'POST', { ...city })
+    await props.client.price('/cities', 'POST', { ...city });
   } catch (error) {
     // Another admin may have started a check since this page last loaded.
     try {
-      await listCities()
+      await listCities();
     } catch {
-      throw new Error(error.message + '。城市状态未更新，请稍后刷新。')
+      throw new Error(error.message + '。城市状态未更新，请稍后刷新。');
     }
-    throw error
+    throw error;
   } finally {
-    submittedStop.value = ''
+    submittedStop.value = '';
   }
-  await listCities()
+  await listCities();
 }
 async function publish() {
-  await props.client.price('/rules', 'POST', { ...rule })
-  history.value?.reload()
+  await props.client.price('/rules', 'POST', { ...rule });
+  history.value?.reload();
 }
 async function settle() {
-  bill.value = null
-  bill.value = await props.client.price(orderPath(order.value) + '/bill', 'POST')
+  bill.value = null;
+  bill.value = await props.client.price(orderPath(order.value) + '/bill', 'POST');
 }
 async function financeAction(path, data) {
-  if (!password.value) throw new Error('请填写资金操作二次验证密码')
+  if (!password.value) throw new Error('请填写资金操作二次验证密码');
   try {
     return await props.client.finance(path, 'POST', {
       ...data,
       password: password.value,
-    })
+    });
   } finally {
-    password.value = ''
+    password.value = '';
   }
 }
 async function review(id, approved) {
-  reviewed.value = null
+  reviewed.value = null;
   reviewed.value = await financeAction('/withdrawals/' + encodeURIComponent(id) + '/review', {
     approved,
-  })
-  await withdrawals.value?.refresh()
+  });
+  await withdrawals.value?.refresh();
 }
 async function resolve(approved) {
-  await financeAction('/payments/' + encodeURIComponent(paymentId.value.trim()) + '/resolve', { approved })
+  await financeAction('/payments/' + encodeURIComponent(paymentId.value.trim()) + '/resolve', { approved });
 }
 async function credit() {
   await financeAction('/topups', {
     ownerId: Number(payee.value),
     amountFen: parseFen(topup.value),
     requestKey: props.client.requestKey('/topups/' + payee.value),
-  })
-  topped.value = true
+  });
+  topped.value = true;
 }
 function nextTopup() {
-  props.client.newIntent('/topups/' + payee.value)
-  topped.value = false
-  topup.value = ''
+  props.client.newIntent('/topups/' + payee.value);
+  topped.value = false;
+  topup.value = '';
 }
 </script>
 <template>
@@ -173,19 +173,13 @@ function nextTopup() {
             <button class="secondary" :disabled="busy || !page" @click="run(() => listCities(page - 1))">
               上一页
             </button>
-            <button
-              class="secondary"
-              :disabled="busy || cities.length < 20"
-              @click="run(() => listCities(page + 1))"
-            >
+            <button class="secondary" :disabled="busy || cities.length < 20" @click="run(() => listCities(page + 1))">
               下一页
             </button>
           </div>
           <form @submit.prevent="run(saveCity)">
             <div class="fields">
-              <label
-                >城市编码<input v-model.trim="city.code" placeholder="输入编码" :disabled="busy" required
-              /></label>
+              <label>城市编码<input v-model.trim="city.code" placeholder="输入编码" :disabled="busy" required /></label>
               <label
                 >城市名称<input
                   v-model.trim="city.name"
@@ -212,19 +206,12 @@ function nextTopup() {
             <h2>价格规则</h2>
             <form @submit.prevent="run(publish, '价格规则已发布')">
               <div class="fields">
-                <label
-                  >城市编码<input v-model.trim="rule.cityCode" placeholder="选择或输入城市编码" required
-                /></label>
+                <label>城市编码<input v-model.trim="rule.cityCode" placeholder="选择或输入城市编码" required /></label>
                 <label>车型<input v-model.trim="rule.vehicleType" required /></label>
               </div>
               <div class="fields">
                 <label
-                  >起步价（分）<input
-                    type="number"
-                    min="0"
-                    step="1"
-                    v-model.number="rule.baseFen"
-                    required /></label
+                  >起步价（分）<input type="number" min="0" step="1" v-model.number="rule.baseFen" required /></label
                 ><label
                   >含里程（米）<input
                     type="number"
@@ -233,19 +220,9 @@ function nextTopup() {
                     v-model.number="rule.includedMeters"
                     required /></label
                 ><label
-                  >每公里（分）<input
-                    type="number"
-                    min="0"
-                    step="1"
-                    v-model.number="rule.perKmFen"
-                    required /></label
+                  >每公里（分）<input type="number" min="0" step="1" v-model.number="rule.perKmFen" required /></label
                 ><label
-                  >每分钟（分）<input
-                    type="number"
-                    min="0"
-                    step="1"
-                    v-model.number="rule.perMinuteFen"
-                    required
+                  >每分钟（分）<input type="number" min="0" step="1" v-model.number="rule.perMinuteFen" required
                 /></label>
               </div>
               <div class="actions">
@@ -286,22 +263,15 @@ function nextTopup() {
       </div>
       <div v-else-if="section === 'finance'" class="grid">
         <div class="refund">
-          <label
-            >订单编号<input v-model.trim="order" placeholder="输入需退款的订单号" inputmode="numeric"
-          /></label>
+          <label>订单编号<input v-model.trim="order" placeholder="输入需退款的订单号" inputmode="numeric" /></label>
           <RefundPanel :key="order" :client="client" :order-id="order" />
         </div>
         <section class="card">
           <h2>资金审核</h2>
-          <label
-            >资金操作二次验证密码<input
-              v-model="password"
-              autocomplete="current-password"
-              type="password" /></label
+          <label>资金操作二次验证密码<input v-model="password" autocomplete="current-password" type="password" /></label
           ><label>未知支付单号<input v-model.trim="paymentId" /></label>
           <div class="actions">
-            <button :disabled="busy || !paymentId" @click="run(() => resolve(true), '支付已确认成功')">
-              核实成功</button
+            <button :disabled="busy || !paymentId" @click="run(() => resolve(true), '支付已确认成功')"> 核实成功</button
             ><button
               class="secondary"
               :disabled="busy || !paymentId"
@@ -325,6 +295,8 @@ function nextTopup() {
         </section>
         <section class="card">
           <h2>钱包对账</h2>
+          <!-- Keep nested callback punctuation so Vue preserves the expression handler's return value. -->
+          <!-- prettier-ignore-attribute @click -->
           <button
             :disabled="busy"
             @click="
@@ -337,9 +309,7 @@ function nextTopup() {
           </button>
           <p v-if="differences?.length === 0">本次核对无差额</p>
           <ul v-if="differences?.length">
-            <li v-for="r in differences" :key="r.ownerId">
-              账户 {{ r.ownerId }}　差额 {{ money(r.differenceFen) }}
-            </li>
+            <li v-for="r in differences" :key="r.ownerId"> 账户 {{ r.ownerId }}　差额 {{ money(r.differenceFen) }} </li>
           </ul>
         </section>
         <section class="card">
@@ -355,12 +325,7 @@ function nextTopup() {
       <FinanceDashboard v-else-if="section === 'dashboard'" :client="client" />
       <FinanceIncidents v-else-if="section === 'incidents'" :client="client" />
       <FinanceReview v-else :client="client" />
-      <p
-        v-if="section === 'pricing' || section === 'finance'"
-        class="notice"
-        role="status"
-        :class="{ error: failed }"
-      >
+      <p v-if="section === 'pricing' || section === 'finance'" class="notice" role="status" :class="{ error: failed }">
         {{ submittedStop ? '正在核验订单、司机及车辆占用…' : busy ? '正在获取结果…' : message }}
       </p>
     </div>
@@ -377,9 +342,15 @@ function nextTopup() {
   grid-row: span 2;
 }
 @media (max-width: 780px) {
-  .pricing { grid-template-rows: auto; }
-  .rates { display: contents; }
-  .rates > :last-child { order: 1; }
+  .pricing {
+    grid-template-rows: auto;
+  }
+  .rates {
+    display: contents;
+  }
+  .rates > :last-child {
+    order: 1;
+  }
 }
 @media (max-width: 580px) {
   .xj-console > nav {

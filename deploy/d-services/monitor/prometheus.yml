@@ -5,14 +5,14 @@ rule_files: [alerts.yml]
 alerting:
   alertmanagers:
     - static_configs:
-        - targets: ["alerts:9093"]
+        - targets: ['alerts:9093']
 scrape_configs:
   - job_name: ride-d
     metrics_path: /internal/prometheus
     authorization:
       credentials_file: /run/secrets/monitor_token
     static_configs:
-      - targets: ["pricing:8091"]
-        labels: {service: pricing}
-      - targets: ["payment:8092"]
-        labels: {service: payment}
+      - targets: ['pricing:8091']
+        labels: { service: pricing }
+      - targets: ['payment:8092']
+        labels: { service: payment }

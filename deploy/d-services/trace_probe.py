@@ -1,4 +1,5 @@
 """Assert the sampled payment actually called pricing, using Jaeger's OTLP query API."""
+
 import json
 import time
 from urllib.error import HTTPError, URLError
@@ -8,8 +9,14 @@ from urllib.request import urlopen
 def has_payment_to_pricing(trace):
     spans = {}
     for group in trace.get("resourceSpans", []):
-        service = next((attr["value"].get("stringValue") for attr in group["resource"]["attributes"]
-                        if attr["key"] == "service.name"), None)
+        service = next(
+            (
+                attr["value"].get("stringValue")
+                for attr in group["resource"]["attributes"]
+                if attr["key"] == "service.name"
+            ),
+            None,
+        )
         for scope in group.get("scopeSpans", []):
             for span in scope.get("spans", []):
                 spans[span["spanId"]] = (service, span)

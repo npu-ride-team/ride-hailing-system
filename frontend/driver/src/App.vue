@@ -4,7 +4,9 @@ import { RouterView } from 'vue-router';
 import { integrated, useSession } from './stores/session';
 
 const session = useSession();
-function retry() { window.location.reload(); }
+function retry() {
+  window.location.reload();
+}
 </script>
 
 <template>

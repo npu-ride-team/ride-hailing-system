@@ -1,97 +1,144 @@
 <!doctype html>
 <html lang="zh-CN">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>行程详情 - 行间</title>
-  <link rel="stylesheet" href="/app.css?v=20261221b">
-  <link rel="stylesheet" href="/desk.css?v=20261226d">
-  <link rel="stylesheet" href="/journey.css?v=20261226d">
-</head>
-<body>
-<header id="appHeader" hidden></header>
-<main class="container">
-  <div id="notice" role="status"></div>
-  <section id="workspace" class="desk journey" hidden>
-    <div class="strip j-strip">
-      <div class="j-heading">
-        <span class="j-kicker">行程详情</span>
-        <h1 id="title">行程详情</h1>
-      </div>
-      <div class="actions j-actions">
-        <button id="reportShortcut" class="j-report-cta" type="button" hidden>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 2.8 19.8h18.4L12 3.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 9.5v4.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="16.9" r="1.05" fill="currentColor"/></svg>
-          异常上报
-        </button>
-        <a class="j-btn" href="/history.html">订单记录</a>
-        <button id="refresh" class="secondary j-btn">刷新</button>
-      </div>
-    </div>
-    <article class="j-hero">
-      <div id="summary"></div>
-      <div id="meter" class="j-meter" aria-live="polite"></div>
-      <div id="parties" class="j-parties"></div>
-      <div id="links" class="actions j-links"></div>
-    </article>
-    <div class="split j-split">
-      <div class="j-panels">
-        <article hidden id="chatPanel">
-          <h2>行程联系</h2>
-          <p class="muted j-panel-tip">仅本单司乘可联系，行程结束即关闭。请勿在驾驶中操作。</p>
-          <div id="conversation" aria-live="polite"></div>
-          <form id="chat">
-            <label>发送消息<input required maxlength="300" name="content" autocomplete="off"></label>
-            <button>发送</button>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>行程详情 - 行间</title>
+    <link rel="stylesheet" href="/app.css?v=20261221b" />
+    <link rel="stylesheet" href="/desk.css?v=20261226d" />
+    <link rel="stylesheet" href="/journey.css?v=20261226d" />
+  </head>
+  <body>
+    <header id="appHeader" hidden></header>
+    <main class="container">
+      <div id="notice" role="status"></div>
+      <section id="workspace" class="desk journey" hidden>
+        <div class="strip j-strip">
+          <div class="j-heading">
+            <span class="j-kicker">行程详情</span>
+            <h1 id="title">行程详情</h1>
+          </div>
+          <div class="actions j-actions">
+            <button id="reportShortcut" class="j-report-cta" type="button" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M12 3.5 2.8 19.8h18.4L12 3.5Z"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linejoin="round"
+                />
+                <path d="M12 9.5v4.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+                <circle cx="12" cy="16.9" r="1.05" fill="currentColor" />
+              </svg>
+              异常上报
+            </button>
+            <a class="j-btn" href="/history.html">订单记录</a>
+            <button id="refresh" class="secondary j-btn">刷新</button>
+          </div>
+        </div>
+        <article class="j-hero">
+          <div id="summary"></div>
+          <div id="meter" class="j-meter" aria-live="polite"></div>
+          <div id="parties" class="j-parties"></div>
+          <div id="links" class="actions j-links"></div>
+        </article>
+        <div class="split j-split">
+          <div class="j-panels">
+            <article hidden id="chatPanel">
+              <h2>行程联系</h2>
+              <p class="muted j-panel-tip">仅本单司乘可联系，行程结束即关闭。请勿在驾驶中操作。</p>
+              <div id="conversation" aria-live="polite"></div>
+              <form id="chat">
+                <label>发送消息<input required maxlength="300" name="content" autocomplete="off" /></label>
+                <button>发送</button>
+              </form>
+            </article>
+            <article hidden id="stopPanel" class="j-stop-card">
+              <h2>提前结束行程</h2>
+              <p class="muted j-panel-tip">按已发生的实际行程计费，释放司机运力，并保留中止原因。</p>
+              <form id="stop">
+                <!-- Keep the label's text boundary unchanged around its textarea. -->
+                <!-- prettier-ignore -->
+                <label>中止原因<textarea name="reason" maxlength="200" required placeholder="请核实司机失联、车辆故障或提前结束的原因"></textarea></label>
+                <button>按已发生行程结束计费</button>
+              </form>
+            </article>
+            <article hidden id="reviewPanel">
+              <h2>服务评价</h2>
+              <div id="rating"></div>
+              <form id="review">
+                <label
+                  >评分<select name="rating"
+                    ><option value="5">5 星</option
+                    ><option value="4">4 星</option
+                    ><option value="3">3 星</option
+                    ><option value="2">2 星</option
+                    ><option value="1">1 星</option></select
+                  ></label
+                >
+                <label>感受与建议<textarea name="comment" maxlength="400"></textarea></label>
+                <button>提交评价</button>
+              </form>
+            </article>
+            <article hidden id="reportPanel" class="j-report-card">
+              <h2>异常上报</h2>
+              <p class="muted j-panel-tip"
+                >遇到车辆故障、司机失联、费用争议或服务问题，请在这里说明发生时间和经过，平台会核实处理。</p
+              >
+              <form id="report">
+                <label>问题类型<select name="category"></select></label>
+                <!-- Keep the label's text boundary unchanged around its textarea. -->
+                <!-- prettier-ignore -->
+                <label>情况说明<textarea name="note" maxlength="600" required placeholder="请说明发生的时间和具体情况，便于平台核实"></textarea></label>
+                <button>提交异常上报</button>
+              </form>
+            </article>
+            <article id="casePanel">
+              <h2>问题与处理记录</h2>
+              <div id="cases"></div>
+            </article>
+          </div>
+          <article class="j-timeline-card">
+            <div class="j-timeline-head"><h2>行程时间线</h2><span id="eventCount" class="j-count"></span></div>
+            <ol id="events" class="track"></ol>
+          </article>
+        </div>
+        <template id="resolution">
+          <form>
+            <label
+              >处理方式<select name="result"
+                ><option value="CLOSED">核实并回复</option
+                ><option value="REJECTED">驳回</option></select
+              ></label
+            >
+            <label hidden
+              >更正后金额（元）<input
+                name="amount"
+                type="number"
+                min="0.01"
+                max="999999.99"
+                step="0.01"
+                disabled
+                required
+            /></label>
+            <label hidden
+              >管理员密码<input
+                name="password"
+                type="password"
+                autocomplete="current-password"
+                maxlength="72"
+                disabled
+                required
+                placeholder="更正账单前请再次验证"
+            /></label>
+            <label>处理意见<textarea name="note" required maxlength="600"></textarea></label>
+            <button>确认处理</button>
           </form>
-        </article>
-        <article hidden id="stopPanel" class="j-stop-card">
-          <h2>提前结束行程</h2>
-          <p class="muted j-panel-tip">按已发生的实际行程计费，释放司机运力，并保留中止原因。</p>
-          <form id="stop">
-            <label>中止原因<textarea name="reason" maxlength="200" required placeholder="请核实司机失联、车辆故障或提前结束的原因"></textarea></label>
-            <button>按已发生行程结束计费</button>
-          </form>
-        </article>
-        <article hidden id="reviewPanel">
-          <h2>服务评价</h2>
-          <div id="rating"></div>
-          <form id="review">
-            <label>评分<select name="rating"><option value="5">5 星</option><option value="4">4 星</option><option value="3">3 星</option><option value="2">2 星</option><option value="1">1 星</option></select></label>
-            <label>感受与建议<textarea name="comment" maxlength="400"></textarea></label>
-            <button>提交评价</button>
-          </form>
-        </article>
-        <article hidden id="reportPanel" class="j-report-card">
-          <h2>异常上报</h2>
-          <p class="muted j-panel-tip">遇到车辆故障、司机失联、费用争议或服务问题，请在这里说明发生时间和经过，平台会核实处理。</p>
-          <form id="report">
-            <label>问题类型<select name="category"></select></label>
-            <label>情况说明<textarea name="note" maxlength="600" required placeholder="请说明发生的时间和具体情况，便于平台核实"></textarea></label>
-            <button>提交异常上报</button>
-          </form>
-        </article>
-        <article id="casePanel">
-          <h2>问题与处理记录</h2>
-          <div id="cases"></div>
-        </article>
-      </div>
-      <article class="j-timeline-card">
-        <div class="j-timeline-head"><h2>行程时间线</h2><span id="eventCount" class="j-count"></span></div>
-        <ol id="events" class="track"></ol>
-      </article>
-    </div>
-    <template id="resolution">
-      <form>
-        <label>处理方式<select name="result"><option value="CLOSED">核实并回复</option><option value="REJECTED">驳回</option></select></label>
-        <label hidden>更正后金额（元）<input name="amount" type="number" min="0.01" max="999999.99" step="0.01" disabled required></label>
-        <label hidden>管理员密码<input name="password" type="password" autocomplete="current-password" maxlength="72" disabled required placeholder="更正账单前请再次验证"></label>
-        <label>处理意见<textarea name="note" required maxlength="600"></textarea></label>
-        <button>确认处理</button>
-      </form>
-    </template>
-  </section>
-</main>
-<script src="/ui.js?v=20261221b"></script>
-<script src="/desk.js?v=20261221b"></script>
-<script src="/journey.js?v=20261226d"></script>
-</body></html>
+        </template>
+      </section>
+    </main>
+    <script src="/ui.js?v=20261221b"></script>
+    <script src="/desk.js?v=20261221b"></script>
+    <script src="/journey.js?v=20261226d"></script> </body
+></html>

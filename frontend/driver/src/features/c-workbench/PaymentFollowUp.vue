@@ -49,7 +49,9 @@ watch(() => workbench.backgroundOrders, load);
     <span v-if="error" role="alert">{{ error }}</span>
     <template v-else-if="details">
       <span v-if="!details.bill_id">缺少实际账单，请联系管理员核对。</span>
-      <span v-else-if="['UNKNOWN','PENDING'].includes(details.payment_status || '')">支付结果待核对，请勿重复催付。</span>
+      <span v-else-if="['UNKNOWN', 'PENDING'].includes(details.payment_status || '')"
+        >支付结果待核对，请勿重复催付。</span
+      >
       <span v-else-if="details.payment_status === 'SUCCESS'">乘客已支付，请在钱包核对到账。</span>
       <template v-else>
         <span v-if="details.payment_status === 'FAILED'">支付未成功，乘客可重试。</span>
@@ -60,6 +62,17 @@ watch(() => workbench.backgroundOrders, load);
 </template>
 
 <style scoped>
-.payment-follow-up { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 13px; }
-.payment-follow-up button { background: #fff4ed; color: #ad3829; border-radius: 10px; padding: 9px 14px; }
+.payment-follow-up {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 13px;
+}
+.payment-follow-up button {
+  background: #fff4ed;
+  color: #ad3829;
+  border-radius: 10px;
+  padding: 9px 14px;
+}
 </style>

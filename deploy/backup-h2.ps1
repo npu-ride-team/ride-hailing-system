@@ -1,4 +1,4 @@
-param([string]$DatabaseFile = '', [string]$BackupDirectory = '')
+﻿param([string]$DatabaseFile = '', [string]$BackupDirectory = '')
 $ErrorActionPreference = 'Stop'
 $project = Split-Path $PSScriptRoot -Parent
 if (-not $DatabaseFile) { $DatabaseFile = Join-Path $project 'backend/data/ride.mv.db' }

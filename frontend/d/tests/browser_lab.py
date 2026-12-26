@@ -1,4 +1,5 @@
 """Run isolated D services, local dependency fixtures and a real browser."""
+
 import argparse
 import json
 from pathlib import Path
@@ -28,10 +29,15 @@ def main():
             print("Services ready for browser", flush=True)
             stack.gateway.create_orders = True
             session = Path(tmp) / "session.json"
-            session.write_text(json.dumps(dict(url=stack.base, tokens=stack.state.tokens, password=stack.state.password)), encoding="utf-8")
+            session.write_text(
+                json.dumps(dict(url=stack.base, tokens=stack.state.tokens, password=stack.state.password)),
+                encoding="utf-8",
+            )
             subprocess.run(
                 ["node", "tests/browser-demo.mjs", str(session), str(args.output.resolve())],
-                cwd=UI, check=True, timeout=240,
+                cwd=UI,
+                check=True,
+                timeout=240,
             )
         finally:
             stack.close()

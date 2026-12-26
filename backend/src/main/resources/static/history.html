@@ -63,16 +63,14 @@
             </label>
             <label id="passengerFilter" hidden
               >乘客账号
-              <input
-                id="historyPassenger"
-                name="passenger"
-                placeholder="完整用户名"
-                maxlength="40"
-                disabled
-              />
+              <input id="historyPassenger" name="passenger" placeholder="完整用户名" maxlength="40" disabled />
             </label>
-            <label id="contactFilter" hidden>司乘姓名、手机号或账号<input disabled name="contact" maxlength="40"></label>
-            <label id="partyFilter" hidden>关联用户编号<input disabled name="participant" inputmode="numeric" pattern="[0-9]+"></label>
+            <label id="contactFilter" hidden
+              >司乘姓名、手机号或账号<input disabled name="contact" maxlength="40"
+            /></label>
+            <label id="partyFilter" hidden
+              >关联用户编号<input disabled name="participant" inputmode="numeric" pattern="[0-9]+"
+            /></label>
             <div class="buttons">
               <button id="historySearch" type="submit">查询</button>
               <button class="secondary" type="reset">重置</button>
@@ -108,8 +106,13 @@
             <form id="historyCancelForm">
               <label>
                 <span id="historyReasonLabel">取消原因</span>
-                <input id="historyReason" name="reason" maxlength="200" autocomplete="off"
-                  placeholder="最多 200 字，请勿填写联系方式等个人信息" />
+                <input
+                  id="historyReason"
+                  name="reason"
+                  maxlength="200"
+                  autocomplete="off"
+                  placeholder="最多 200 字，请勿填写联系方式等个人信息"
+                />
               </label>
               <button type="submit" id="confirmHistoryCancel">确认取消订单</button>
             </form>

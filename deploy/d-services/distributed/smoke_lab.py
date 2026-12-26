@@ -1,4 +1,5 @@
 """Run via docker compose exec -T peer python -B distributed/smoke_lab.py on a fresh D lab."""
+
 import json
 import os
 import sys
@@ -12,8 +13,11 @@ from api_client import request
 
 
 def internal(path, payload=None):
-    req = Request("http://127.0.0.1:8099" + path, data=payload,
-                  headers={"X-Internal-Token": os.environ["D_INTERNAL_TOKEN"]})
+    req = Request(
+        "http://127.0.0.1:8099" + path,
+        data=payload,
+        headers={"X-Internal-Token": os.environ["D_INTERNAL_TOKEN"]},
+    )
     with urlopen(req, timeout=5) as response:
         return json.load(response)
 
@@ -31,8 +35,19 @@ def verify():
     admin = os.environ["D_ADMIN_BEARER"]
     passenger = os.environ["D_PASSENGER_BEARER"]
     request(base, "/pricing/api/pricing/cities", admin, dict(code="XIAN", name="西安", enabled=True))
-    request(base, "/pricing/api/pricing/rules", admin, dict(cityCode="XIAN", vehicleType="STANDARD",
-            baseFen=1000, includedMeters=3000, perKmFen=200, perMinuteFen=10))
+    request(
+        base,
+        "/pricing/api/pricing/rules",
+        admin,
+        dict(
+            cityCode="XIAN",
+            vehicleType="STANDARD",
+            baseFen=1000,
+            includedMeters=3000,
+            perKmFen=200,
+            perMinuteFen=10,
+        ),
+    )
     args = dict(cityCode="XIAN", vehicleType="STANDARD", routeId="demo-route")
     quote = request(base, "/pricing/api/pricing/quotes", passenger, args)
     assert quote["amountFen"] == 1500

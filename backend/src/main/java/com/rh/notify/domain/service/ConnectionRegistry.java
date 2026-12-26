@@ -1,14 +1,5 @@
 package com.rh.notify.domain.service;
 
-import com.rh.common.id.Ulid;
-import com.rh.common.time.Times;
-import com.rh.notify.domain.model.TicketClaims;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.http.MediaType;
-import org.springframework.stereotype.Component;
-import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
-
 import java.io.IOException;
 import java.time.Instant;
 import java.util.Map;
@@ -19,18 +10,31 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Component;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+
+import com.rh.common.id.Ulid;
+import com.rh.common.time.Times;
+import com.rh.notify.domain.model.TicketClaims;
+
 /**
  * SSE 连接注册表（单实例内存实现）。
  *
- * <p>键为 {@code (userId, role)}：同一用户可以有多个标签页/终端同时在线，推送时全部发送。
- * 写入失败即视为断开并移除，避免"僵尸 emitter"堆积。</p>
+ * <p>
+ * 键为 {@code (userId, role)}：同一用户可以有多个标签页/终端同时在线，推送时全部发送。 写入失败即视为断开并移除，避免"僵尸 emitter"堆积。
+ * </p>
  *
- * <p>多实例部署时这里需换成 Redis Pub/Sub 广播；接口收敛在本类，替换不影响 controller。</p>
+ * <p>
+ * 多实例部署时这里需换成 Redis Pub/Sub 广播；接口收敛在本类，替换不影响 controller。
+ * </p>
  */
 @Component
 public class ConnectionRegistry {
 
-    private static final Logger log = LoggerFactory.getLogger(ConnectionRegistry.class);
+    private static final Logger LOG = LoggerFactory.getLogger(ConnectionRegistry.class);
 
     public record ConnectionKey(String userId, String role) {
     }
@@ -42,6 +46,7 @@ public class ConnectionRegistry {
 
     private static final class Stream extends SseEmitter {
         final String sessionRef;
+
         Stream(String sessionRef) {
             super(0L);
             this.sessionRef = sessionRef;
@@ -78,13 +83,11 @@ public class ConnectionRegistry {
         emitter.onTimeout(() -> remove(key, emitter));
         emitter.onError(throwable -> remove(key, emitter));
 
-        boolean ok = sendTo(key, emitter, "CONNECTED", connectionId, Map.of(
-                "connectionId", connectionId,
-                "serverTime", Times.rfc3339(Instant.now()),
-                "role", key.role()));
+        boolean ok = sendTo(key, emitter, "CONNECTED", connectionId,
+            Map.of("connectionId", connectionId, "serverTime", Times.rfc3339(Instant.now()), "role", key.role()));
 
-        log.info("SSE 连接建立 userId={} role={} connectionId={} total={} connected={}",
-                key.userId(), key.role(), connectionId, totalConnections.get(), ok);
+        LOG.info("SSE 连接建立 userId={} role={} connectionId={} total={} connected={}", key.userId(), key.role(),
+            connectionId, totalConnections.get(), ok);
         return emitter;
     }
 
@@ -115,7 +118,7 @@ public class ConnectionRegistry {
             }
         }
         if (sent > 0) {
-            log.debug("心跳已发送 {} 个连接", sent);
+            LOG.debug("心跳已发送 {} 个连接", sent);
         }
     }
 
@@ -126,7 +129,9 @@ public class ConnectionRegistry {
             return;
         }
         for (Stream emitter : set) {
-            if (Objects.equals(sessionRef, emitter.sessionRef)) close(key, emitter);
+            if (Objects.equals(sessionRef, emitter.sessionRef)) {
+                close(key, emitter);
+            }
         }
     }
 
@@ -147,8 +152,7 @@ public class ConnectionRegistry {
         return connections.size();
     }
 
-    private boolean sendTo(ConnectionKey key, Stream emitter, String eventType, String eventId,
-                           Object payload) {
+    private boolean sendTo(ConnectionKey key, Stream emitter, String eventType, String eventId, Object payload) {
         // 每条业务事件发送前复核，空闲连接最晚下个心跳关闭，其他会话不受影响。
         if (!sessionCheck.active(emitter.sessionRef, key.userId())) {
             close(key, emitter);
@@ -163,7 +167,7 @@ public class ConnectionRegistry {
             emitter.send(builder);
             return true;
         } catch (IOException | IllegalStateException ex) {
-            log.debug("SSE 发送失败，移除连接 event={} error={}", eventType, ex.getMessage());
+            LOG.debug("SSE 发送失败，移除连接 event={} error={}", eventType, ex.getMessage());
             // 写入失败时容器负责异步错误通知，重复 completeWithError 会再次触发错误分发。
             remove(key, emitter);
             return false;
@@ -172,7 +176,9 @@ public class ConnectionRegistry {
 
     private void remove(ConnectionKey key, Stream emitter) {
         connections.computeIfPresent(key, (k, set) -> {
-            if (set.remove(emitter)) totalConnections.decrementAndGet();
+            if (set.remove(emitter)) {
+                totalConnections.decrementAndGet();
+            }
             return set.isEmpty() ? null : set;
         });
     }

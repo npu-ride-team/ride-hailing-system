@@ -6,12 +6,34 @@ import { proxyTable } from '../vite.proxy';
 // 代理明确列出的联调页面和依赖。登录、支付和 SPA 共用同一标签页的会话。
 const proxy = proxyTable();
 for (const file of [
-  'login.html', 'login.js', 'ui.js', 'account-fields.js', 'app.css', 'xian.webp',
-  'portal.css', 'portal.js', 'orders.html', 'driver-review.js',
-  'finance.html', 'finance.css', 'finance.js', 'history.html', 'history.js', 'history.css',
-  'pricing.html', 'pricing.js', 'pricing.css', 'desk.js', 'desk.css',
-  'vehicles.html', 'vehicles.js', 'directory.js', 'directory.css',
-  'account.html', 'account.js', 'account.css',
+  'login.html',
+  'login.js',
+  'ui.js',
+  'account-fields.js',
+  'app.css',
+  'xian.webp',
+  'portal.css',
+  'portal.js',
+  'orders.html',
+  'driver-review.js',
+  'finance.html',
+  'finance.css',
+  'finance.js',
+  'history.html',
+  'history.js',
+  'history.css',
+  'pricing.html',
+  'pricing.js',
+  'pricing.css',
+  'desk.js',
+  'desk.css',
+  'vehicles.html',
+  'vehicles.js',
+  'directory.js',
+  'directory.css',
+  'account.html',
+  'account.js',
+  'account.css',
 ]) {
   proxy['/' + file] = proxy['/api'];
 }
@@ -23,11 +45,17 @@ export default defineConfig({
   plugins: [vue()],
   resolve: {
     alias: [
-      { find: '@rh/tokens/tokens.css', replacement: fileURLToPath(new URL('../packages/tokens/src/tokens.css', import.meta.url)) },
+      {
+        find: '@rh/tokens/tokens.css',
+        replacement: fileURLToPath(new URL('../packages/tokens/src/tokens.css', import.meta.url)),
+      },
       { find: '@rh/tokens', replacement: fileURLToPath(new URL('../packages/tokens/src/index.ts', import.meta.url)) },
       { find: '@rh/api', replacement: fileURLToPath(new URL('../packages/api/src/index.ts', import.meta.url)) },
       { find: '@rh/map', replacement: fileURLToPath(new URL('../packages/map/src/index.ts', import.meta.url)) },
-      { find: '@rh/ui-mobile', replacement: fileURLToPath(new URL('../packages/ui-mobile/src/index.ts', import.meta.url)) },
+      {
+        find: '@rh/ui-mobile',
+        replacement: fileURLToPath(new URL('../packages/ui-mobile/src/index.ts', import.meta.url)),
+      },
       { find: '@', replacement: fileURLToPath(new URL('./src', import.meta.url)) },
     ],
   },

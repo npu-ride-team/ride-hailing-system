@@ -1,4 +1,5 @@
 """Local only. Keep alert names and states, never the request body, labels or tokens."""
+
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -11,7 +12,10 @@ class Receiver(BaseHTTPRequestHandler):
         try:
             message = json.loads(self.rfile.read(size))
             for alert in message["alerts"]:
-                print(json.dumps({"alert": alert["labels"]["alertname"], "state": alert["status"]}), flush=True)
+                print(
+                    json.dumps({"alert": alert["labels"]["alertname"], "state": alert["status"]}),
+                    flush=True,
+                )
         except (KeyError, TypeError, ValueError):
             return self.send_error(400)
         self.send_response(204)

@@ -1,4 +1,5 @@
 """Exercise the exact Lua in Traffic.java against two fakeredis clients sharing a server."""
+
 import concurrent.futures
 import re
 import secrets
@@ -10,8 +11,9 @@ from fakeredis import FakeRedis, FakeServer
 
 def verify():
     java = Path(__file__).parent / "src/main/java/cn/npu/dlab/Traffic.java"
-    script = textwrap.dedent(re.search(r'DefaultRedisScript<>\("""(.*?)"""',
-                                       java.read_text(encoding="utf-8"), re.S).group(1))
+    script = textwrap.dedent(
+        re.search(r'DefaultRedisScript<>\("""(.*?)"""', java.read_text(encoding="utf-8"), re.S).group(1)
+    )
     server = FakeServer()
     replicas = [FakeRedis(server=server), FakeRedis(server=server)]
     key = "d:window:quote:" + secrets.token_hex(8)

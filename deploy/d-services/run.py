@@ -1,4 +1,5 @@
 """Run two independently packaged D services with local fixtures and a browser gateway."""
+
 import argparse
 import concurrent.futures
 import json
@@ -37,22 +38,39 @@ class Stack:
         self.base = f"http://127.0.0.1:{self.gateway.server_port}"
 
     def start(self, service, suffix="", jar=None):
-        jar = jar or ((self.jar_dir or (ROOT / "services" / service / "target")) / (service+"-service.jar"))
+        jar = jar or ((self.jar_dir or (ROOT / "services" / service / "target")) / (service + "-service.jar"))
         if not jar.is_file():
             raise FileNotFoundError(f"Build {service} first: {jar}")
         launch_jar = self.root / (service + "-active.jar")
         shutil.copyfile(jar, launch_jar)
-        db = self.lab.env(service, suffix) if self.lab else dict(
-            DB_URL=f"jdbc:h2:file:{(self.root / (service + suffix)).as_posix()};MODE=MySQL;DATABASE_TO_LOWER=TRUE",
-            DB_USER="sa", DB_PASSWORD=self.state.secret)
+        db = (
+            self.lab.env(service, suffix)
+            if self.lab
+            else dict(
+                DB_URL=f"jdbc:h2:file:{(self.root / (service + suffix)).as_posix()};MODE=MySQL;DATABASE_TO_LOWER=TRUE",
+                DB_USER="sa",
+                DB_PASSWORD=self.state.secret,
+            )
+        )
         env = dict(os.environ, **db)
-        env.update(SERVER_PORT=str(self.ports[service]), SERVER_ADDRESS="127.0.0.1",
-                   D_PEER_URL=f"http://127.0.0.1:{self.peer.server_port}", D_INTERNAL_TOKEN=self.state.secret,
-                   D_OUTBOX_DELAY_MS="400", D_PRICING_URL=f"http://127.0.0.1:{self.ports['pricing']}")
+        env.update(
+            SERVER_PORT=str(self.ports[service]),
+            SERVER_ADDRESS="127.0.0.1",
+            D_PEER_URL=f"http://127.0.0.1:{self.peer.server_port}",
+            D_INTERNAL_TOKEN=self.state.secret,
+            D_OUTBOX_DELAY_MS="400",
+            D_PRICING_URL=f"http://127.0.0.1:{self.ports['pricing']}",
+        )
         log_path = self.root / (service + ".log")
         log = self.logs[service] = log_path.open("ab")
-        proc = self.processes[service] = subprocess.Popen(["java", "-Xmx224m", "-jar", str(launch_jar)],
-                     env=env, cwd=self.root, stdout=log, stderr=log, creationflags=HIDDEN)
+        proc = self.processes[service] = subprocess.Popen(
+            ["java", "-Xmx224m", "-jar", str(launch_jar)],
+            env=env,
+            cwd=self.root,
+            stdout=log,
+            stderr=log,
+            creationflags=HIDDEN,
+        )
         for _ in range(260):
             if proc.poll() is not None:
                 # SQL exceptions include useful table/DDL diagnostics here; credentials are environment-only.
@@ -62,13 +80,15 @@ class Stack:
                     return
             except (OSError, ValueError, URLError):
                 pass
-            time.sleep(.25)
+            time.sleep(0.25)
         raise RuntimeError(f"{service} readiness timed out")
 
     def start_both(self, suffix="", jar_dir=None):
         with concurrent.futures.ThreadPoolExecutor(2) as pool:
-            jobs = [pool.submit(self.start, s, suffix, jar_dir / (s+"-service.jar") if jar_dir else None)
-                    for s in self.ports]
+            jobs = [
+                pool.submit(self.start, s, suffix, jar_dir / (s + "-service.jar") if jar_dir else None)
+                for s in self.ports
+            ]
             for job in jobs:
                 job.result()
 
@@ -96,9 +116,23 @@ class Stack:
         return request(self.base, path, self.state.tokens[role], body, method)
 
     def seed(self):
-        self.call("ADMIN", "/pricing/api/pricing/cities", {"code":"XIAN", "name":"西安", "enabled":True})
-        self.call("ADMIN", "/pricing/api/pricing/rules", dict(cityCode="XIAN", vehicleType="STANDARD",
-                  baseFen=1000, includedMeters=3000, perKmFen=200, perMinuteFen=10))
+        self.call(
+            "ADMIN",
+            "/pricing/api/pricing/cities",
+            {"code": "XIAN", "name": "西安", "enabled": True},
+        )
+        self.call(
+            "ADMIN",
+            "/pricing/api/pricing/rules",
+            dict(
+                cityCode="XIAN",
+                vehicleType="STANDARD",
+                baseFen=1000,
+                includedMeters=3000,
+                perKmFen=200,
+                perMinuteFen=10,
+            ),
+        )
 
 
 def main():
@@ -125,7 +159,10 @@ def main():
                 print("Demo session ready", flush=True)
             else:
                 print(json.dumps(session, indent=2), flush=True)
-            print("本地演示：路线 demo-route，城市 XIAN，车型 STANDARD。每次报价后终端显示演示订单号。", flush=True)
+            print(
+                "本地演示：路线 demo-route，城市 XIAN，车型 STANDARD。每次报价后终端显示演示订单号。",
+                flush=True,
+            )
             while True:
                 if args.session_file and not args.session_file.exists():
                     break

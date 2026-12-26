@@ -1,30 +1,26 @@
 <script setup>
-import { computed } from 'vue'
-import { money } from '../api.js'
+import { computed } from 'vue';
+import { money } from '../api.js';
 
-const props = defineProps({ explanation: { type: Object, required: true } })
+const props = defineProps({ explanation: { type: Object, required: true } });
 const feeRows = computed(() => [
   ['起步费', 'baseFen'],
   ['超里程费', 'distanceFen'],
   ['时长费', 'timeFen'],
   ...(props.explanation.bill.adjustmentFen ? [['账单更正', 'adjustmentFen']] : []),
   ['合计', 'amountFen'],
-])
+]);
 const summary = computed(() => {
-  const change = props.explanation.change.amountFen
-  if (change === 0) return '实际车费与预估相同'
-  return (
-    '实际车费比预估' + (change > 0 ? '多 ' : '少 ') + money(Math.abs(change))
-  )
-})
+  const change = props.explanation.change.amountFen;
+  if (change === 0) return '实际车费与预估相同';
+  return '实际车费比预估' + (change > 0 ? '多 ' : '少 ') + money(Math.abs(change));
+});
 
 function trip(fare) {
-  const minutes = Math.floor(fare.durationSeconds / 60)
-  const seconds = Math.round(fare.durationSeconds * 10) % 600 / 10
-  const duration = seconds
-    ? minutes + ' 分 ' + seconds + ' 秒'
-    : minutes + ' 分钟'
-  return fare.distanceMeters / 1000 + ' 公里，' + duration
+  const minutes = Math.floor(fare.durationSeconds / 60);
+  const seconds = (Math.round(fare.durationSeconds * 10) % 600) / 10;
+  const duration = seconds ? minutes + ' 分 ' + seconds + ' 秒' : minutes + ' 分钟';
+  return fare.distanceMeters / 1000 + ' 公里，' + duration;
 }
 </script>
 <template>
@@ -46,15 +42,15 @@ function trip(fare) {
       <tbody>
         <tr v-for="[label, key] in feeRows" :key="key">
           <th scope="row">
-            {{ key === 'baseFen' && (explanation.quote.nightFen || explanation.quote.holidayFen)
-              ? '起步费及附加费' : label }}
+            {{
+              key === 'baseFen' && (explanation.quote.nightFen || explanation.quote.holidayFen)
+                ? '起步费及附加费'
+                : label
+            }}
           </th>
           <td>{{ money(explanation.quote[key]) }}</td>
           <td>{{ money(explanation.bill[key]) }}</td>
-          <td>
-            {{ explanation.change[key] > 0 ? '+' : ''
-            }}{{ money(explanation.change[key]) }}
-          </td>
+          <td> {{ explanation.change[key] > 0 ? '+' : '' }}{{ money(explanation.change[key]) }} </td>
         </tr>
       </tbody>
     </table>
@@ -67,8 +63,7 @@ function trip(fare) {
         <dd>{{ explanation.bill.id }}</dd>
         <dt>计价规则</dt>
         <dd>
-          {{ explanation.bill.cityCode }}　{{ explanation.bill.vehicleType }}
-          版本 {{ explanation.bill.ruleVersion }}
+          {{ explanation.bill.cityCode }}　{{ explanation.bill.vehicleType }} 版本 {{ explanation.bill.ruleVersion }}
         </dd>
         <dt>行程测量记录</dt>
         <dd>{{ explanation.bill.measurementRef }}</dd>

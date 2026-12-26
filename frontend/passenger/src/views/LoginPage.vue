@@ -44,9 +44,8 @@ async function authenticate(register: boolean) {
     }
     session.signIn(String(data.user.id), data.token);
     toast(register ? '注册成功，已登录' : '登录成功', 'success');
-    const redirect = typeof route.query.redirect === 'string' && route.query.redirect.startsWith('/')
-      ? route.query.redirect
-      : '/';
+    const redirect =
+      typeof route.query.redirect === 'string' && route.query.redirect.startsWith('/') ? route.query.redirect : '/';
     void router.replace(redirect);
   } catch (error) {
     toast(humanize(error), 'error');
@@ -69,12 +68,24 @@ async function authenticate(register: boolean) {
         <p>登录后可呼叫车辆、查看司机位置与行程进度。</p>
       </div>
       <form @submit.prevent="authenticate(false)">
-        <label>账号
+        <label
+          >账号
           <input v-model="username" autocomplete="username" placeholder="3–40 位字母、数字或下划线" />
         </label>
-        <label>密码
-          <input v-model="password" :type="showPassword ? 'text' : 'password'" autocomplete="current-password" placeholder="至少 8 位" />
-          <button type="button" class="eye" :aria-label="showPassword ? '隐藏密码' : '显示密码'" @click="showPassword = !showPassword">
+        <label
+          >密码
+          <input
+            v-model="password"
+            :type="showPassword ? 'text' : 'password'"
+            autocomplete="current-password"
+            placeholder="至少 8 位"
+          />
+          <button
+            type="button"
+            class="eye"
+            :aria-label="showPassword ? '隐藏密码' : '显示密码'"
+            @click="showPassword = !showPassword"
+          >
             <RhIcon :name="showPassword ? 'hidden' : 'eye'" />
           </button>
         </label>
@@ -87,7 +98,12 @@ async function authenticate(register: boolean) {
 </template>
 
 <style scoped>
-.login { min-height: 100%; display: grid; place-items: center; padding: 24px; }
+.login {
+  min-height: 100%;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
 .card {
   width: min(100%, 480px);
   background: white;
@@ -104,13 +120,42 @@ header {
   padding: 0 24px;
   border-bottom: 1px solid var(--rh-line);
 }
-.terminal { font-size: 13px; color: var(--rh-text-2); padding-left: 16px; border-left: 1px solid var(--rh-line); }
-.back { margin-left: auto; font-size: 13px; color: var(--rh-text-2); text-decoration: none; }
-.intro { padding: 24px 26px 0; }
-h1 { margin: 0 0 6px; font-size: 20px; }
-.intro p { margin: 0; font-size: 13px; color: var(--rh-text-2); }
-form { display: flex; flex-direction: column; gap: 16px; padding: 20px 26px 26px; }
-label { display: grid; gap: 8px; position: relative; font-size: 14px; }
+.terminal {
+  font-size: 13px;
+  color: var(--rh-text-2);
+  padding-left: 16px;
+  border-left: 1px solid var(--rh-line);
+}
+.back {
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--rh-text-2);
+  text-decoration: none;
+}
+.intro {
+  padding: 24px 26px 0;
+}
+h1 {
+  margin: 0 0 6px;
+  font-size: 20px;
+}
+.intro p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--rh-text-2);
+}
+form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px 26px 26px;
+}
+label {
+  display: grid;
+  gap: 8px;
+  position: relative;
+  font-size: 14px;
+}
 input {
   min-width: 0;
   height: 46px;
@@ -120,8 +165,28 @@ input {
   border: 1px solid var(--rh-line);
   border-radius: 9px;
 }
-label input { padding-right: 44px; }
-.eye { position: absolute; right: 0; bottom: 0; width: 44px; height: 46px; display: grid; place-items: center; color: var(--rh-text-2); }
-.register { color: var(--rh-primary-press); font-size: 14px; }
-.muted { margin: 0; padding-top: 14px; border-top: 1px dashed var(--rh-line); font-size: 12px; color: var(--rh-text-2); }
+label input {
+  padding-right: 44px;
+}
+.eye {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 44px;
+  height: 46px;
+  display: grid;
+  place-items: center;
+  color: var(--rh-text-2);
+}
+.register {
+  color: var(--rh-primary-press);
+  font-size: 14px;
+}
+.muted {
+  margin: 0;
+  padding-top: 14px;
+  border-top: 1px dashed var(--rh-line);
+  font-size: 12px;
+  color: var(--rh-text-2);
+}
 </style>

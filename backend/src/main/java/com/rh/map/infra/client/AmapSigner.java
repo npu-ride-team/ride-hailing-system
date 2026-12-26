@@ -10,13 +10,13 @@ import java.util.TreeMap;
 /**
  * 高德「数字签名」计算：把参数按 key 升序拼成 {@code k=v&k=v} 后直接拼接私钥，取 MD5 小写十六进制。
  *
- * <p>只有在控制台开启了「数字签名」时才需要；未配置私钥则不加 {@code sig} 参数。
- * 私钥只从环境变量注入，日志中绝不打印私钥或 sig。</p>
+ * <p>
+ * 只有在控制台开启了「数字签名」时才需要；未配置私钥则不加 {@code sig} 参数。 私钥只从环境变量注入，日志中绝不打印私钥或 sig。
+ * </p>
  */
 public final class AmapSigner {
 
-    private AmapSigner() {
-    }
+    private AmapSigner() {}
 
     public static String sign(Map<String, String> params, String privateKey) {
         if (privateKey == null || privateKey.isBlank()) {

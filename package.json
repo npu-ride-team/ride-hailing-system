@@ -1,0 +1,18 @@
+{
+  "name": "ride-hailing-style-tools",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "format:web": "node tools/style/web-format.mjs --write",
+    "check:web": "node tools/style/web-format.mjs --check",
+    "style:setup": "node tools/style/setup.mjs",
+    "format": "node tools/style/format.mjs --write",
+    "format:check": "node tools/style/format.mjs --check",
+    "test:style": "node --test tools/style/java/java-style.test.mjs"
+  },
+  "devDependencies": {
+    "@prettier/plugin-xml": "3.4.2",
+    "prettier": "3.6.2",
+    "sql-formatter": "15.6.10"
+  }
+}

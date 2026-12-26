@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$BackupDirectory, [Parameter(Mandatory)][string]$DestinationFile)
+﻿param([Parameter(Mandatory)][string]$BackupDirectory, [Parameter(Mandatory)][string]$DestinationFile)
 $ErrorActionPreference = 'Stop'
 $backup = (Resolve-Path -LiteralPath $BackupDirectory).Path
 $source = Join-Path $backup 'database.mv.db'

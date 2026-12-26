@@ -1,11 +1,27 @@
 * text=auto
+.editorconfig text eol=lf
+.prettierignore text eol=lf
+tools/style/requirements.txt text eol=lf
+config/style/java-eclipse-LICENSE.txt text eol=lf
 *.md text eol=lf
 *.yml text eol=lf
 *.yaml text eol=lf
 *.json text eol=lf
 *.sh text eol=lf
+*.java text eol=lf
+*.js text eol=lf
+*.mjs text eol=lf
+*.ts text eol=lf
+*.vue text eol=lf
+*.css text eol=lf
+*.html text eol=lf
+*.xml text eol=lf
+*.py text eol=lf
+*.toml text eol=lf
 services/**/*.sql text eol=lf
+*.sql text eol=lf
 *.ps1 text eol=crlf
+*.psd1 text eol=crlf
 *.docx binary
 *.png binary
 *.pdf binary

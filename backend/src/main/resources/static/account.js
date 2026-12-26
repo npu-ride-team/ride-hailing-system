@@ -12,10 +12,14 @@ async function setup() {
     get('contacts').hidden = false;
     get('realName').value = profile.name || '';
     get('email').value = profile.email || '';
-    get('contactForm').onsubmit = (e) => submit(e, async () => {
-      await ui.api('/identity/admin-contact', 'PUT', { name: get('realName').value.trim(), email: get('email').value.trim() });
-      ui.notice('联系方式已更新');
-    });
+    get('contactForm').onsubmit = (e) =>
+      submit(e, async () => {
+        await ui.api('/identity/admin-contact', 'PUT', {
+          name: get('realName').value.trim(),
+          email: get('email').value.trim(),
+        });
+        ui.notice('联系方式已更新');
+      });
   }
   get('username').textContent = user.username;
   get('identifier').textContent = '#' + user.id;
@@ -42,8 +46,13 @@ async function setup() {
       currentPassword: !profile.hasPassword || current.value.trim() ? '' : '请输入原密码',
       newPassword:
         fields.password(next.value, min) ||
-        (user.role === 'ADMIN' && (next.value.length > 20 || !/[a-zA-Z]/.test(next.value) ||
-          !/\d/.test(next.value) || !/[^a-zA-Z0-9\s]/.test(next.value)) ? get('passwordHint').textContent : '') ||
+        (user.role === 'ADMIN' &&
+        (next.value.length > 20 ||
+          !/[a-zA-Z]/.test(next.value) ||
+          !/\d/.test(next.value) ||
+          !/[^a-zA-Z0-9\s]/.test(next.value))
+          ? get('passwordHint').textContent
+          : '') ||
         (current.value === next.value ? '新密码不能与原密码相同' : ''),
       confirmPassword: fields.confirm(confirmInput.value, next.value),
     };
@@ -80,10 +89,17 @@ async function setupDriverDocs() {
   get('driverDocs').hidden = false;
   const info = await ui.api('/driver/eligibility').catch(() => null);
   if (!info) return;
-  const labels = { DRAFT: '待提交', PENDING: '待审核', APPROVED: '已通过', REJECTED: '已驳回', LEGACY: '历史已审核', EXPIRED: '已过期' };
+  const labels = {
+    DRAFT: '待提交',
+    PENDING: '待审核',
+    APPROVED: '已通过',
+    REJECTED: '已驳回',
+    LEGACY: '历史已审核',
+    EXPIRED: '已过期',
+  };
   const state = info.reviewState || (info.approved ? 'APPROVED' : 'DRAFT');
   const badge = get('driverReviewState');
-  badge.textContent = info.disabled ? '已暂停运营' : (labels[state] || state);
+  badge.textContent = info.disabled ? '已暂停运营' : labels[state] || state;
   badge.dataset.state = info.disabled ? 'DISABLED' : state;
   const hint = get('driverDocsHint');
   const vehicle = get('driverVehicle');
@@ -106,12 +122,15 @@ async function setupDriverDocs() {
   const types = { ECONOMY: '经济型', STANDARD: '标准型', PREMIUM: '舒适型' };
   if (info.plateNo) {
     vehicle.hidden = false;
-    vehicle.textContent = '当前车辆：' + info.plateNo +
-      (info.vehicleType ? '　' + (types[info.vehicleType] || info.vehicleType) : '');
+    vehicle.textContent =
+      '当前车辆：' + info.plateNo + (info.vehicleType ? '　' + (types[info.vehicleType] || info.vehicleType) : '');
   }
-  link.textContent = state === 'PENDING' ? '查看审核进度 →'
-    : (state === 'APPROVED' || state === 'LEGACY') ? '查看证件信息 →'
-    : '去提交证件资料 →';
+  link.textContent =
+    state === 'PENDING'
+      ? '查看审核进度 →'
+      : state === 'APPROVED' || state === 'LEGACY'
+        ? '查看证件信息 →'
+        : '去提交证件资料 →';
 }
 
 async function submit(event, save) {

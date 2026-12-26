@@ -1,20 +1,5 @@
 package cn.npu.ride.integration;
 
-import cn.npu.ride.ApiError;
-import cn.npu.ride.AuthService;
-import cn.npu.ride.DriverStep;
-import cn.npu.ride.OrderService;
-import com.rh.common.error.BizException;
-import com.rh.common.error.ErrorCode;
-import com.rh.dispatch.domain.port.AcceptResult;
-import com.rh.dispatch.domain.port.OrderBrief;
-import com.rh.dispatch.domain.port.OrderPort;
-import com.rh.dispatch.infra.persistence.DispatchTaskRepository;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.stereotype.Component;
-
 import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.util.LinkedHashMap;
@@ -22,25 +7,42 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Component;
+
+import com.rh.common.error.BizException;
+import com.rh.common.error.ErrorCode;
+import com.rh.dispatch.domain.port.AcceptResult;
+import com.rh.dispatch.domain.port.OrderBrief;
+import com.rh.dispatch.domain.port.OrderPort;
+import com.rh.dispatch.infra.persistence.DispatchTaskRepository;
+
+import cn.npu.ride.ApiError;
+import cn.npu.ride.AuthService;
+import cn.npu.ride.DriverStep;
+import cn.npu.ride.OrderService;
+
 /**
  * 订单 Port 的单体实现。
  *
- * <p>以前 C 通过 HTTP 调 A 的 order-service；现在直接复用 {@link OrderService} 的原子状态迁移，
- * 因此不再有两本订单账。外部契约仍保留 1—9 状态码，只在边界做一次映射，
- * 其它模块不感知 A 内部的英文状态名。</p>
+ * <p>
+ * 以前 C 通过 HTTP 调 A 的 order-service；现在直接复用 {@link OrderService} 的原子状态迁移， 因此不再有两本订单账。外部契约仍保留 1—9 状态码，只在边界做一次映射， 其它模块不感知 A
+ * 内部的英文状态名。
+ * </p>
  */
 @Component
 public class LocalOrderPort implements OrderPort {
 
-    private static final Logger log = LoggerFactory.getLogger(LocalOrderPort.class);
+    private static final Logger LOG = LoggerFactory.getLogger(LocalOrderPort.class);
 
     private final JdbcTemplate db;
     private final AuthService auth;
     private final OrderService orders;
     private final DispatchTaskRepository tasks;
 
-    public LocalOrderPort(JdbcTemplate db, AuthService auth, OrderService orders,
-                          DispatchTaskRepository tasks) {
+    public LocalOrderPort(JdbcTemplate db, AuthService auth, OrderService orders, DispatchTaskRepository tasks) {
         this.db = db;
         this.auth = auth;
         this.orders = orders;
@@ -56,11 +58,11 @@ public class LocalOrderPort implements OrderPort {
         // 只返回仍占用运力的单（接驾/行程中 2-5）。到达终点(6)/发起收款(7)挂后台，
         // 不再占据"当前订单"，司机可立即接下一单。
         List<Map<String, Object>> rows = db.queryForList("""
-                SELECT * FROM ride_orders
-                WHERE driver_id = ?
-                  AND status IN ('ACCEPTED','PICKING_UP','ARRIVED','IN_PROGRESS')
-                ORDER BY updated_at DESC, id DESC LIMIT 1
-                """, id);
+            SELECT * FROM ride_orders
+            WHERE driver_id = ?
+              AND status IN ('ACCEPTED','PICKING_UP','ARRIVED','IN_PROGRESS')
+            ORDER BY updated_at DESC, id DESC LIMIT 1
+            """, id);
         return rows.stream().findFirst().map(this::toBrief);
     }
 
@@ -79,27 +81,27 @@ public class LocalOrderPort implements OrderPort {
         if (id == null) {
             return Optional.empty();
         }
-        String sql = "SELECT o.*, c.code AS city_code FROM ride_orders o LEFT JOIN fare_cities c ON c.name=o.city WHERE o.id=?";
-        var rows = cutoff == null ? db.queryForList(sql, id) : db.queryForList(sql +
-                " AND (o.created_at >= ? OR o.status NOT IN ('PAID','CANCELLED'))", id, cutoff);
+        String sql =
+            "SELECT o.*, c.code AS city_code FROM ride_orders o LEFT JOIN fare_cities c ON c.name=o.city WHERE o.id=?";
+        var rows = cutoff == null ? db.queryForList(sql, id)
+            : db.queryForList(sql + " AND (o.created_at >= ? OR o.status NOT IN ('PAID','CANCELLED'))", id, cutoff);
         return rows.stream().findFirst().map(this::toBrief);
     }
 
     /** 待结算、待收款的订单全部保留。仅限制已支付的历史记录。 */
     List<OrderBrief> background(long driverId) {
         return db.queryForList("""
-                SELECT o.*, c.code AS city_code FROM (
-                    SELECT * FROM ride_orders
-                    WHERE driver_id=? AND status IN ('FINISHED','PAYMENT_REQUESTED')
-                    UNION ALL
-                    SELECT * FROM (
-                        SELECT * FROM ride_orders WHERE driver_id=? AND status='PAID' AND created_at>=?
-                        ORDER BY updated_at DESC, id DESC LIMIT 30
-                    ) recent_paid
-                ) o LEFT JOIN fare_cities c ON c.name=o.city
-                ORDER BY o.updated_at DESC, o.id DESC
-                """, driverId, driverId, Timestamp.from(orders.historyStart())).stream()
-                .map(this::toBrief).toList();
+            SELECT o.*, c.code AS city_code FROM (
+                SELECT * FROM ride_orders
+                WHERE driver_id=? AND status IN ('FINISHED','PAYMENT_REQUESTED')
+                UNION ALL
+                SELECT * FROM (
+                    SELECT * FROM ride_orders WHERE driver_id=? AND status='PAID' AND created_at>=?
+                    ORDER BY updated_at DESC, id DESC LIMIT 30
+                ) recent_paid
+            ) o LEFT JOIN fare_cities c ON c.name=o.city
+            ORDER BY o.updated_at DESC, o.id DESC
+            """, driverId, driverId, Timestamp.from(orders.historyStart())).stream().map(this::toBrief).toList();
     }
 
     @Override
@@ -111,8 +113,8 @@ public class LocalOrderPort implements OrderPort {
             Map<String, Object> data = ex.data() == null ? Map.of() : ex.data();
             Integer currentStatus = data.get("currentStatus") instanceof Number n ? n.intValue() : null;
             Long currentVersion = data.get("currentVersion") instanceof Number n ? n.longValue() : null;
-            return new AcceptResult.Conflict(ex.errorCode().code(), ex.getMessage(),
-                    currentStatus, currentVersion, null);
+            return new AcceptResult.Conflict(ex.errorCode().code(), ex.getMessage(), currentStatus, currentVersion,
+                null);
         }
     }
 
@@ -127,10 +129,8 @@ public class LocalOrderPort implements OrderPort {
             throw new BizException(ErrorCode.ORDER_NOT_FOUND);
         }
 
-        Map<String, Object> current = db.queryForList(
-                        "SELECT * FROM ride_orders WHERE id=?", id)
-                .stream().findFirst()
-                .orElseThrow(() -> new BizException(ErrorCode.ORDER_NOT_FOUND));
+        Map<String, Object> current = db.queryForList("SELECT * FROM ride_orders WHERE id=?", id).stream().findFirst()
+            .orElseThrow(() -> new BizException(ErrorCode.ORDER_NOT_FOUND));
         if ("ACCEPT".equals(action)) {
             if (!tasks.offeredTo(orderId, actorId)) {
                 throw new BizException(ErrorCode.RESOURCE_NOT_OWNED, "没有可接的派单任务，请刷新");
@@ -140,8 +140,7 @@ public class LocalOrderPort implements OrderPort {
         }
         long version = number(current.get("version"), 0L);
         if (expectedVersion >= 0 && expectedVersion != version) {
-            throw BizException.withData(ErrorCode.VERSION_CONFLICT, "订单已被更新，请刷新后重试",
-                    conflictData(current));
+            throw BizException.withData(ErrorCode.VERSION_CONFLICT, "订单已被更新，请刷新后重试", conflictData(current));
         }
 
         AuthService.User driver = actorUser(actor);
@@ -163,13 +162,13 @@ public class LocalOrderPort implements OrderPort {
 
         try {
             Map<String, Object> updated = orders.action(driver, id, internalAction, version);
-            if (action.equals("ARRIVE_DEST") && db.queryForObject(
-                    "SELECT COUNT(*) FROM fare_order_quotes WHERE order_id=?", Integer.class, id) == 0) {
+            if (action.equals("ARRIVE_DEST") && db
+                .queryForObject("SELECT COUNT(*) FROM fare_order_quotes WHERE order_id=?", Integer.class, id) == 0) {
                 // 仅历史无报价单保留自动收款。计价订单须确认实际行程后再结算。
                 try {
                     updated = orders.action(driver, id, "request-payment");
                 } catch (ApiError.Failure ex) {
-                    log.info("到达终点后自动发起收款未成功 orderId={} reason={}", id, ex.getMessage());
+                    LOG.info("到达终点后自动发起收款未成功 orderId={} reason={}", id, ex.getMessage());
                 }
             }
             return toBrief(updated);
@@ -177,8 +176,7 @@ public class LocalOrderPort implements OrderPort {
             if (failure.status() == 409) {
                 var latest = db.queryForMap("SELECT status,version,driver_id FROM ride_orders WHERE id=?", id);
                 if (number(latest.get("version"), 0L) != version) {
-                    throw BizException.withData(ErrorCode.VERSION_CONFLICT, "订单已被更新，请刷新后重试",
-                            conflictData(latest));
+                    throw BizException.withData(ErrorCode.VERSION_CONFLICT, "订单已被更新，请刷新后重试", conflictData(latest));
                 }
             }
             throw translate(failure, current);
@@ -191,10 +189,12 @@ public class LocalOrderPort implements OrderPort {
 
     public void recordNoDriverAvailable(String orderId) {
         Long id = parseId(orderId);
-        if (id != null) db.update("""
+        if (id != null) {
+            db.update("""
                 INSERT INTO ride_events(order_id,actor_id,action)
                 SELECT id,0,'NO_DRIVER_AVAILABLE' FROM ride_orders WHERE id=? AND status='WAITING'
-                """,id);
+                """, id);
+        }
     }
 
     /** 兼容旧联调页：查询进行中的司机订单没有任务时返回 null，而不是 404。 */
@@ -212,10 +212,8 @@ public class LocalOrderPort implements OrderPort {
             return new BizException(ErrorCode.FORBIDDEN, message);
         }
         if (status == 409) {
-            ErrorCode code = message.contains("已被接走") || message.contains("已被其他")
-                    ? ErrorCode.ORDER_ALREADY_ACCEPTED
-                    : message.contains("未完成订单") ? ErrorCode.ACTIVE_ORDER_EXISTS
-                    : ErrorCode.ORDER_STATE_CONFLICT;
+            ErrorCode code = message.contains("已被接走") || message.contains("已被其他") ? ErrorCode.ORDER_ALREADY_ACCEPTED
+                : message.contains("未完成订单") ? ErrorCode.ACTIVE_ORDER_EXISTS : ErrorCode.ORDER_STATE_CONFLICT;
             return BizException.withData(code, message, conflictData(current));
         }
         if (status == 404) {
@@ -246,22 +244,11 @@ public class LocalOrderPort implements OrderPort {
         StatusInfo status = statusOf(String.valueOf(row.get("status") == null ? "" : row.get("status")));
         long orderId = number(row.get("id"), 0L);
         BigDecimal amount = row.get("amount") instanceof BigDecimal value ? value : BigDecimal.ZERO;
-        return new OrderBrief(
-                Long.toString(orderId),
-                status.number(),
-                status.code(),
-                status.label(),
-                number(row.get("version"), 0L),
-                text(row.get("passenger_id")),
-                text(row.get("driver_id")),
-                cityCodeOf(row),
-                text(row.get("origin_name")),
-                text(row.get("destination_name")),
-                decimal(row.get("origin_lng")),
-                decimal(row.get("origin_lat")),
-                decimal(row.get("dest_lng")),
-                decimal(row.get("dest_lat")),
-                amount.movePointRight(2).longValue());
+        return new OrderBrief(Long.toString(orderId), status.number(), status.code(), status.label(),
+            number(row.get("version"), 0L), text(row.get("passenger_id")), text(row.get("driver_id")), cityCodeOf(row),
+            text(row.get("origin_name")), text(row.get("destination_name")), decimal(row.get("origin_lng")),
+            decimal(row.get("origin_lat")), decimal(row.get("dest_lng")), decimal(row.get("dest_lat")),
+            amount.movePointRight(2).longValue());
     }
 
     static int statusNumber(String status) {
@@ -297,8 +284,8 @@ public class LocalOrderPort implements OrderPort {
         if (cityName == null) {
             return null;
         }
-        List<String> codes = db.queryForList(
-                "SELECT code FROM fare_cities WHERE name=? LIMIT 1", String.class, cityName);
+        List<String> codes =
+            db.queryForList("SELECT code FROM fare_cities WHERE name=? LIMIT 1", String.class, cityName);
         return codes.isEmpty() ? cityName : codes.get(0);
     }
 

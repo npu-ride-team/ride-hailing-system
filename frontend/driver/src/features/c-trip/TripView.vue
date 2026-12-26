@@ -67,27 +67,35 @@ const progressIndex = computed(() => {
   if (status === 5) return 3;
   return 4;
 });
-const tips = computed(() => props.mode === 'onboard'
-  ? [
-      '请按实际路线把乘客送达目的地，到达后点击「到达目的地」。',
-      '确认到达前系统会校验当前定位与终点的距离，请到终点附近再确认。',
-      '行程结束后提醒乘客核对账单并完成支付。',
-    ]
-  : [
-      '请驶往乘客上车点，到达后点击「到达上车点」。',
-      '确认到达时系统会校验当前定位与上车点的距离，请到上车点附近再确认。',
-      '接到乘客后点击「接到乘客」开始行程，全程将记录行驶轨迹。',
-    ]);
+const tips = computed(() =>
+  props.mode === 'onboard'
+    ? [
+        '请按实际路线把乘客送达目的地，到达后点击「到达目的地」。',
+        '确认到达前系统会校验当前定位与终点的距离，请到终点附近再确认。',
+        '行程结束后提醒乘客核对账单并完成支付。',
+      ]
+    : [
+        '请驶往乘客上车点，到达后点击「到达上车点」。',
+        '确认到达时系统会校验当前定位与上车点的距离，请到上车点附近再确认。',
+        '接到乘客后点击「接到乘客」开始行程，全程将记录行驶轨迹。',
+      ],
+);
 
 const simulation = position.simulation;
-const polyline = computed<[number, number][]>(() => simulation?.active ? simulation.line : route.value?.polyline ?? []);
+const polyline = computed<[number, number][]>(() =>
+  simulation?.active ? simulation.line : (route.value?.polyline ?? []),
+);
 
 const markers = computed(() => {
   const list: { id: string; lng: number; lat: number; label?: string; kind?: string }[] = [];
-  if (position.current) list.push({
-    id: 'self', lng: position.current.lng, lat: position.current.lat,
-    label: simulation?.active ? '模拟车辆' : '我的位置', kind: 'driver',
-  });
+  if (position.current)
+    list.push({
+      id: 'self',
+      lng: position.current.lng,
+      lat: position.current.lat,
+      label: simulation?.active ? '模拟车辆' : '我的位置',
+      kind: 'driver',
+    });
   if (order.value?.originLng != null) {
     list.push({
       id: 'pickup',
@@ -119,16 +127,16 @@ const navigationUrl = computed(() => {
 });
 
 function movedMeters(a: { lng: number; lat: number }, b: { lng: number; lat: number }): number {
-  const midLat = ((a.lat + b.lat) / 2) * Math.PI / 180;
+  const midLat = (((a.lat + b.lat) / 2) * Math.PI) / 180;
   const dx = (b.lng - a.lng) * 111_320 * Math.cos(midLat);
   const dy = (b.lat - a.lat) * 110_540;
   return Math.hypot(dx, dy);
 }
 
 // 路线服务拒绝不足 10 米的请求。仅提示司机核对，不能代替服务端到达校验。
-const nearTarget = computed(() => Boolean(
-  target.value && position.located && position.current && movedMeters(position.current, target.value) <= 11
-));
+const nearTarget = computed(() =>
+  Boolean(target.value && position.located && position.current && movedMeters(position.current, target.value) <= 11),
+);
 
 async function loadRoute(force = false) {
   const dest = target.value;
@@ -185,20 +193,28 @@ async function loadTrack() {
 }
 
 // 工作台和导航读取同一个服务端状态，直接打开子路由也要等首轮同步完成。
-watch([order, () => workbench.loading], ([current, loading], [previous]) => {
-  if (loading || !workbench.workStatus || workbench.lastError) return;
-  if (!current || current.originLng == null || (previous && previous.orderId !== current.orderId)) {
-    void router.replace('/workbench');
-    return;
-  }
-  const mode = current.status === 5 ? 'onboard' : 'pickup';
-  if (props.mode !== mode) {
-    void router.replace('/trip/' + mode);
-    return;
-  }
-  void loadTrack();
-}, { immediate: true });
-watch(() => [target.value?.lng, target.value?.lat].join(','), () => void loadRoute(true), { immediate: true });
+watch(
+  [order, () => workbench.loading],
+  ([current, loading], [previous]) => {
+    if (loading || !workbench.workStatus || workbench.lastError) return;
+    if (!current || current.originLng == null || (previous && previous.orderId !== current.orderId)) {
+      void router.replace('/workbench');
+      return;
+    }
+    const mode = current.status === 5 ? 'onboard' : 'pickup';
+    if (props.mode !== mode) {
+      void router.replace('/trip/' + mode);
+      return;
+    }
+    void loadTrack();
+  },
+  { immediate: true },
+);
+watch(
+  () => [target.value?.lng, target.value?.lat].join(','),
+  () => void loadRoute(true),
+  { immediate: true },
+);
 watch([() => position.current, () => position.located], () => void loadRoute());
 
 function onPrimary() {
@@ -212,7 +228,9 @@ function onPrimary() {
     <MapCanvas
       v-if="position.current || target"
       class="map"
-      :center="position.current ? [position.current.lng, position.current.lat] : target ? [target.lng, target.lat] : undefined"
+      :center="
+        position.current ? [position.current.lng, position.current.lat] : target ? [target.lng, target.lat] : undefined
+      "
       :markers="markers"
       :polyline="polyline"
       :overview="simulation?.active ? 'plan' : undefined"
@@ -238,24 +256,24 @@ function onPrimary() {
           <span v-else>模拟行程　正在准备路线</span>
         </div>
         <template v-else>
-        <div v-if="route" class="nav-stats">
-          <div>
-            <p class="muted">{{ props.mode === 'onboard' ? '距目的地' : '距上车点' }}</p>
-            <strong>{{ route ? formatDistance(route.distanceMeters) : routeLoading ? '规划中…' : '—' }}</strong>
+          <div v-if="route" class="nav-stats">
+            <div>
+              <p class="muted">{{ props.mode === 'onboard' ? '距目的地' : '距上车点' }}</p>
+              <strong>{{ route ? formatDistance(route.distanceMeters) : routeLoading ? '规划中…' : '—' }}</strong>
+            </div>
+            <div>
+              <p class="muted">预计用时</p>
+              <strong>{{ route && !routeLoading ? formatDuration(route.durationSeconds) : '—' }}</strong>
+            </div>
           </div>
-          <div>
-            <p class="muted">预计用时</p>
-            <strong>{{ route && !routeLoading ? formatDuration(route.durationSeconds) : '—' }}</strong>
-          </div>
-        </div>
-        <p v-if="nearTarget" class="muted near-target">定位显示已在{{ target?.label }}附近，请核对实际位置。</p>
-        <p v-else-if="routeError" class="muted route-error">导航路线暂不可用。{{ routeError }}</p>
-        <p v-else-if="routeLoading" class="muted">正在从当前位置规划导航路线…</p>
-        <p v-else-if="!position.located" class="muted">定位后可打开导航。</p>
-        <p v-else-if="!route" class="muted">内置路线暂不可用，可在高德地图中导航。</p>
-        <a v-if="navigationUrl" class="external" :href="navigationUrl" target="_blank" rel="noopener noreferrer">
-          <RhIcon name="navigate" :size="15" /> 在高德地图中打开导航
-        </a>
+          <p v-if="nearTarget" class="muted near-target">定位显示已在{{ target?.label }}附近，请核对实际位置。</p>
+          <p v-else-if="routeError" class="muted route-error">导航路线暂不可用。{{ routeError }}</p>
+          <p v-else-if="routeLoading" class="muted">正在从当前位置规划导航路线…</p>
+          <p v-else-if="!position.located" class="muted">定位后可打开导航。</p>
+          <p v-else-if="!route" class="muted">内置路线暂不可用，可在高德地图中导航。</p>
+          <a v-if="navigationUrl" class="external" :href="navigationUrl" target="_blank" rel="noopener noreferrer">
+            <RhIcon name="navigate" :size="15" /> 在高德地图中打开导航
+          </a>
         </template>
       </div>
 
@@ -274,7 +292,11 @@ function onPrimary() {
       <div class="trip-progress">
         <p class="block-title">行程进度</p>
         <ol>
-          <li v-for="(step, i) in progressSteps" :key="step" :class="{ done: i < progressIndex, current: i === progressIndex }">
+          <li
+            v-for="(step, i) in progressSteps"
+            :key="step"
+            :class="{ done: i < progressIndex, current: i === progressIndex }"
+          >
             <span class="dot"><RhIcon v-if="i < progressIndex" name="check" :size="12" /></span>
             <span>{{ step }}</span>
           </li>
@@ -282,7 +304,9 @@ function onPrimary() {
       </div>
 
       <div v-if="!simulation || props.mode !== 'onboard'" class="guide">
-        <p class="block-title"><RhIcon name="shield" :size="15" /> {{ props.mode === 'onboard' ? '行程提示' : '接驾提示' }}</p>
+        <p class="block-title"
+          ><RhIcon name="shield" :size="15" /> {{ props.mode === 'onboard' ? '行程提示' : '接驾提示' }}</p
+        >
         <ul>
           <li v-for="tip in tips" :key="tip">{{ tip }}</li>
         </ul>
@@ -298,7 +322,13 @@ function onPrimary() {
         >
           {{ workbench.primaryAction?.label ?? '当前无可执行操作' }}
         </RhButton>
-        <button v-if="order && order.status < 5" class="cancel" :disabled="workbench.actionPending || position.sending" @click="workbench.cancelCurrent()">取消订单</button>
+        <button
+          v-if="order && order.status < 5"
+          class="cancel"
+          :disabled="workbench.actionPending || position.sending"
+          @click="workbench.cancelCurrent()"
+          >取消订单</button
+        >
         <RhButton v-if="!integrated" type="ghost" @click="router.push('/workbench')">返回工作台</RhButton>
       </div>
 
@@ -362,7 +392,8 @@ function onPrimary() {
   font-weight: 600;
   color: var(--rh-text-2);
 }
-.trip-progress, .guide {
+.trip-progress,
+.guide {
   padding: 12px 14px;
   background: var(--rh-bg-page);
   border: 1px solid var(--rh-line);
@@ -377,7 +408,12 @@ function onPrimary() {
   flex-wrap: wrap;
   gap: 8px 14px;
 }
-.trip-progress li { display: flex; align-items: center; gap: 5px; color: var(--rh-text-2); }
+.trip-progress li {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--rh-text-2);
+}
 .trip-progress .dot {
   width: 18px;
   height: 18px;
@@ -387,12 +423,35 @@ function onPrimary() {
   border: 1px solid var(--rh-line);
   background: #fff;
 }
-.trip-progress li.done { color: var(--rh-text-1); }
-.trip-progress li.done .dot { background: var(--rh-success); border-color: var(--rh-success); color: #fff; }
-.trip-progress li.current { color: var(--rh-primary-press); font-weight: 600; }
-.trip-progress li.current .dot { background: var(--rh-primary-weak); border-color: var(--rh-primary); }
-.guide ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; color: var(--rh-text-2); line-height: 1.6; }
-.cancel { color: var(--rh-text-2); padding: 8px 0; font-size: 13px; }
+.trip-progress li.done {
+  color: var(--rh-text-1);
+}
+.trip-progress li.done .dot {
+  background: var(--rh-success);
+  border-color: var(--rh-success);
+  color: #fff;
+}
+.trip-progress li.current {
+  color: var(--rh-primary-press);
+  font-weight: 600;
+}
+.trip-progress li.current .dot {
+  background: var(--rh-primary-weak);
+  border-color: var(--rh-primary);
+}
+.guide ul {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 6px;
+  color: var(--rh-text-2);
+  line-height: 1.6;
+}
+.cancel {
+  color: var(--rh-text-2);
+  padding: 8px 0;
+  font-size: 13px;
+}
 .actions {
   margin-top: auto;
   display: flex;

@@ -1,0 +1,12 @@
+required-version = "==0.11.13"
+target-version = "py310"
+line-length = 120
+indent-width = 4
+cache-dir = "tmp/style-ruff-cache"
+extend-exclude = [".style-tools", "tmp", "node_modules", "target", "build", "dist"]
+
+[format]
+quote-style = "double"
+indent-style = "space"
+line-ending = "lf"
+docstring-code-format = false

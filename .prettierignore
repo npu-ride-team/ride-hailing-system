@@ -1,0 +1,31 @@
+# Generated files and installed dependencies.
+**/node_modules/**
+**/target/**
+**/dist/**
+**/build/**
+**/coverage/**
+**/.vite/**
+**/.git/**
+**/logs/**
+**/tmp/**
+**/output/**
+**/data/**
+
+# Dependency lockfiles are maintained only by their package managers.
+**/*lock.json
+**/npm-shrinkwrap.json
+**/pnpm-lock.yaml
+**/yarn.lock
+
+# Evidence, documents and non-web languages have separate formatting policies.
+docs/**
+**/*.md
+**/*.mdx
+**/*.java
+**/*.py
+**/*.ps1
+**/*.sql
+
+# Local configuration and credentials are never formatting inputs.
+**/.env*
+**/application-local.*

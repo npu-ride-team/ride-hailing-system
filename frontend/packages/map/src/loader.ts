@@ -71,10 +71,16 @@ export function locate(): Promise<LocateResult> {
         const { longitude, latitude, accuracy } = position.coords;
         const age = Date.now() - position.timestamp;
         // 能返回坐标并不代表该点能用于派单，例如桌面浏览器可能只提供数百公里精度的网络位置。
-        if (!Number.isFinite(accuracy) || accuracy < 0 || accuracy > 200 ||
-            !Number.isFinite(longitude) || Math.abs(longitude) > 180 ||
-            !Number.isFinite(latitude) || Math.abs(latitude) > 90 ||
-            (longitude === 0 && latitude === 0)) {
+        if (
+          !Number.isFinite(accuracy) ||
+          accuracy < 0 ||
+          accuracy > 200 ||
+          !Number.isFinite(longitude) ||
+          Math.abs(longitude) > 180 ||
+          !Number.isFinite(latitude) ||
+          Math.abs(latitude) > 90 ||
+          (longitude === 0 && latitude === 0)
+        ) {
           resolve({ ok: false, reason: 'inaccurate' });
           return;
         }

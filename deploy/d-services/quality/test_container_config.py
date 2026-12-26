@@ -1,4 +1,5 @@
 """Check the pinned Testcontainers/Docker SDK configuration without launching a daemon."""
+
 from unittest import TestCase, main
 from unittest.mock import patch
 from docker.utils import convert_port_bindings
@@ -13,8 +14,10 @@ class ContainerConfiguration(TestCase):
             self.assertEqual(service, container.dbname)
             self.assertEqual(service, container.username)
             self.assertNotEqual(container.password, container.root_password)
-            self.assertEqual({"3306/tcp": [{"HostIp": "127.0.0.1", "HostPort": ""}]},
-                             convert_port_bindings(container.ports))
+            self.assertEqual(
+                {"3306/tcp": [{"HostIp": "127.0.0.1", "HostPort": ""}]},
+                convert_port_bindings(container.ports),
+            )
 
     def test_startup_failure_releases_first_database(self):
         databases = Containers()

@@ -1,34 +1,42 @@
 package cn.npu.ride;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.Map;
+
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
-import java.util.Map;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** 仅给独立 H2 测试库准备地图供应商的路线结果。报价、建单、派单和支付走正常 HTTP 接口。 */
 abstract class CachedRouteTestSupport extends CachedRouteFixture {
-    @Autowired private MockMvc routeHttp;
-    @Autowired private ObjectMapper routeJson;
+    @Autowired
+    private MockMvc routeHttp;
+    @Autowired
+    private ObjectMapper routeJson;
 
     Map<String, String> quoteRoute(String token, String city, String routeId) throws Exception {
-        var response = routeHttp.perform(post("/api/order/quote").header("Authorization", token)
-                .contentType(MediaType.APPLICATION_JSON).content(routeJson.writeValueAsBytes(
-                        Map.of("routeId", routeId, "cityCode", city, "carType", "ECONOMY"))))
+        var response =
+            routeHttp
+                .perform(post("/api/order/quote").header("Authorization", token).contentType(MediaType.APPLICATION_JSON)
+                    .content(routeJson
+                        .writeValueAsBytes(Map.of("routeId", routeId, "cityCode", city, "carType", "ECONOMY"))))
                 .andExpect(status().isOk()).andReturn().getResponse();
         String id = routeJson.readTree(response.getContentAsByteArray()).path("data").get("quoteId").asText();
-        return Map.of("quoteId", id, "routeId", routeId, "carType", "ECONOMY", "originAddress", "甲站", "destAddress", "乙站");
+        return Map.of("quoteId", id, "routeId", routeId, "carType", "ECONOMY", "originAddress", "甲站", "destAddress",
+            "乙站");
     }
 
     JsonNode placeOrder(String token, Map<String, String> booking) throws Exception {
-        var response = routeHttp.perform(post("/api/order/add").header("Authorization", token)
-                .header("Idempotency-Key", booking.get("quoteId")).contentType(MediaType.APPLICATION_JSON)
-                .content(routeJson.writeValueAsBytes(booking))).andExpect(status().isOk()).andReturn().getResponse();
+        var response = routeHttp
+            .perform(
+                post("/api/order/add").header("Authorization", token).header("Idempotency-Key", booking.get("quoteId"))
+                    .contentType(MediaType.APPLICATION_JSON).content(routeJson.writeValueAsBytes(booking)))
+            .andExpect(status().isOk()).andReturn().getResponse();
         return routeJson.readTree(response.getContentAsByteArray()).get("data");
     }
 
@@ -43,11 +51,12 @@ abstract class CachedRouteTestSupport extends CachedRouteFixture {
     }
 
     JsonNode payOrder(String token, String orderId, int expected) throws Exception {
-        var response = routeHttp.perform(post("/api/finance/orders/" + orderId + "/payments")
-                .header("Authorization", token).contentType(MediaType.APPLICATION_JSON)
-                .content(routeJson.writeValueAsBytes(Map.of("channel", "WECHAT", "outcome", "SUCCESS",
-                        "requestKey", "trip-" + orderId))))
-                .andExpect(status().is(expected)).andReturn().getResponse();
+        var response = routeHttp
+            .perform(post("/api/finance/orders/" + orderId + "/payments").header("Authorization", token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(routeJson.writeValueAsBytes(
+                    Map.of("channel", "WECHAT", "outcome", "SUCCESS", "requestKey", "trip-" + orderId))))
+            .andExpect(status().is(expected)).andReturn().getResponse();
         return routeJson.readTree(response.getContentAsByteArray());
     }
 }

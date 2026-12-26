@@ -11,16 +11,16 @@ x-telemetry: &telemetry
 services:
   jaeger:
     image: cr.jaegertracing.io/jaegertracing/jaeger:2.23.0
-    ports: ["127.0.0.1:${D_TRACE_PORT:-16686}:16686"]
+    ports: ['127.0.0.1:${D_TRACE_PORT:-16686}:16686']
   pricing:
     image: ${D_PRICING_TRACED_IMAGE:-ride-d-pricing:traced}
-    build: {target: traced}
+    build: { target: traced }
     environment:
       <<: *telemetry
       OTEL_SERVICE_NAME: pricing-service
   payment:
     image: ${D_PAYMENT_TRACED_IMAGE:-ride-d-payment:traced}
-    build: {target: traced}
+    build: { target: traced }
     environment:
       <<: *telemetry
       OTEL_SERVICE_NAME: payment-service

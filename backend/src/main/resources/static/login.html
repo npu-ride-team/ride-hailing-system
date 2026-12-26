@@ -88,19 +88,46 @@
           <form id="phoneForm" method="post" hidden>
             <h1>手机号登录</h1>
             <p class="hint">首次验证后，将按所选身份创建账号。管理员请使用账号登录。</p>
-            <div class="field"><label for="phoneRole">登录身份</label>
-              <select id="phoneRole"><option value="PASSENGER">乘客</option><option value="DRIVER">司机</option></select>
+            <div class="field"
+              ><label for="phoneRole">登录身份</label>
+              <select id="phoneRole"
+                ><option value="PASSENGER">乘客</option
+                ><option value="DRIVER">司机</option></select
+              >
             </div>
-            <div class="field"><label for="phone">手机号</label>
-              <input id="phone" type="tel" autocomplete="tel-national" inputmode="numeric" pattern="1[0-9]{10}" maxlength="11" placeholder="11 位手机号" required>
+            <div class="field"
+              ><label for="phone">手机号</label>
+              <input
+                id="phone"
+                type="tel"
+                autocomplete="tel-national"
+                inputmode="numeric"
+                pattern="1[0-9]{10}"
+                maxlength="11"
+                placeholder="11 位手机号"
+                required
+              />
             </div>
-            <div class="field"><label for="code">短信验证码</label>
-              <div class="code-line"><input id="code" autocomplete="one-time-code" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" required placeholder="6 位数字">
-                <button class="secondary" id="sendCode" type="button">获取验证码</button></div>
+            <div class="field"
+              ><label for="code">短信验证码</label>
+              <div class="code-line"
+                ><input
+                  id="code"
+                  autocomplete="one-time-code"
+                  inputmode="numeric"
+                  maxlength="6"
+                  pattern="[0-9]{6}"
+                  required
+                  placeholder="6 位数字"
+                />
+                <button class="secondary" id="sendCode" type="button">获取验证码</button></div
+              >
               <p id="smsStatus" class="hint" role="status"></p>
             </div>
             <button type="submit" class="primary-action">登录</button>
-            <div class="change-mode"><button type="button" id="switchAccount" class="plain">使用账号密码登录</button></div>
+            <div class="change-mode"
+              ><button type="button" id="switchAccount" class="plain">使用账号密码登录</button></div
+            >
           </form>
         </section>
         <div class="access-art" aria-hidden="true"></div>
