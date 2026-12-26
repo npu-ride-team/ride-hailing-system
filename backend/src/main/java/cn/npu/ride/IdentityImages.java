@@ -15,7 +15,6 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
-
 import javax.crypto.Cipher;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
@@ -31,15 +30,15 @@ import static cn.npu.ride.ApiError.require;
 /** 重新解码、去除 EXIF，原图不落入静态目录。证件内容只由本人及审核端读取。 */
 @Service
 public class IdentityImages {
-    static final List<String> PAGES =
-        List.of("identityFront", "identityBack", "licenceMain", "licenceCopy", "registrationMain", "registrationCopy");
+    static final List<String> PAGES = List.of("identityFront", "identityBack", "licenceMain",
+            "licenceCopy", "registrationMain", "registrationCopy");
     private static final int MAX_SIZE = 2 * 1024 * 1024;
     private final SecureRandom random = new SecureRandom();
     private final SecretKeySpec key;
     private final JdbcTemplate db;
 
     public IdentityImages(JdbcTemplate db, @Value("${RIDE_DOCUMENT_KEY:}") String configured,
-        @Value("${spring.datasource.url:}") String database) throws IOException {
+                          @Value("${spring.datasource.url:}") String database) throws IOException {
         this.db = db;
         byte[] bytes = new byte[32];
         if (!configured.isBlank()) {
@@ -52,10 +51,8 @@ public class IdentityImages {
                 Files.createDirectories(file.getParent());
                 random.nextBytes(bytes);
                 Files.write(file, bytes, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
-                if (Files.getFileStore(file).supportsFileAttributeView("posix")) {
-                    Files.setPosixFilePermissions(file,
-                        java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
-                }
+                if (Files.getFileStore(file).supportsFileAttributeView("posix"))
+                    Files.setPosixFilePermissions(file, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
             }
             bytes = Files.readAllBytes(file);
         } else {
@@ -63,9 +60,7 @@ public class IdentityImages {
             key = null;
             return;
         }
-        if (bytes.length != 32) {
-            throw new IllegalStateException("证件密钥需为 32 字节");
-        }
+        if (bytes.length != 32) throw new IllegalStateException("证件密钥需为 32 字节");
         key = new SecretKeySpec(bytes, "AES");
     }
 
@@ -82,16 +77,11 @@ public class IdentityImages {
         try {
             var cipher = Cipher.getInstance("AES/GCM/NoPadding");
             byte[] iv = new byte[12];
-            if (mode == Cipher.ENCRYPT_MODE) {
-                random.nextBytes(iv);
-            } else {
-                ByteBuffer.wrap(bytes).get(iv);
-            }
+            if (mode == Cipher.ENCRYPT_MODE) random.nextBytes(iv);
+            else ByteBuffer.wrap(bytes).get(iv);
             cipher.init(mode, key, new GCMParameterSpec(128, iv));
             cipher.updateAAD((owner + "/" + purpose).getBytes(StandardCharsets.UTF_8));
-            if (mode == Cipher.DECRYPT_MODE) {
-                return cipher.doFinal(bytes, iv.length, bytes.length - iv.length);
-            }
+            if (mode == Cipher.DECRYPT_MODE) return cipher.doFinal(bytes, iv.length, bytes.length - iv.length);
             byte[] result = cipher.doFinal(bytes);
             return ByteBuffer.allocate(iv.length + result.length).put(iv).put(result).array();
         } catch (GeneralSecurityException e) {
@@ -101,8 +91,8 @@ public class IdentityImages {
 
     static byte[] jpeg(String image, boolean avatar) {
         require(image != null && image.length() <= MAX_SIZE * 4 / 3 + 64, 400, "每张图片不得超过 2 MB");
-        require(image.startsWith("data:image/jpeg;base64,") || image.startsWith("data:image/png;base64,"), 400,
-            "仅接受 JPG 或 PNG 文件");
+        require(image.startsWith("data:image/jpeg;base64,") || image.startsWith("data:image/png;base64,"),
+                400, "仅接受 JPG 或 PNG 文件");
         try {
             byte[] input = Base64.getDecoder().decode(image.substring(image.indexOf(',') + 1));
             require(input.length <= MAX_SIZE, 400, "每张图片不得超过 2 MB");
@@ -115,24 +105,19 @@ public class IdentityImages {
                     String format = reader.getFormatName().toLowerCase(Locale.ROOT);
                     require(image.startsWith("data:image/" + format + ";"), 400, "格式与图片不符");
                     int w = reader.getWidth(0), h = reader.getHeight(0);
-                    require(w >= 64 && h >= 64 && w <= 6000 && h <= 6000 && (long)w * h <= 14000000L, 400,
-                        "图片尺寸不合适，请换用清晰的照片");
+                    require(w >= 64 && h >= 64 && w <= 6000 && h <= 6000 && (long) w * h <= 14000000L,
+                            400, "图片尺寸不合适，请换用清晰的照片");
                     require(!avatar || w == h, 400, "请将头像裁剪为正方形");
                     var source = reader.read(0);
                     double scale = Math.min(1, (avatar ? 512.0 : 2000.0) / Math.max(w, h));
                     var output = new BufferedImage((int)(w * scale), (int)(h * scale), BufferedImage.TYPE_INT_RGB);
                     var graphics = output.createGraphics();
-                    try {
-                        graphics.drawImage(source, 0, 0, output.getWidth(), output.getHeight(), null);
-                    } finally {
-                        graphics.dispose();
-                    }
+                    try { graphics.drawImage(source, 0, 0, output.getWidth(), output.getHeight(), null); }
+                    finally { graphics.dispose(); }
                     var bytes = new ByteArrayOutputStream();
                     ImageIO.write(output, "jpeg", bytes);
                     return bytes.toByteArray();
-                } finally {
-                    reader.dispose();
-                }
+                } finally { reader.dispose(); }
             }
         } catch (IOException | IllegalArgumentException e) {
             throw new ApiError.Failure(400, "图片无效，请重新选择");
@@ -157,6 +142,8 @@ public class IdentityImages {
             String purpose = r.getString("purpose");
             require("avatar".equals(purpose) == avatar, 404, "图片不存在");
             if (avatar) {
+                if (viewer.id()!=owner && !"ADMIN".equals(viewer.role()))
+                    require(db.queryForList("SELECT user_id FROM ride_privacy WHERE user_id=? AND visible_avatar=FALSE",owner).isEmpty(),404,"图片不存在");
                 return r.getBytes("photo");
             }
             require(viewer.id() == owner || "ADMIN".equals(viewer.role()), 403, "无权查看证件");

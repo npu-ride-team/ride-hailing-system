@@ -1,4 +1,5 @@
 @import './ride.css?v=motion1';
+@import './layout.css?v=1';
 /* 行间　订单、计价与钱包共用样式 */
 :root {
   --primary: #c94c36;

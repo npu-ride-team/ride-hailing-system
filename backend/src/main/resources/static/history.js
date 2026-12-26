@@ -79,20 +79,26 @@ function nextStep(order) {
 
 function renderRow(order) {
   const row = document.createElement('section');
-  const trip = document.createElement('div');
+  row.dataset.state = order.status;
+  const meta = node('div','','order-meta');
+  meta.append(node('strong','#' + order.id),node('time', date(order.createdAt)),node('span',order.city));
+  const trip = node('div','','order-route');
   trip.append(
-    node('p', '#' + order.id + '　' + date(order.createdAt) + '　' + order.city, 'muted'),
-    node('strong', ui.displayStop(order.origin) + ' → ' + ui.displayStop(order.destination)),
-    node('p', '乘客 ' + order.passenger + '　司机 ' + (order.driver ?? '未接单'), 'muted'),
+    node('p',ui.displayStop(order.origin),'pickup'),
+    node('p',ui.displayStop(order.destination),'dropoff'),
   );
+  const people = node('div','','order-people');
+  if(role!=='PASSENGER')people.append(node('p','乘客　'+order.passenger));
+  if(role!=='DRIVER')people.append(node('p','司机　'+(order.driver || '未接单')));
+  if(order.serviceType)people.append(node('small',vehicles[order.serviceType] || order.serviceType));
   const cost = document.createElement('div');
   cost.className = 'history-cost';
   const amount = order.billAmount ?? order.quoteAmount ?? order.amount;
   const label = order.billId ? '账单 ' : order.quoteAmount != null ? '预估 ' : '订单金额 ';
-  cost.append(
-    node('span', orderStates[order.status] || order.status),
-    node('strong', order.status === 'CANCELLED' ? '未收费' : label + money(amount)),
-  );
+  const state=node('span',orderStates[order.status] || order.status,'order-state');
+  const price=node('strong',order.status==='CANCELLED'?'未收费':money(amount));
+  if(order.status!=='CANCELLED')price.prepend(node('small',label));
+  cost.append(price);
   const payment = refund(order) || paymentStates[order.paymentStatus];
   if (payment) cost.append(node('p', payment, 'muted'));
   const button = node('button', '详情', 'secondary');
@@ -107,7 +113,7 @@ function renderRow(order) {
     controls.append(link);
   }
   controls.append(button);
-  row.append(trip, cost, controls);
+  row.append(meta,trip,people,state,cost,controls);
   return row;
 }
 
@@ -308,6 +314,8 @@ async function load() {
   observer?.unobserve(more);
   more.hidden = true;
   $('historyInfo').textContent = '正在查询…';
+  $('orderEmpty').hidden=true;
+  list.setAttribute('aria-busy','true');
   try {
     const result = await api('/order-history?' + params);
     if (version !== queryVersion) return;
@@ -315,7 +323,9 @@ async function load() {
     next = result.nextBeforeId;
     $('historyInfo').textContent = list.childElementCount
       ? '已显示 ' + list.childElementCount + ' 条' + (next ? '' : '，已全部加载')
-      : '没有符合条件的订单';
+      : '';
+    $('orderEmpty').hidden=!!list.childElementCount;
+    $('clearOrders').hidden=![...filters].some(([k,v])=>k!=='status'||v!=='ALL');
     if (next) {
       more.textContent = '加载更多';
       more.hidden = false;
@@ -327,7 +337,10 @@ async function load() {
     more.textContent = '重新加载';
     more.hidden = false;
   } finally {
-    if (version === queryVersion) loading = false;
+    if (version === queryVersion) {
+      loading = false;
+      list.setAttribute('aria-busy','false');
+    }
   }
 }
 
@@ -364,6 +377,9 @@ function search() {
   ui.notice('');
   filters = new URLSearchParams();
   for (const [key, value] of new FormData(form)) if (value.trim()) filters.set(key, value.trim());
+  const selected=filters.get('status')||'ALL';
+  for(const tab of $('orderTabs').children)
+    tab.setAttribute('aria-pressed',String(tab.dataset.filter===selected));
   ++queryVersion;
   next = null;
   loading = false;
@@ -381,6 +397,21 @@ async function setup() {
   $('historyTitle').textContent = title;
   document.title = title + ' - 行间';
   $('historyRefresh').onclick = search;
+  const shortcuts=[['ALL','全部'],['ACTIVE','进行中'],['PAYMENT_REQUESTED','待支付'],
+    ['COMPLETED','已完成'],['CANCELLED','已取消']];
+  if(role==='ADMIN') shortcuts.splice(1,0,['WAITING','等待接单']);
+  for(const [value,label] of shortcuts){
+    const tab=node('button',label);
+    tab.type='button';
+    tab.dataset.filter=value;
+    tab.onclick=()=>{
+      if(!form.reportValidity())return;
+      $('historyStatus').value=value;
+      form.requestSubmit();
+    };
+    $('orderTabs').append(tab);
+  }
+  $('clearOrders').onclick=()=>form.reset();
   $('driverToday').hidden = user.role !== 'DRIVER';
   if (user.role === 'ADMIN') {
     $('passengerFilter').hidden = false;
@@ -393,6 +424,10 @@ async function setup() {
     form.elements.participant.value = new URLSearchParams(location.search).get('participant') || '';
   }
   const params = new URLSearchParams(location.search);
+  const day = params.get('day');
+  if (user.role === 'ADMIN' && /^\d{4}-\d{2}-\d{2}$/.test(day)) {
+    $('historyFrom').value = $('historyTo').value = day;
+  }
   const status = params.get('status');
   if (Array.from($('historyStatus').options).some((o) => o.value === status)) $('historyStatus').value = status;
   const id = params.get('orderId');

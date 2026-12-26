@@ -6,14 +6,84 @@
     <title>个人中心 - 行间</title>
     <link rel="stylesheet" href="/app.css?v=20261221b" />
     <link rel="stylesheet" href="/account.css?v=20261221b" />
+    <link rel="stylesheet" href="/personal.css" />
   </head>
   <body>
     <header id="appHeader" hidden></header>
     <main class="container">
       <div id="notice" role="status"></div>
       <section id="workspace" class="account-page" hidden>
-        <h1>个人中心</h1>
+        <header class="account-landscape">
+          <div class="portrait-editor">
+            <img id="avatar" width="96" height="96" alt="当前头像" hidden>
+            <span id="initial" aria-hidden="true"></span>
+            <button id="chooseAvatar" type="button" aria-label="更换头像" title="更换头像">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></svg>
+            </button>
+            <input hidden type="file" accept="image/png,image/jpeg" id="avatarFile">
+          </div>
+          <div class="account-caption">
+            <h1 id="username"></h1>
+            <span id="roleName"></span> <button type="button" class="ink-link" id="copyId" title="复制用户编号">编号 <b id="identifier"></b> ⧉</button>
+            <div id="tenure"></div>
+            <div id="motto"></div>
+          </div>
+        </header>
+        <a class="personal-strip" id="summaryStrip" hidden href="#footprints" aria-label="查看行程统计"></a>
+        <div class="settings-layout">
+        <nav aria-label="个人中心" class="settings-nav">
+          <a href="#profileForm">个人资料</a>
+          <a href="#placesPanel" id="placesJump" hidden>常用地址</a>
+          <a href="#preferences" id="prefsJump" hidden>出行偏好</a>
+          <a href="#driverDocs" id="docsJump" hidden>司机资质</a>
+          <a href="#footprints" id="statsJump" hidden>我的足迹</a>
+          <span class="subnav-label">账号安全</span>
+          <a href="#passwordForm">登录密码</a>
+          <a href="#phoneForm">手机绑定</a>
+          <a href="#mailPanel" id="mailJump" hidden>邮箱验证</a>
+          <a href="#emergency" id="emergencyJump" hidden>紧急联系人</a>
+          <a href="#devices">设备与登录</a>
+          <a href="#privacy">消息与隐私</a>
+          <a href="#contactForm" id="contactJump" hidden>联系方式</a>
+        </nav>
         <div class="account-columns">
+          <article id="mailPanel" hidden>
+            <h2>验证邮箱</h2><p id="mailStatus"></p>
+            <form id="bindEmail">
+              <label>邮箱地址<input type="email" id="emailAddress" required maxlength="120" autocomplete="email"></label>
+              <button type="button" id="sendMail" class="secondary" disabled>获取邮箱验证码</button>
+              <label>验证码<input id="mailCode" pattern="[0-9]{6}" maxlength="6" inputmode="numeric" required></label>
+              <button id="confirmMail" disabled>验证并绑定</button><p id="mailNote" role="status"></p>
+            </form>
+          </article>
+          <article id="emergency" hidden>
+            <h2>紧急联系人</h2><p>最多三位。进入行程详情后，可主动分享行程或拨打电话。系统不会自动发送消息。</p>
+            <div id="contactList"></div>
+            <form id="emergencyForm">
+              <label>联系人称呼<input required maxlength="30" id="contactName" placeholder="例如家人"></label>
+              <label>手机号码<input required type="tel" pattern="1[0-9]{10}" maxlength="11" id="contactPhone" placeholder="11 位手机号码"></label>
+              <div><button>保存联系人</button> <button class="secondary" type="reset">清空</button></div>
+            </form>
+          </article>
+          <article id="devices" hidden>
+            <h2>已登录的设备</h2><div id="deviceList"></div>
+            <button type="button" id="leaveOthers" disabled>退出其他登录</button>
+            <p class="hint">同一设备的多个登录会分别列出。仅保留当前会话。</p>
+            <h3>最近十次登录</h3><div id="loginList"></div>
+          </article>
+          <article id="privacy" hidden>
+            <h2>消息与隐私</h2>
+            <form id="privacyForm">
+              <div class="choice-list">
+                <label><input type="checkbox" id="visibleAvatar">向同行的乘客或司机展示头像</label>
+                <label><input type="checkbox" id="banners">站内信弹窗提醒</label>
+                <label><input type="checkbox" id="personalized">唐小天根据出行记录和资料主动提示</label>
+                <label><input type="checkbox" id="greetings">生日、节日和加入周年问候</label>
+              </div>
+              <p class="hint">关闭弹窗后仍可查看消息。个性化提示在本地生成，不会自动开启云端问答。</p>
+              <button disabled>保存设置</button> <span id="privacyNote" role="status"></span>
+            </form>
+          </article>
           <article id="driverDocs" class="driver-docs" hidden>
             <div class="driver-docs-head">
               <h2>证件资质与审核</h2>
@@ -21,24 +91,49 @@
             </div>
             <p class="driver-docs-hint" id="driverDocsHint"></p>
             <p class="driver-docs-vehicle" id="driverVehicle" hidden></p>
+            <div id="expiryList"></div>
             <a class="driver-docs-link" id="driverDocumentsLink" href="/drivers-docs.html">查看证件与审核进度 →</a>
+            <details class="preview-card"><summary>查看乘客眼中的我</summary><div id="driverPreview"></div>
+              <small>按当前资料预览。已接订单保留接单时的资料。</small></details>
           </article>
-          <article>
+          <article id="placesPanel" hidden>
+            <h2>常用地址</h2>
+            <p>家、学校或公司，选择地址就能带到叫车页。发单前还可以核对路线。</p>
+            <div id="placeList"></div>
+            <button class="add-place secondary" id="addPlace" type="button">＋ 搜索或在地图上添加地址</button>
+          </article>
+          <article id="preferences" hidden>
+            <h2 id="prefHeading">出行偏好</h2>
+            <form id="preferenceForm">
+              <div id="riderOptions">
+                <label>优先车型<select id="preferredCar"><option value="">按城市默认车型</option><option value="ECONOMY">经济型</option><option value="STANDARD">标准型</option><option value="PREMIUM">舒适型</option></select></label>
+                <p class="hint">当地支持时自动选中。叫车时仍可更换车型。</p>
+                <div class="choice-list" id="wishes"></div>
+                <p class="hint">新订单接单后，仅本单司机能看到这些需求。请与司机确认能否满足。</p>
+              </div>
+              <div id="driverOptions" hidden>
+                <div class="choice-list"><label><input type="checkbox" id="voiceAlert">新派单语音提醒</label>
+                <label><input type="checkbox" id="soundAlert">新派单提示音</label></div>
+                <label>工作台多笔订单排序<select id="orderSort"><option value="NEAR">上车点由近到远</option><option value="RECENT">最新订单优先</option></select></label>
+                <a href="/driver/cities">管理运营城市 →</a>
+                <p class="hint">工作台收到新派单时播报提醒。浏览器可能要求先点击页面。不会改变派单范围。</p>
+              </div>
+              <label>路线偏好<select id="routeMode"><option value="0">默认路线</option><option value="13">尽量不走高速</option><option value="12">躲避拥堵</option></select></label>
+              <button disabled>保存偏好</button> <span role="status" id="prefNote"></span>
+            </form>
+            <form id="preferredPayment" hidden>
+              <label>默认支付方式<select id="payMethod"><option value="WECHAT">模拟微信</option><option value="ALIPAY">模拟支付宝</option><option value="BALANCE">余额</option></select></label>
+              <button class="secondary">保存支付方式</button> <span id="paymentNote" role="status"></span>
+            </form>
+          </article>
+          <article id="footprints" hidden>
+            <h2 id="statsTitle">我的足迹</h2>
+            <div id="insights"></div>
+            <a href="/history.html">查看行程记录 →</a>
+          </article>
+          <article class="profile-section">
             <h2>个人资料</h2>
-            <div class="avatar-row">
-              <img id="avatar" width="64" height="64" alt="当前头像" hidden />
-              <button class="secondary" id="chooseAvatar" type="button">更换头像</button>
-              <input hidden type="file" accept="image/png,image/jpeg" id="avatarFile" />
-            </div>
-            <dl class="account-info">
-              <dt>用户名</dt>
-              <dd id="username"></dd>
-              <dt>账号编号</dt>
-              <dd id="identifier"></dd>
-              <dt>身份</dt>
-              <dd id="roleName"></dd>
-              <dt>绑定手机</dt><dd id="currentPhone"></dd>
-            </dl>
+            <div class="portrait-library"><span>行间头像</span><div id="portraits"></div><button type="button" class="ink-link" id="customPhoto">上传照片</button></div>
             <form id="profileForm" novalidate method="post">
               <div class="field">
                 <label for="nickname">昵称</label>
@@ -54,6 +149,16 @@
               </div>
               <button type="submit">保存昵称</button>
             </form>
+            <form id="personalForm" hidden>
+              <label>性别<select id="gender"><option value="">未设置</option><option>男</option><option>女</option><option>不公开</option></select></label>
+              <label>出生日期<input type="date" id="birthday"></label>
+              <label>常驻城市<select id="homeCity"><option value="">未设置</option></select></label>
+              <label class="full-row">个性签名<input id="signature" placeholder="写下此刻的心情" maxlength="50"></label>
+              <div class="full-row hint">以上资料选填，仅自己可见。常驻城市可用作叫车的默认城市。</div>
+              <div class="full-row"><button>保存资料</button> <span id="personalNote" role="status"></span></div>
+            </form>
+            <div class="security-line"><span id="securitySummary"></span><a href="#phoneForm">管理手机号 →</a></div>
+            <p id="centerError" role="alert"></p>
           </article>
           <article>
             <h2 id="passwordTitle">修改密码</h2>
@@ -104,34 +209,14 @@
           </article>
           <article>
             <h2 id="phoneTitle">绑定手机号</h2>
+            <p class="muted">当前手机　<span id="currentPhone"></span></p>
             <form id="phoneForm" method="post">
-              <div class="field"
-                ><label for="phone">新手机号</label>
-                <input
-                  id="phone"
-                  type="tel"
-                  inputmode="numeric"
-                  autocomplete="tel-national"
-                  pattern="1[0-9]{10}"
-                  maxlength="11"
-                  required
-                  placeholder="11 位手机号"
-                />
+              <div class="field"><label for="phone">新手机号</label>
+                <input id="phone" type="tel" inputmode="numeric" autocomplete="tel-national" pattern="1[0-9]{10}" maxlength="11" required placeholder="11 位手机号">
               </div>
-              <div class="field"
-                ><label for="code">短信验证码</label>
-                <div class="code-line"
-                  ><input
-                    id="code"
-                    inputmode="numeric"
-                    autocomplete="one-time-code"
-                    pattern="[0-9]{6}"
-                    maxlength="6"
-                    required
-                    placeholder="6 位数字"
-                  />
-                  <button class="secondary" id="sendCode" type="button">获取验证码</button></div
-                >
+              <div class="field"><label for="code">短信验证码</label>
+                <div class="code-line"><input id="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required placeholder="6 位数字">
+                <button class="secondary" id="sendCode" type="button">获取验证码</button></div>
                 <p id="smsStatus" class="hint" role="status"></p>
               </div>
               <button type="submit">验证并重新登录</button>
@@ -141,24 +226,36 @@
           <article hidden id="contacts">
             <h2>管理员联系方式</h2>
             <form id="contactForm" method="post">
-              <div class="field"
-                ><label for="realName">姓名</label><input id="realName" required maxlength="40" autocomplete="name"
-              /></div>
-              <div class="field"
-                ><label for="email">邮箱</label
-                ><input type="email" id="email" required maxlength="120" autocomplete="email"
-              /></div>
-              <button type="submit">保存联系方式</button>
+              <div class="field"><label for="realName">姓名</label><input id="realName" required maxlength="40" autocomplete="name"></div>
+              <div class="field"><label for="email">邮箱</label><input type="email" id="email" required maxlength="120" autocomplete="email"></div>
+              <button type="submit">保存联系方式</button> <button type="reset" class="secondary">撤销修改</button>
               <p class="hint">联系电话使用已验证的绑定手机号。</p>
             </form>
           </article>
         </div>
+        </div>
+        <dialog id="placeEditor">
+          <h2>常用地址</h2>
+          <form id="placeSearch">
+            <label>城市<select id="placeCity" required></select></label>
+            <label>地点<input id="placeKeyword" maxlength="80" placeholder="搜索地点名称" required></label>
+            <button>搜索</button>
+          </form>
+          <div id="placeMatches"></div>
+          <div id="placeMap" class="personal-map"></div>
+          <form id="placeEditorForm">
+            <label>名称<input id="placeName" required maxlength="18" placeholder="家、学校或公司"></label>
+            <label>详细地址<input id="placeAddress" required maxlength="120" placeholder="请先搜索或点击地图选点"></label>
+            <p id="placeHint" role="status"></p>
+            <button>保存地址</button> <button class="secondary" id="closePlace" type="button">取消</button>
+          </form>
+        </dialog>
         <dialog id="cropper">
           <h2>裁剪头像</h2>
           <canvas id="preview" width="384" height="384"></canvas>
-          <label>缩放<input type="range" id="zoom" min="1" max="4" step="0.02" value="1" /></label>
-          <label>左右<input type="range" id="horizontal" min="-1" max="1" step="0.01" value="0" /></label>
-          <label>上下<input type="range" id="vertical" min="-1" max="1" step="0.01" value="0" /></label>
+          <label>缩放<input type="range" id="zoom" min="1" max="4" step="0.02" value="1"></label>
+          <label>左右<input type="range" id="horizontal" min="-1" max="1" step="0.01" value="0"></label>
+          <label>上下<input type="range" id="vertical" min="-1" max="1" step="0.01" value="0"></label>
           <p class="hint">仅支持 2 MB 以内的 JPG、PNG</p>
           <button type="button" id="closeCrop" class="secondary">取消</button>
           <button type="button" id="upload">保存头像</button>
@@ -169,6 +266,7 @@
     <script src="/account-fields.js?v=20261221b"></script>
     <script src="/phone.js?v=20261221b"></script>
     <script src="/account-avatar.js?v=20261221b"></script>
-    <script src="/account.js?v=20261221b"></script>
+    <script src="/personal.js"></script>
+    <script src="/account.js?v=20261226c"></script>
   </body>
 </html>

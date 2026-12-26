@@ -246,3 +246,41 @@
     rotate: none !important;
   }
 }
+
+/* 调度和审核使用通栏工作台，列表与图表共用列线。 */
+body:has(#app :is(.review,.monitor,.statement,.passenger,.road-view,.cities,.wallet-grid,.workspace)) {background:white}
+#app :is(.review,.monitor,.statement,.wallet-grid,.workspace,.track-page) :is(section,.card,.summary,.stats,.toolbar),
+#app .review>div:has(>.toolbar),#app .monitor .split>section {
+  border:0;border-radius:0;box-shadow:none;background-color:white;
+}
+#app .review .toolbar {padding-inline:0;border-block:1px solid var(--rh-line)}
+#app .review table {border-inline:0}
+#app .review tbody tr:hover {box-shadow:inset 3px 0 var(--rh-primary)}
+#app .monitor .summary {border-block:1px solid #e0e6e8;background:#f4f7f8}
+#app .monitor .summary>div {border-color:#dce4e7}
+#app .monitor .split>section {padding-inline:0;border-top:2px solid #244454}
+#app .monitor .split {gap:clamp(18px,3vw,42px)}
+#app :is(.statement,.wallet-grid,.workspace,.track-page) .card {padding-inline:0;border-top:1px solid var(--rh-line)}
+#app :is(.statement,.workspace,.wallet-grid) .stats {background:#f1f6f6;border-block:1px solid #dae6e7}
+#app .statement .ticket-grid {gap:clamp(18px,4vw,56px)}
+#app .statement .amounts>div {border-radius:0}
+#app .passenger.integrated {padding:0;align-items:stretch;background:white}
+#app .passenger.integrated .journey {width:100%;border:0;border-radius:0;box-shadow:none;align-self:stretch}
+#app .passenger.integrated .map {border-radius:0}
+#app .passenger .plan .ticket:not(#active-order) {border:0;border-block:1px solid var(--rh-line);border-radius:0;padding-inline:0;box-shadow:none}
+#app .passenger .plan .shortcuts {border-radius:0}
+#app .passenger .plan .amount strong {color:var(--rh-primary-press)}
+#app .road-view .controls .summary {border:0;border-radius:0;background:#fff;padding:12px 0 0;border-top:1px solid var(--rh-line)}
+#app .road-view .summary .daily {padding-block:3px}
+#app .road-view .summary .daily strong {color:#116b5b}
+#app .road-view .controls .vehicle {padding:12px 0;border-top:1px solid var(--rh-line)}
+#app .road-view .controls .city {border-radius:0;margin:0;border-top:1px solid var(--rh-line)}
+#app .road-view .controls .location {border-radius:0;background:#eff6f5;border-left:3px solid #197764}
+#app .road-view .controls :is(.order-tips,.nav-card,.order-progress) {border-radius:0;box-shadow:none;border-inline:0}
+#app .cities .city-list__item {border-radius:0;border:0;border-bottom:1px solid var(--rh-line)}
+#app .cities .city-list__item--active {background:var(--rh-primary-weak)}
+@media(min-width:900px){
+  #app .passenger.integrated .journey {grid-template-columns:clamp(385px,35vw,500px) minmax(0,1fr);grid-template-rows:1fr auto}
+  #app .passenger.integrated .plan {padding:clamp(24px,3vw,46px);gap:20px;align-self:center;width:100%}
+  #app .passenger.integrated .journey>.map {height:100%;min-height:540px}
+}

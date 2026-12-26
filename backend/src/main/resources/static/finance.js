@@ -1,6 +1,14 @@
 const $ = (id) => document.getElementById(id);
 const { api, token, requestKey } = ui;
 const paymentForm = $('paymentForm');
+const privacy = $('privacyToggle');
+privacy.onclick = () => {
+  const masked = privacy.getAttribute('aria-pressed') !== 'true';
+  privacy.setAttribute('aria-pressed',String(masked));
+  privacy.title = masked ? '显示余额' : '隐藏余额';
+  privacy.setAttribute('aria-label',privacy.title);
+  $('balance').setAttribute('aria-hidden',String(masked));
+};
 const pay = paymentForm.querySelector('[type=submit]');
 const orderInput = paymentForm.elements.orderId;
 let user;

@@ -1,0 +1,125 @@
+/* 平面工作区。表单按阅读顺序排列，主要分区使用分隔线。 */
+body:has(.container #workspace:not(.inbox,.guide-page)) {background:#fff;min-height:100vh}
+.container #workspace:not(.guide-page,.inbox) article:not(dialog article) {
+  background:transparent;border:0;box-shadow:none;border-radius:0;padding:24px 0;margin:0;
+  border-bottom:1px solid var(--ride-rule)
+}
+.container #workspace:not(.guide-page) article:last-child {border-bottom:0}
+.container #workspace :is(.section-title,.strip):has(h1) {margin-bottom:0;padding-bottom:18px;border-bottom:1px solid var(--ride-rule)}
+.container #workspace :is(.filters,#historyFilters,#cityQuery) {padding:14px 0;margin:0 0 14px}
+.container #workspace :is(.data,.service-table) {border-radius:0;border-inline:0}
+.container #workspace .data thead th {background:#f4f6f7;color:#455968;padding-block:13px}
+.container #workspace .data tbody td {padding-block:15px}
+.container #workspace :is(.split,.columns) {gap:clamp(24px,4vw,64px)}
+.container #workspace #metrics {gap:0;border-block:1px solid var(--ride-rule);margin:0 0 18px;padding:18px 0;background:#f6f8f9;grid-template-columns:repeat(6,minmax(0,1fr))}
+.container #workspace #metrics .metric {background:none;color:#586c7b;box-shadow:none;border:0;border-right:1px solid #dce2e6;border-radius:0;padding:4px 16px}
+.container #workspace #metrics .metric strong {font-size:clamp(19px,2vw,27px);color:#203344;overflow-wrap:anywhere}
+.container #workspace #metrics .metric:first-child strong {color:var(--ride-accent)}
+.container #workspace #metrics .metric:last-child {border:0}
+.container #workspace #metrics .metric:hover {background:#edf1f4}
+.container #workspace #moneyAdmin .money-panels {gap:40px}
+.container #workspace #moneyAdmin .money-stats {background:#f5f7f8;padding:20px}
+.container #workspace #moneyAdmin #balance {padding:0}
+.container #workspace #moneyAdmin #balance>div:first-child {border:0;padding-left:0}
+.container #workspace #moneyAdmin .money-title h1:before {display:none}
+
+/* 身份横幅和设置目录 */
+#workspace.account-page {max-width:1080px}
+.account-landscape {
+  position:relative;isolation:isolate;display:flex;align-items:center;gap:26px;
+  min-height:190px;padding:32px clamp(20px,4vw,58px);
+  background:linear-gradient(105deg,#f9f3e9,#f1eadb);overflow:hidden;
+  border-radius:5px
+}
+.account-landscape:before {
+  content:"";position:absolute;inset:0 0 0 33%;z-index:-1;
+  background:url('/xian.webp') center 72%/cover no-repeat;
+  mask-image:linear-gradient(90deg,transparent,#000 55%);
+}
+.portrait-editor {position:relative;flex:none;width:96px;height:96px;border-radius:50%;box-shadow:0 0 0 4px #fff,0 5px 20px #23334224}
+.portrait-editor #avatar,.portrait-editor #initial {width:100%;height:100%;border-radius:50%;object-fit:cover}
+.portrait-editor #initial {display:grid;place-items:center;background:#203d4e;color:#fff;font:600 38px/1 system-ui}
+.portrait-editor #avatar:not([hidden])+#initial {display:none}
+.portrait-editor #chooseAvatar {position:absolute;right:-6px;bottom:-2px;background:white;color:#283e50;border-radius:50%;min-height:34px;width:34px;padding:7px;box-shadow:0 2px 9px #1a354526;display:grid;place-items:center}
+.portrait-editor #chooseAvatar:hover {color:var(--ride-accent)}
+.portrait-editor svg,#privacyToggle svg {width:19px;height:19px;stroke:currentColor;stroke-width:1.75;stroke-linejoin:round;fill:none}
+.container #workspace .account-caption h1 {font-size:26px;margin-bottom:8px;overflow-wrap:anywhere;display:block}
+.container #workspace .account-caption h1::before {display:none}
+.account-caption {max-width:42%;color:#253e50}
+.account-caption span {font-size:13px}
+.account-caption #roleName {padding-right:13px;margin-right:10px;border-right:1px solid #afada6}
+.settings-layout {display:grid;grid-template-columns:210px minmax(0,1fr);gap:clamp(36px,6vw,88px);align-items:start;margin:38px 0}
+.settings-nav {position:sticky;top:28px;display:flex;flex-direction:column;border-left:1px solid #dedfdf;align-self:start;align-items:stretch;height:auto;gap:4px;order:0;min-width:0}
+.settings-nav a {height:auto}
+.settings-nav a[aria-current]::after {display:none}
+.settings-nav a {color:#526577;padding:12px 20px;border-left:3px solid transparent;margin-left:-2px;font-weight:550}
+.settings-nav a:is(:hover,[aria-current]) {color:var(--ride-accent);background:linear-gradient(90deg,#fff1e9,transparent);border-color:var(--primary)}
+.settings-layout .account-columns {grid-template-columns:minmax(0,1fr);gap:0;max-width:660px}
+.container #workspace.account-page .account-columns article {padding:30px 0;scroll-margin-top:100px}
+.container #workspace.account-page .account-columns .profile-section {order:-1;padding-top:0;border-bottom:1px solid var(--line)}
+.container #workspace.account-page .account-columns h2 {font-size:18px;margin:0 0 18px}
+.account-columns form {scroll-margin-top:100px}
+.account-columns #profileForm {display:flex;align-items:flex-start;gap:12px}
+.account-columns #profileForm .field {flex:1;min-width:0;margin:0}
+.account-columns #profileForm button {width:auto;margin-top:28px;white-space:nowrap}
+.account-columns form>button[type=submit] {width:auto;min-width:100px}
+.account-columns .field input {background:#fcfcfb}
+.account-columns .field input:focus {background:#fff}
+.account-columns #passwordForm,.account-columns #phoneForm,.account-columns #contactForm {max-width:510px}
+
+/* 钱包以账本为主体，保留一个余额区 */
+.container #workspace:has(.wallet:not([hidden])) {max-width:1160px;margin:auto}
+.container #workspace article.wallet {padding-top:0;border:0}
+.container #workspace .wallet .section-title {margin:0 0 18px;flex-wrap:wrap}
+.container #workspace #walletTitle {font-size:21px}
+.wallet-hero {position:relative;isolation:isolate;background:linear-gradient(112deg,#172e40,#1c4658 60%,#255a63);color:#fff;padding:28px clamp(20px,3.5vw,44px);border-radius:6px;overflow:hidden}
+.wallet-hero:before {content:"";position:absolute;inset:0 0 0 30%;background:url('/tide.svg') right center/cover no-repeat;z-index:-1;opacity:.64}
+.container #workspace .wallet-hero #balance {display:grid;grid-template-columns:minmax(200px,1.4fr) repeat(3,minmax(100px,1fr));gap:22px 24px;margin:0;padding:0;align-items:center}
+.container #workspace .wallet-hero #balance>div:first-child {padding:0;border:0;grid-row:span 2}
+.container #workspace .wallet-hero #balance dt {color:#d0e4e8;font-size:13px}
+.container #workspace .wallet-hero #balance dd {color:#fff;font-size:19px;line-height:1.3;font-weight:500}
+.container #workspace .wallet-hero #balance>div:first-child dd {font-size:clamp(30px,3vw,44px);letter-spacing:-.02em}
+.wallet-hero #privacyToggle {position:absolute;top:12px;right:14px;padding:6px;display:grid;place-items:center;width:36px;min-height:36px;background:transparent;color:white}
+.wallet-hero #privacyToggle:hover {background:#ffffff21}
+#privacyToggle[aria-pressed=false] .slash {display:none}
+.wallet-hero #balance[aria-hidden=true] dd {font-size:0!important;user-select:none}
+.wallet-hero #balance[aria-hidden=true] dd:after {content:"****";font-size:22px;letter-spacing:.12em}
+.container #workspace:has(.wallet) .columns {grid-template-columns:minmax(0,1fr) minmax(290px,32%);border-top:1px solid var(--ride-rule)}
+.container #workspace #forms {padding-left:28px;border-left:1px solid var(--ride-rule)}
+.container #workspace #ledgerPanel h2,.container #workspace #driverSplits h2 {font-size:18px}
+@media(min-width:851px) {
+  .container #workspace .split>article:last-child {border-left:1px solid var(--ride-rule);padding-left:30px}
+}
+@media(max-width:850px){
+  .settings-layout {grid-template-columns:minmax(0,1fr);margin:0;gap:20px}
+  .settings-nav {top:0;z-index:1;background:white;flex-direction:row;overflow:auto;border-left:none;border-bottom:1px solid var(--ride-rule)}
+  .settings-nav a {margin:0;border:0;border-bottom:2px solid transparent;flex:none;padding:15px 12px}
+  .settings-layout .account-columns {max-width:none}
+  .container #workspace #metrics {grid-template-columns:repeat(3,minmax(0,1fr));row-gap:22px}
+  .container #workspace:has(.wallet) .columns {grid-template-columns:1fr;gap:0}
+  .container #workspace #forms {border:0;padding:0}
+  .container #workspace .wallet-hero #balance {grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+  .container #workspace .wallet-hero #balance>div:first-child {grid-column:1/-1}
+}
+@media(max-width:560px){
+  .account-landscape {min-height:146px;gap:16px;padding:22px 16px}
+  .account-landscape:before {inset:0 0 0 46%;mask-image:linear-gradient(90deg,transparent,#0009)}
+  .portrait-editor {width:68px;height:68px}
+  .portrait-editor #chooseAvatar {width:30px;min-height:30px;padding:5px}
+  .container #workspace .account-caption h1 {font-size:21px}
+  .account-caption {max-width:62%}
+  .container #workspace .wallet-hero #balance {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .container #workspace #metrics .metric {padding:5px 9px}
+  .container #workspace #metrics .metric strong {font-size:17px}
+  .container #workspace .wallet .section-title {gap:9px}
+  .container #workspace .wallet .section-title button {padding:6px 9px;font-size:13px}
+  .container #workspace article.wallet {background:none}
+  .account-columns #profileForm button {padding-inline:12px;min-width:auto}
+}
+@media(prefers-reduced-motion:no-preference){
+  .settings-nav a {transition:color .2s,border-color .2s}
+  .wallet-hero:before {transition:translate .65s var(--ride-ease)}
+  .wallet-hero:hover:before {translate:12px 0}
+  .account-landscape:before {animation:landscape-in .65s ease-out}
+  @keyframes landscape-in {from{opacity:.25;scale:1.04}}
+}

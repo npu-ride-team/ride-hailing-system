@@ -1,22 +1,16 @@
-desk.start(async (user) => {
+desk.start(async user => {
   if (user.role !== 'ADMIN') return location.replace('/');
   const order = new URLSearchParams(location.search).get('orderId');
   if (order && /^[1-9]\d*$/.test(order)) return location.replace('/journey.html?id=' + order);
   const { byId, el, entry, button, form, pager, run } = desk;
   const { api, money } = ui;
   const types = await api('/pricing/vehicles');
-  const query = byId('cityQuery'),
-    city = byId('city'),
-    rule = byId('rule');
-  const setup = byId('setupRows'),
-    publishEnabled = byId('publishEnabled');
+  const query = byId('cityQuery'), city = byId('city'), rule = byId('rule');
+  const setup = byId('setupRows'), publishEnabled = byId('publishEnabled');
   const priceKeys = ['baseAmount', 'includedKm', 'perKm', 'perMinute'];
-  const priceInputs = priceKeys.map((key) => rule.elements[key].closest('label'));
-  const state = (c) => (c.archived ? '已归档' : c.enabled && c.carTypes.length && c.lng != null ? '已开通' : '待开通');
-  let list = [],
-    current,
-    page = 0,
-    request = 0;
+  const priceInputs = priceKeys.map(key => rule.elements[key].closest('label'));
+  const state = c => c.archived ? '已归档' : c.enabled && c.carTypes.length && c.lng != null ? '已开通' : '待开通';
+  let list = [], current, page = 0, request = 0;
   byId('admin').hidden = false;
 
   // 新城每个车型单独选状态，未配置行不参与表单校验，也不会把默认价写入库。
@@ -50,16 +44,12 @@ desk.start(async (user) => {
   function setupHint() {
     const opening = city.elements.enabled.value === 'true';
     const active = Array.from(setup.children)
-      .filter((row) => row.querySelector('select').value === 'enabled')
-      .map((row) => types[row.dataset.vehicleType]);
+      .filter(row => row.querySelector('select').value === 'enabled')
+      .map(row => types[row.dataset.vehicleType]);
     const hint = byId('availabilityHint');
     hint.textContent = opening
-      ? active.length
-        ? '保存后可选' + active.join('、')
-        : '开通城市前，请至少启用一种车型。'
-      : active.length
-        ? '已选 ' + active.join('、') + '，城市开通后可叫车。'
-        : '';
+      ? active.length ? '保存后可选' + active.join('、') : '开通城市前，请至少启用一种车型。'
+      : active.length ? '已选 ' + active.join('、') + '，城市开通后可叫车。' : '';
     hint.className = opening && !active.length ? 'warn' : 'muted';
   }
   function initialRules() {
@@ -89,24 +79,23 @@ desk.start(async (user) => {
     setup.replaceChildren();
     city.elements.enabled.onchange = c ? null : setupHint;
     if (c) {
-      for (const k of ['name', 'code', 'lng', 'lat']) city.elements[k].value = c[k] ?? '';
+      for (const k of ['name','code','lng','lat']) city.elements[k].value = c[k] ?? '';
       city.elements.radius.value = c.radius / 1000;
       city.elements.enabled.value = String(state(c) === '已开通');
       const hint = byId('availabilityHint');
       hint.className = c.carTypes.length ? 'muted' : 'warn';
-      hint.textContent = c.carTypes.length
-        ? '已启用车型　' + c.carTypes.map((t) => types[t]).join('、')
+      hint.textContent = c.carTypes.length ? '已启用车型　' + c.carTypes.map(t => types[t]).join('、')
         : '请先在「管理价格」中启用至少一种车型，再开通城市。';
     } else {
       for (const code of ['ECONOMY', 'STANDARD', 'PREMIUM']) setup.append(setupRow(code));
       setupHint();
     }
-    byId('area').scrollIntoView({ block: 'nearest' });
+    byId('area').scrollIntoView({block: 'nearest'});
   }
   async function save(data, creating = false) {
     if (creating) {
       data.rules = initialRules();
-      if (data.enabled && !data.rules.some((r) => r.enabled)) throw Error('开通城市前，请至少启用一种车型。');
+      if (data.enabled && !data.rules.some(r => r.enabled)) throw Error('开通城市前，请至少启用一种车型。');
     }
     await api(creating ? '/pricing/cities/setup' : '/pricing/cities', 'POST', data);
     closeEditors();
@@ -114,19 +103,13 @@ desk.start(async (user) => {
     await refresh();
   }
   async function toggle(c, service) {
-    const { vehicleType, enabled } = service;
+    const {vehicleType, enabled} = service;
     const title = c.name + '　' + types[vehicleType];
     if (enabled && c.enabled && c.carTypes.length === 1)
       throw Error('这是' + c.name + '最后一种已开通的车型。请先启用其他车型，或编辑城市并关闭城市总开关。');
-    if (
-      !confirm(
-        enabled
-          ? '停用' + title + '？价格和历史订单将保留。'
-          : '开通' + title + '？' + (c.enabled ? '将使用当前价格接单。' : '城市开通后才可叫车。'),
-      )
-    )
-      return;
-    await api('/pricing/services', 'PUT', { cityCode: c.code, vehicleType, enabled: !enabled });
+    if (!confirm(enabled ? '停用' + title + '？价格和历史订单将保留。'
+      : '开通' + title + '？' + (c.enabled ? '将使用当前价格接单。' : '城市开通后才可叫车。'))) return;
+    await api('/pricing/services', 'PUT', {cityCode: c.code, vehicleType, enabled: !enabled});
     closeEditors();
     await refresh();
     ui.notice(title + (enabled ? '已停用' : c.enabled ? '已开通' : '已启用，等待城市开通'));
@@ -144,11 +127,8 @@ desk.start(async (user) => {
       row.dataset.vehicleType = s.vehicleType;
       const status = !s.version ? '未开通' : !s.enabled ? '已停用' : state(c) === '已开通' ? '已开通' : '待开城';
       row.insertCell().textContent = types[s.vehicleType];
-      row
-        .insertCell()
-        .append(
-          el('span', status, 'service-state' + (status === '已开通' ? ' open' : status === '待开城' ? ' waiting' : '')),
-        );
+      row.insertCell().append(el('span', status, 'service-state' +
+        (status === '已开通' ? ' open' : status === '待开城' ? ' waiting' : '')));
       for (const key of priceKeys) {
         const cell = row.insertCell();
         cell.dataset.label = titles[cell.cellIndex];
@@ -162,14 +142,12 @@ desk.start(async (user) => {
     return table;
   }
   function display(n) {
-    const { q, sort, state: filter } = Object.fromEntries(new FormData(query));
-    const rows = list.filter(
-      (c) => (c.name + c.code).toLowerCase().includes(q.trim().toLowerCase()) && (!filter || filter === state(c)),
-    );
-    rows.sort((a, b) =>
-      sort === 'enabled' ? Number(b.enabled) - Number(a.enabled) : a[sort].localeCompare(b[sort], 'zh-CN'),
-    );
+    const {q, sort, state:filter} = Object.fromEntries(new FormData(query));
+    const service=query.elements.service.value;
+    const rows = list.filter(c => (!service || (state(c)==='已开通' && c.carTypes.includes(service))) && (c.name + c.code).toLowerCase().includes(q.trim().toLowerCase()) && (!filter || filter === state(c)));
+    rows.sort((a,b) => sort === 'enabled' ? Number(b.enabled) - Number(a.enabled) : a[sort].localeCompare(b[sort], 'zh-CN'));
     page = Math.max(0, Math.min(n, Math.ceil(rows.length / 8) - 1));
+    byId('cityCount').textContent='匹配 '+rows.length+' 个城市，其中 '+rows.filter(c=>state(c)==='已开通').length+' 个已开通';
     const box = byId('cities');
     box.replaceChildren();
     if (!rows.length) box.textContent = '没有匹配的城市';
@@ -177,22 +155,16 @@ desk.start(async (user) => {
       const controls = [button(c.archived ? '恢复并编辑' : '编辑', () => edit(c))];
       if (!c.archived) {
         controls.push(button('管理价格', () => prices(c)));
-        if (!c.enabled)
-          controls.push(
-            button('归档', () => {
-              if (confirm('确认归档' + c.name + '？历史订单和价格记录将保留。')) {
-                const { code, name, lng, lat, radius } = c;
-                return save({ code, name, lng, lat, radius, enabled: false, archived: true });
-              }
-            }),
-          );
+        if (!c.enabled) controls.push(button('归档', () => {
+          if (confirm('确认归档' + c.name + '？历史订单和价格记录将保留。')) {
+            const {code,name,lng,lat,radius} = c;
+            return save({code,name,lng,lat,radius,enabled:false,archived:true});
+          }
+        }));
       }
-      const row = entry(
-        c.name + '　' + c.code + '　' + state(c),
-        (c.lng == null ? '待配置范围' : '服务半径 ' + c.radius / 1000 + ' 公里') +
-          (c.archived ? '' : '　已启用 ' + c.carTypes.length + ' / ' + c.services.length + ' 种车型'),
-        ...controls,
-      );
+      const row = entry(c.name + '　' + c.code + '　' + state(c),
+        (c.lng == null ? '待配置范围' : '服务半径 ' + c.radius / 1000 + ' 公里')
+        + (c.archived ? '' : '　已启用 ' + c.carTypes.length + ' / ' + c.services.length + ' 种车型'), ...controls);
       row.dataset.city = c.code;
       if (!c.archived) row.append(serviceTable(c));
       box.append(row);
@@ -212,10 +184,10 @@ desk.start(async (user) => {
     byId('ruleTitle').textContent = c.name + '价格版本';
     byId('tariff').hidden = false;
     const select = rule.elements.vehicleType;
-    select.replaceChildren(...c.services.map((s) => new Option(types[s.vehicleType], s.vehicleType)));
+    select.replaceChildren(...c.services.map(s => new Option(types[s.vehicleType], s.vehicleType)));
     if (vehicleType) select.value = vehicleType;
     function fill() {
-      const service = c.services.find((s) => s.vehicleType === select.value);
+      const service = c.services.find(s => s.vehicleType === select.value);
       for (const k of priceKeys) rule.elements[k].value = service.version ? service[k] : rule.elements[k].defaultValue;
       publishEnabled.checked = !service.version || service.enabled;
       byId('publishHint').textContent = c.enabled ? '新价格仅用于新报价。' : '城市总开关尚未开启。';
@@ -223,79 +195,46 @@ desk.start(async (user) => {
     }
     select.onchange = fill;
     fill();
-    ui.table(
-      'rules',
-      ['车型', '版本', '起步价', '含公里数', '每公里', '每分钟', '发布时间'],
-      rules.map((r) => [
-        types[r.vehicle_type] || r.vehicle_type + '（停用）',
-        r.version,
-        money(r.base_amount),
-        r.included_km,
-        money(r.per_km),
-        money(r.per_minute),
-        ui.date(r.created_at),
-      ]),
-      '尚未发布价格版本',
-    );
-    byId('tariff').scrollIntoView({ block: 'start' });
+    ui.table('rules',['车型','版本','起步价','含公里数','每公里','每分钟','发布时间'],
+      rules.map(r => [types[r.vehicle_type] || r.vehicle_type + '（停用）',r.version,money(r.base_amount),r.included_km,
+        money(r.per_km),money(r.per_minute),ui.date(r.created_at)]), '尚未发布价格版本');
+    byId('tariff').scrollIntoView({block: 'start'});
   }
   byId('newCity').onclick = () => edit();
   byId('close').onclick = byId('closePrices').onclick = closeEditors;
-  form(city, (data) =>
-    save(
-      {
-        code: data.code,
-        name: data.name,
-        lng: Number(data.lng),
-        lat: Number(data.lat),
-        radius: Math.round(Number(data.radius) * 1000),
-        enabled: data.enabled === 'true',
-      },
-      !city.elements.code.readOnly,
-    ),
-  );
-  form(query, () => {
-    page = 0;
-    return refresh();
-  });
+  form(city, data => save({
+    code: data.code, name: data.name, lng: Number(data.lng), lat: Number(data.lat),
+    radius: Math.round(Number(data.radius) * 1000), enabled: data.enabled === 'true'
+  }, !city.elements.code.readOnly));
+  form(query, () => { page = 0; return refresh(); });
+  for(const [key,label] of Object.entries(types)) query.elements.service.add(new Option(label,key));
+  query.onreset=()=>queueMicrotask(()=>display(0));
   query.oninput = () => display(0);
   function values() {
-    const { vehicleType, minutes, distanceKm, ...data } = Object.fromEntries(new FormData(rule));
+    const {vehicleType, minutes, distanceKm, ...data} = Object.fromEntries(new FormData(rule));
     for (const k in data) data[k] = Number(data[k]);
-    return {
-      rule: { ...data, cityCode: current.code, vehicleType },
-      minutes: Number(minutes),
-      distanceKm: Number(distanceKm),
-    };
+    return {rule: {...data, cityCode: current.code, vehicleType}, minutes: Number(minutes), distanceKm: Number(distanceKm)};
   }
   let previewVersion = 0;
   rule.oninput = () => {
     ++previewVersion;
     byId('prediction').textContent = '';
   };
-  byId('preview').onclick = () =>
-    run(async () => {
-      if (!rule.reportValidity()) return;
-      const ticket = request,
-        version = previewVersion;
-      const x = await api('/pricing/preview', 'POST', values());
-      if (ticket === request && version === previewVersion)
-        byId('prediction').textContent =
-          '起步 ' + money(x.base) + ' + 里程 ' + money(x.mileage) + ' + 时长 ' + money(x.time) + ' = ' + money(x.total);
-    }, byId('preview'));
+  byId('preview').onclick = () => run(async () => {
+    if (!rule.reportValidity()) return;
+    const ticket = request, version = previewVersion;
+    const x = await api('/pricing/preview', 'POST', values());
+    if (ticket === request && version === previewVersion)
+      byId('prediction').textContent = '起步 ' + money(x.base) + ' + 里程 ' + money(x.mileage) + ' + 时长 ' + money(x.time) + ' = ' + money(x.total);
+  }, byId('preview'));
   form(rule, async () => {
-    const data = { ...values().rule, enabled: publishEnabled.checked };
+    const data = {...values().rule, enabled: publishEnabled.checked};
     const title = current.name + '　' + types[data.vehicleType];
-    if (!confirm('发布' + title + '新价格并' + (data.enabled ? '启用' : '停用') + '此车型？已下单行程仍按原版本计费。'))
-      return;
+    if (!confirm('发布' + title + '新价格并' + (data.enabled ? '启用' : '停用') + '此车型？已下单行程仍按原版本计费。')) return;
     const ticket = request;
     await api('/pricing/rules', 'POST', data);
     await refresh();
-    if (ticket === request)
-      await prices(
-        list.find((c) => c.code === data.cityCode),
-        data.vehicleType,
-      );
+    if (ticket === request) await prices(list.find(c => c.code === data.cityCode), data.vehicleType);
     ui.notice(title + '价格已发布');
   });
   await refresh();

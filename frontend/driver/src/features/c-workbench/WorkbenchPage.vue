@@ -14,6 +14,7 @@ import DriverSettlement from './DriverSettlement.vue';
 import PaymentFollowUp from './PaymentFollowUp.vue';
 import DevicePosition from './DevicePosition.vue';
 import { integrated } from '../../stores/session';
+import { usePersonal, useOfferAlerts } from '../../services/personal';
 
 /**
  * 司机工作台（C 核心页面）。
@@ -24,6 +25,8 @@ import { integrated } from '../../stores/session';
 const router = useRouter();
 const workbench = useWorkbench();
 const position = usePosition();
+const {profile,wishes,routeOptions}=usePersonal(()=>workbench.order);
+useOfferAlerts(()=>profile.value,()=>workbench.task?.attemptId);
 
 const polyline = ref<[number, number][]>([]);
 const routeLoading = ref(false);
@@ -38,35 +41,37 @@ const driverNote = computed(() => {
   if (d.vehicleProblem === 'MISSING') return '车牌已绑定，缺少车辆档案，请联系管理员补建档案';
   if (d.vehicleProblem) return '车辆档案与绑定信息不符或已归档，请联系管理员核对';
   if (!d.eligible) return '审核已通过，请联系管理员绑定车辆';
-  const extra = d.additionalServiceTypes?.map((t) => serviceTypeLabels[t]).join('、');
+  const extra = d.additionalServiceTypes?.map(t => serviceTypeLabels[t]).join('、');
   return [d.plateNo, serviceTypeLabels[d.vehicleType || ''], extra && '兼接' + extra].filter(Boolean).join('　');
 });
 const showBackground = ref(false);
 const cities = ref<CityView[]>([]);
 const cityNames = computed(() => {
   const codes = workbench.workStatus?.operatingCityCodes ?? [];
-  return cities.value
-    .filter((city) => codes.includes(city.cityCode) && availableTypes(city, workbench.eligibility).length)
-    .map((city) => city.name)
-    .join(' / ');
+  return cities.value.filter(city => codes.includes(city.cityCode)
+    && availableTypes(city, workbench.eligibility).length).map(city => city.name).join(' / ');
 });
 
-const unsettled = computed(() => workbench.backgroundOrders.filter((o) => o.status === 6).length);
-const visibleBills = computed(() => workbench.backgroundOrders.filter((o) => !integrated || o.status !== 8));
-watch(
-  () => workbench.pendingCount,
-  (count, previous) => {
-    if (count > (previous ?? 0)) showBackground.value = true;
-  },
-  { immediate: true },
-);
+const unsettled = computed(() => workbench.backgroundOrders.filter(o => o.status === 6).length);
+const visibleBills = computed(() => {
+  const list=workbench.backgroundOrders.filter(o => !integrated || o.status !== 8);
+  const pos=position.current;
+  if(profile.value.order_sort==='RECENT')return list.sort((a,b)=>Number(b.orderId)-Number(a.orderId));
+  if(!pos || profile.value.order_sort!=='NEAR')return list;
+  const distance=(o:typeof list[number])=>o.originLng==null || o.originLat==null ? Infinity :
+    Math.hypot((Number(o.originLng)-pos.lng)*Math.cos(pos.lat*Math.PI/180),Number(o.originLat)-pos.lat);
+  return list.sort((a,b)=>distance(a)-distance(b));
+});
+watch(() => workbench.pendingCount, (count, previous) => {
+  if (count > (previous ?? 0)) showBackground.value = true;
+}, { immediate: true });
 
 const backgroundLabel = computed(() => {
   const waiting = workbench.pendingCount - unsettled.value;
-  if (workbench.pendingCount)
-    return [unsettled.value && `${unsettled.value} 单待发起收款`, waiting && `${waiting} 单待乘客支付`]
-      .filter(Boolean)
-      .join('　');
+  if (workbench.pendingCount) return [
+    unsettled.value && `${unsettled.value} 单待发起收款`,
+    waiting && `${waiting} 单待乘客支付`,
+  ].filter(Boolean).join('　');
   const done = visibleBills.value.filter((o) => o.status === 8).length;
   return done > 0 ? `${done} 单已完成` : '';
 });
@@ -79,17 +84,15 @@ function backgroundStatus(o: { status: number }): string {
 }
 
 const markers = computed(() => {
-  const list = position.current
-    ? [
-        {
-          id: 'self',
-          lng: position.current.lng,
-          lat: position.current.lat,
-          label: position.simulation?.active ? '模拟车辆' : '我的位置',
-          kind: 'driver',
-        },
-      ]
-    : [];
+  const list = position.current ? [
+    {
+      id: 'self',
+      lng: position.current.lng,
+      lat: position.current.lat,
+      label: position.simulation?.active ? '模拟车辆' : '我的位置',
+      kind: 'driver',
+    },
+  ] : [];
 
   const task = workbench.task;
   const order = workbench.order;
@@ -123,9 +126,7 @@ const targetPoint = computed(() => {
   return null;
 });
 
-const onlineLabel = computed(() =>
-  formatOnlineDuration(workbench.statistics?.onlineSeconds ?? workbench.workStatus?.onlineSecondsToday),
-);
+const onlineLabel = computed(() => formatOnlineDuration(workbench.statistics?.onlineSeconds ?? workbench.workStatus?.onlineSecondsToday));
 const orderAmount = computed(() => workbench.order?.estimatedAmountFen ?? workbench.task?.estimatedAmountFen ?? null);
 const orderSteps = ['已接单', '前往上车点', '到达上车点', '行程中', '到达目的地'];
 const orderStepIndex = computed(() => {
@@ -144,9 +145,15 @@ const orderTips = computed(() => {
         '确认到达前系统会校验定位与终点的距离，请到终点附近再确认。',
       ];
     case 'SETTLE':
-      return ['已到达终点，请发起收款并等待乘客核对账单支付。', '支付结果会自动刷新，等待收款不影响接单。'];
+      return [
+        '已到达终点，请发起收款并等待乘客核对账单支付。',
+        '支付结果会自动刷新，等待收款不影响接单。',
+      ];
     case 'ARRIVED':
-      return ['已到达上车点，请核对乘客后点击「接到乘客」开始行程。', '行程全程将记录行驶轨迹。'];
+      return [
+        '已到达上车点，请核对乘客后点击「接到乘客」开始行程。',
+        '行程全程将记录行驶轨迹。',
+      ];
     default:
       return [
         '请驶往乘客上车点，到达后点击「到达上车点」。',
@@ -170,6 +177,7 @@ async function loadRoute() {
       originLat: position.current.lat,
       destLng: target.lng,
       destLat: target.lat,
+      ...routeOptions.value,
     });
     if (version === routeVersion) polyline.value = route.polyline;
   } catch {
@@ -183,17 +191,10 @@ async function loadRoute() {
 onMounted(() => {
   void loadRoute();
   // 城市名称只用于展示，获取失败仍保留原始城市编号和设置入口。
-  void get<CityView[]>('/api/cities')
-    .catch(() => [])
-    .then((list) => {
-      cities.value = list ?? [];
-    });
+  void get<CityView[]>('/api/cities').catch(() => []).then(list => { cities.value = list ?? []; });
 });
 
-watch(
-  () => [targetPoint.value?.lng, targetPoint.value?.lat, position.located].join(','),
-  () => void loadRoute(),
-);
+watch(() => [targetPoint.value?.lng, targetPoint.value?.lat, position.located,routeOptions.value.strategy].join(','), () => void loadRoute());
 
 async function onPrimary() {
   const action = workbench.primaryAction;
@@ -203,6 +204,7 @@ async function onPrimary() {
     toast('订单已完成', 'success');
   }
 }
+
 </script>
 
 <template>
@@ -210,13 +212,7 @@ async function onPrimary() {
     <MapCanvas
       v-if="position.current || targetPoint"
       class="map"
-      :center="
-        position.current
-          ? [position.current.lng, position.current.lat]
-          : targetPoint
-            ? [targetPoint.lng, targetPoint.lat]
-            : undefined
-      "
+      :center="position.current ? [position.current.lng, position.current.lat] : targetPoint ? [targetPoint.lng, targetPoint.lat] : undefined"
       :zoom="15"
       :markers="markers"
       :polyline="position.simulation?.active ? position.simulation.line : polyline"
@@ -251,29 +247,16 @@ async function onPrimary() {
           <span>退款 ¥{{ (workbench.statistics.todayRefundFen / 100).toFixed(2) }}</span>
           <strong>净收入 ¥{{ (workbench.statistics.todayNetFen / 100).toFixed(2) }}</strong>
         </div>
-        <p v-if="driverNote" class="muted vehicle" :class="{ blocked: !workbench.eligibility?.eligible }">{{
-          driverNote
-        }}</p>
-        <a v-if="integrated && !workbench.eligibility?.eligible" href="/drivers-docs.html" class="locate"
-          >查看与提交司机资质</a
-        >
-        <button
-          class="row city"
-          :disabled="workbench.actionPending || position.sending"
-          @click="router.push('/cities')"
-        >
+        <p v-if="driverNote" class="muted vehicle" :class="{ blocked: !workbench.eligibility?.eligible }">{{ driverNote }}</p>
+        <a v-if="integrated && !workbench.eligibility?.eligible" href="/drivers-docs.html" class="locate">查看与提交司机资质</a>
+        <button class="row city" :disabled="workbench.actionPending || position.sending" @click="router.push('/cities')">
           <RhIcon name="pin" :size="16" /> 运营城市
           <b>{{ cityNames || '去设置' }}</b>
           <RhIcon name="chevron" :size="15" />
         </button>
       </div>
       <DevicePosition v-if="!workbench.order" @update="loadRoute" />
-      <button
-        v-if="backgroundLabel"
-        class="row balance"
-        :aria-expanded="showBackground"
-        @click="showBackground = !showBackground"
-      >
+      <button v-if="backgroundLabel" class="row balance" :aria-expanded="showBackground" @click="showBackground = !showBackground">
         {{ backgroundLabel }}<span>{{ showBackground ? '收起' : '查看' }}</span>
       </button>
       <div v-if="showBackground && visibleBills.length" class="background-list">
@@ -295,116 +278,70 @@ async function onPrimary() {
       </p>
       <section class="dock" :class="{ 'dock--active': !!workbench.order }">
         <template v-if="workbench.phase === 'BOOT'">
-          <span role="status" class="muted" :aria-busy="!workbench.lastError">{{
-            workbench.lastError || '正在加载出车信息…'
-          }}</span>
-          <RhButton v-if="workbench.lastError" :loading="workbench.loading" @click="workbench.refresh()"
-            >重新加载</RhButton
-          >
+          <span role="status" class="muted" :aria-busy="!workbench.lastError">{{ workbench.lastError || '正在加载出车信息…' }}</span>
+          <RhButton v-if="workbench.lastError" :loading="workbench.loading" @click="workbench.refresh()">重新加载</RhButton>
         </template>
         <template v-else-if="workbench.phase === 'OFFLINE'">
           <p v-if="workbench.workStatus?.lastCloseReason === 'DISCONNECTED'" role="status">
             连接中断后已自动收车。请检查网络，重新出车并更新定位。
           </p>
-          <p
-            v-else-if="workbench.workStatus?.lastCloseReason === 'SIGNED_OUT' && workbench.eligibility?.eligible"
-            role="status"
-          >
+          <p v-else-if="workbench.workStatus?.lastCloseReason === 'SIGNED_OUT' && workbench.eligibility?.eligible" role="status">
             账号上次已退出运营，请确认工作状态后重新出车。
           </p>
           <p v-else-if="!cityNames" class="muted">请先选择并保存运营城市。</p>
           <p v-else class="muted">出车后请开启定位，接收附近派单。</p>
           <RhButton v-if="!cityNames" @click="router.push('/cities')">设置运营城市</RhButton>
-          <RhButton
-            v-else
-            :disabled="workbench.eligibility?.eligible === false"
-            :loading="workbench.actionPending"
-            @click="workbench.goOnline()"
-          >
+          <RhButton v-else :disabled="workbench.eligibility?.eligible === false" :loading="workbench.actionPending" @click="workbench.goOnline()">
             出车接单 <RhIcon name="arrow" />
           </RhButton>
         </template>
         <template v-else-if="workbench.phase === 'IDLE'">
-          <RhButton
-            type="ghost"
-            :disabled="position.sending"
-            :loading="workbench.actionPending"
-            @click="workbench.goOffline()"
-            >收车</RhButton
-          >
+          <RhButton type="ghost" :disabled="position.sending" :loading="workbench.actionPending" @click="workbench.goOffline()">收车</RhButton>
         </template>
         <!-- 有订单 -->
         <template v-else-if="workbench.order">
           <div class="dock__order">
             <div class="dock__order-head">
               <div>
-                <p class="muted"> 订单 #{{ workbench.order.orderId }} </p>
+                <p class="muted">
+                  订单 #{{ workbench.order.orderId }}
+                </p>
                 <p class="dock__title">
-                  {{
-                    workbench.phase === 'TRIP'
-                      ? '前往目的地'
-                      : workbench.phase === 'ARRIVED'
-                        ? '已到达上车点'
-                        : workbench.phase === 'SETTLE'
-                          ? '等待乘客支付'
-                          : '前往乘客上车点'
-                  }}
+                  {{ workbench.phase === 'TRIP' ? '前往目的地' : workbench.phase === 'ARRIVED' ? '已到达上车点' : workbench.phase === 'SETTLE' ? '等待乘客支付' : '前往乘客上车点' }}
                 </p>
               </div>
               <span class="muted">预估 <RhAmount :fen="orderAmount" size="large" /></span>
             </div>
 
+            <p v-if="wishes">乘客偏好　{{ wishes }}</p>
             <a v-if="integrated" :href="'/journey.html?id=' + workbench.order.orderId">乘客资料与联系</a>
-            <TripMeter
-              v-if="workbench.order.status === 5"
-              :key="workbench.order.orderId"
-              :order-id="workbench.order.orderId"
-            />
+            <TripMeter v-if="workbench.order.status === 5" :key="workbench.order.orderId" :order-id="workbench.order.orderId" />
             <RhStops>
               <template #origin>{{ displayStop(workbench.order.originAddress) || '上车点' }}</template>
               <template #destination>{{ displayStop(workbench.order.destAddress) || '目的地' }}</template>
             </RhStops>
             <p v-if="workbench.order.status === 6 || workbench.order.status === 7" class="muted">已到达终点</p>
             <div v-else class="row">
-              <router-link
-                v-if="workbench.primaryAction && workbench.order.originLng != null"
-                class="details"
-                :to="workbench.phase === 'TRIP' ? '/trip/onboard' : '/trip/pickup'"
-              >
-                {{ workbench.phase === 'TRIP' ? '查看行程与导航' : '打开接驾导航' }}
-                <RhIcon name="chevron" :size="14" />
+              <router-link v-if="workbench.primaryAction && workbench.order.originLng != null" class="details" :to="workbench.phase === 'TRIP' ? '/trip/onboard' : '/trip/pickup'">
+                {{ workbench.phase === 'TRIP' ? '查看行程与导航' : '打开接驾导航' }} <RhIcon name="chevron" :size="14" />
               </router-link>
               <p v-else-if="workbench.order.originLng == null" class="muted">订单缺少路线坐标，请联系管理员核对。</p>
-              <button
-                v-if="workbench.order.status < 5"
-                class="cancel"
-                :disabled="workbench.actionPending || position.sending"
-                @click="workbench.cancelCurrent()"
-                >取消订单</button
-              >
+              <button v-if="workbench.order.status < 5" class="cancel" :disabled="workbench.actionPending || position.sending" @click="workbench.cancelCurrent()">取消订单</button>
             </div>
           </div>
 
           <div class="order-progress">
             <p class="block-title">行程进度</p>
             <ol>
-              <li
-                v-for="(step, i) in orderSteps"
-                :key="step"
-                :class="{ done: i < orderStepIndex, current: i === orderStepIndex }"
-              >
+              <li v-for="(step, i) in orderSteps" :key="step" :class="{ done: i < orderStepIndex, current: i === orderStepIndex }">
                 <span class="dot"><RhIcon v-if="i < orderStepIndex" name="check" :size="12" /></span>
                 <span>{{ step }}</span>
               </li>
             </ol>
           </div>
           <div v-if="!position.simulation || workbench.phase !== 'TRIP'" class="order-tips">
-            <p class="block-title"
-              ><RhIcon name="shield" :size="15" /> {{ workbench.phase === 'TRIP' ? '行程提示' : '接驾提示' }}</p
-            >
-            <ul
-              ><li v-for="tip in orderTips" :key="tip">{{ tip }}</li></ul
-            >
+            <p class="block-title"><RhIcon name="shield" :size="15" /> {{ workbench.phase === 'TRIP' ? '行程提示' : '接驾提示' }}</p>
+            <ul><li v-for="tip in orderTips" :key="tip">{{ tip }}</li></ul>
           </div>
 
           <DevicePosition @update="loadRoute" />
@@ -432,20 +369,17 @@ async function onPrimary() {
         <p v-if="routeLoading" class="muted dock__hint">路线规划中…</p>
       </section>
     </section>
+
   </div>
 </template>
 
 <style scoped>
-.heading .title,
-.locate,
-.details {
+.heading .title, .locate, .details {
   display: flex;
   align-items: center;
   gap: 6px;
 }
-.locate,
-.details,
-.balance {
+.locate, .details, .balance {
   color: var(--rh-primary-press);
   font-size: 13px;
   text-decoration: none;
@@ -455,34 +389,12 @@ async function onPrimary() {
   padding: 18px 18px 0;
   border-radius: var(--rh-radius-m);
 }
-.summary strong {
-  display: block;
-  font-size: 22px;
-  margin-top: 5px;
-  font-variant-numeric: tabular-nums;
-}
-.daily,
-.vehicle {
-  margin-top: 10px;
-  font-size: 13px;
-  flex-wrap: wrap;
-}
-.summary .vehicle {
-  margin-top: 8px;
-  color: var(--rh-text-2);
-}
-.summary .blocked {
-  color: var(--rh-primary-press);
-}
-.cancel {
-  font-size: 13px;
-  padding: 8px 0;
-  color: var(--rh-text-2);
-}
-.background-list a {
-  color: inherit;
-  text-underline-offset: 3px;
-}
+.summary strong { display: block; font-size: 22px; margin-top: 5px; font-variant-numeric: tabular-nums; }
+.daily, .vehicle { margin-top: 10px; font-size: 13px; flex-wrap: wrap; }
+.summary .vehicle { margin-top: 8px; color: var(--rh-text-2); }
+.summary .blocked { color: var(--rh-primary-press); }
+.cancel { font-size: 13px; padding: 8px 0; color: var(--rh-text-2); }
+.background-list a { color: inherit; text-underline-offset: 3px; }
 .city {
   width: 100%;
   margin-top: 16px;
@@ -490,33 +402,13 @@ async function onPrimary() {
   border-top: 1px dashed var(--rh-text-4);
   font-size: 13px;
 }
-.city b {
-  margin-left: auto;
-  max-width: 55%;
-}
-.background-list {
-  display: grid;
-  gap: 14px;
-}
-.background-list > div {
-  border-block-start: 1px solid var(--rh-line);
-  padding-top: 14px;
-}
-.balance {
-  min-height: 40px;
-  background: var(--rh-primary-weak);
-  padding: 8px 12px;
-  border-radius: 9px;
-}
-.background-list .row {
-  font-size: 13px;
-  margin-bottom: 8px;
-}
-.background-list .row > :first-child {
-  flex: 1;
-}
-.dock,
-.dock__order {
+.city b { margin-left: auto; max-width: 55%; }
+.background-list { display: grid; gap: 14px; }
+.background-list > div { border-block-start: 1px solid var(--rh-line); padding-top: 14px; }
+.balance { min-height: 40px; background: var(--rh-primary-weak); padding: 8px 12px; border-radius: 9px; }
+.background-list .row { font-size: 13px; margin-bottom: 8px; }
+.background-list .row > :first-child { flex: 1; }
+.dock, .dock__order {
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -524,9 +416,7 @@ async function onPrimary() {
 .dock {
   margin-top: auto;
 }
-.dock--active {
-  margin-top: 0;
-}
+.dock--active { margin-top: 0; }
 .dock--active .dock__order {
   padding: 14px;
   border: 1px solid var(--rh-line);
@@ -541,8 +431,7 @@ async function onPrimary() {
   font-weight: 600;
   color: var(--rh-text-2);
 }
-.order-progress,
-.order-tips {
+.order-progress, .order-tips {
   padding: 12px 14px;
   background: var(--rh-bg-page);
   border: 1px solid var(--rh-line);
@@ -557,12 +446,7 @@ async function onPrimary() {
   flex-wrap: wrap;
   gap: 8px 14px;
 }
-.order-progress li {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--rh-text-2);
-}
+.order-progress li { display: flex; align-items: center; gap: 5px; color: var(--rh-text-2); }
 .order-progress .dot {
   width: 18px;
   height: 18px;
@@ -572,39 +456,16 @@ async function onPrimary() {
   border: 1px solid var(--rh-line);
   background: #fff;
 }
-.order-progress li.done {
-  color: var(--rh-text-1);
-}
-.order-progress li.done .dot {
-  background: var(--rh-success);
-  border-color: var(--rh-success);
-  color: #fff;
-}
-.order-progress li.current {
-  color: var(--rh-primary-press);
-  font-weight: 600;
-}
-.order-progress li.current .dot {
-  background: var(--rh-primary-weak);
-  border-color: var(--rh-primary);
-}
-.order-tips ul {
-  margin: 0;
-  padding-left: 18px;
-  display: grid;
-  gap: 6px;
-  color: var(--rh-text-2);
-  line-height: 1.6;
-}
+.order-progress li.done { color: var(--rh-text-1); }
+.order-progress li.done .dot { background: var(--rh-success); border-color: var(--rh-success); color: #fff; }
+.order-progress li.current { color: var(--rh-primary-press); font-weight: 600; }
+.order-progress li.current .dot { background: var(--rh-primary-weak); border-color: var(--rh-primary); }
+.order-tips ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; color: var(--rh-text-2); line-height: 1.6; }
 .dock__order-head {
   display: flex;
   align-items: center;
   gap: 10px;
   justify-content: space-between;
 }
-.dock__title {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 600;
-}
+.dock__title { margin: 0; font-size: 16px; font-weight: 600; }
 </style>

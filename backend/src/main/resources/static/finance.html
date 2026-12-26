@@ -153,7 +153,12 @@
             <a id="walletAction" hidden></a>
             <button id="refresh" class="secondary">刷新余额与流水</button>
           </div>
-          <dl id="balance"></dl>
+          <div class="wallet-hero">
+            <button type="button" id="privacyToggle" aria-label="隐藏余额" title="隐藏余额" aria-pressed="false">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12Q12 -2 22 12Q12 26 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M3 3L21 21"/></svg>
+            </button>
+            <dl id="balance"></dl>
+          </div>
         </article>
         <article id="driverSplits" hidden>
           <div class="section-title"

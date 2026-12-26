@@ -1,0 +1,76 @@
+.account-page [hidden]{display:none!important}
+#workspace.account-page .account-columns article:not([hidden]){padding-top:0;border:0;min-width:0}
+#workspace.account-page .account-columns{max-width:740px}
+.account-page .ink-link,.account-page .ink-link:hover{padding:0;background:transparent;color:#a53424;border:0;box-shadow:none;min-height:32px;font-size:14px;font-weight:550;width:auto}
+.account-page #copyId{color:#385262;font-size:13px}
+#tenure,#motto{font-size:13px;margin-top:4px;overflow-wrap:anywhere;line-height:1.6}
+#motto:empty{display:none}
+.account-page .personal-strip,.metric-grid{display:grid;grid-template-columns:repeat(3,1fr) auto;align-items:center;gap:12px;padding:22px 5%;border-bottom:1px solid var(--line);text-decoration:none}
+.personal-strip strong,.metric-grid strong{display:block;color:#243f50;font-size:22px;font-weight:650;letter-spacing:-.5px;font-variant-numeric:tabular-nums}
+.personal-strip div span,.metric-grid span,.setting-row small,.subnav-label{display:block;color:#657482;font-size:13px;margin-top:5px}
+.personal-strip>span{color:#ab3826;font-size:14px}
+.account-page .metric-grid{grid-template-columns:repeat(3,1fr);padding:20px;background:#faf7f0;border:0;gap:22px}
+.account-page .settings-nav{overflow:auto;max-height:88vh}
+.subnav-label{padding:10px 20px;border-top:1px solid var(--line)}
+.account-page .account-columns :is(form,label,select,input){min-width:0}
+.account-page .account-columns label{font-size:14px;color:#334b58;font-weight:550}
+.account-page .account-columns label :is(input,select):not([type=checkbox]){display:block;width:100%;margin:7px 0 0;min-height:44px;padding:10px 12px;border:1px solid #d9dddc;border-radius:8px;background:#fff;color:#243f50;font:inherit}
+#personalForm,#emergencyForm{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;margin-top:22px}
+#emergencyForm{grid-template-columns:1fr 1fr}
+#emergencyForm>div,.full-row{grid-column:1/-1}
+.account-page .account-columns :is(#personalForm,#privacyForm,#emergencyForm,#preferredPayment,#bindEmail) button{width:auto}
+.portrait-library,#portraits,.security-line,.setting-row{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.portrait-library,.security-line{padding:15px 0;margin-bottom:20px;border-bottom:1px solid var(--line);font-size:14px}
+.portrait-library{padding-top:0}
+#portraits{gap:10px}
+#portraits img{display:block;width:48px;height:48px;border-radius:50%;object-fit:cover;transition:transform .2s}
+#portraits button:is(:focus,:hover) img{transform:translateY(-3px);outline:2px solid #bd482d;outline-offset:2px}
+.security-line{margin-top:22px;justify-content:space-between;border-top:1px solid var(--line);border-bottom:0}
+.setting-row{padding:18px 0;border-bottom:1px solid var(--line);font-size:14px;overflow-wrap:anywhere}
+.setting-row>div{flex:1;min-width:140px}
+.setting-row small{line-height:1.6}
+.account-page .setting-row a,.account-page .add-place,.security-line a{color:#a53424}
+.add-place,#leaveOthers,.preview-card,#driverDocumentsLink,.account-page #preferredPayment{display:inline-block;margin-top:22px}
+.preview-card{width:100%;background:#faf7f0;padding:18px}
+.preview-card summary{cursor:pointer;font-weight:600}
+.account-page .choice-list{display:grid;gap:12px}
+.account-page .choice-list label{display:flex;align-items:center;gap:12px;cursor:pointer;min-height:42px}
+.account-page .choice-list input{min-height:18px;width:18px;height:18px;accent-color:#bd472e;margin:0}
+#preferredPayment,#bindEmail,#preferenceForm,#privacyForm{display:grid;gap:18px;justify-items:start}
+#preferredPayment label,#bindEmail label,#preferenceForm label,#riderOptions,#driverOptions{width:100%}
+#preferredPayment{border-top:1px solid var(--line);padding-top:22px}
+#driverOptions>a{display:inline-block;margin-top:16px}
+#insights h3,#devices h3{font-size:16px;margin-top:28px}
+.trip-trend{display:flex;justify-content:space-around;align-items:end;background:repeating-linear-gradient(0deg,#eae7e1 0 1px,transparent 1px 35px);padding:10px 0}
+.trip-trend>div{display:grid;justify-items:center;gap:8px;color:#49626f;font-size:13px}
+.trip-trend i{width:clamp(14px,4vw,42px);background:linear-gradient(#bf4329,#ebb080);border-radius:5px 5px 0 0}
+.personal-map{height:270px;background:#f5f3ed}
+.account-page form span[role=status]{color:#1d7157;font-size:14px}
+#centerError{color:#a53424}
+@media(max-width:800px){
+.account-page .settings-nav{max-height:none;flex-direction:row;white-space:nowrap}
+.subnav-label{display:none}
+.account-page .personal-strip{padding:18px 2%;grid-template-columns:repeat(3,1fr);gap:6px}
+.personal-strip>span{display:none}
+.personal-strip strong,.metric-grid strong{font-size:16px}
+#personalForm,#emergencyForm,.account-page .metric-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+#personalForm label:nth-child(3){grid-column:1/-1}
+.portrait-library{gap:10px}
+#portraits img{width:38px;height:38px}
+.setting-row>div{flex-basis:100%}
+.account-page .account-caption{max-width:65%}
+.account-page .account-landscape{padding-inline:16px}
+.account-page .portrait-editor{width:74px;height:74px}
+.account-page .account-landscape:before{opacity:.45}
+}
+
+#placeEditor{max-width:min(620px,94vw);width:100%;max-height:90vh;padding:24px;border:0;border-radius:16px;color:#243f50}
+#placeEditor::backdrop{background:#162c3c70}
+#placeEditor input,#placeEditor select{width:100%;min-width:0;display:block;margin:6px 0}
+#placeSearch{display:grid;grid-template-columns:1fr 2fr auto;align-items:end;gap:8px}
+#placeSearch button{width:auto;margin-bottom:6px}
+#placeMatches{display:grid;max-height:135px;overflow:auto}
+#placeMatches button{text-align:left}
+#placeMap{height:210px;margin:12px 0}
+#placeHint,#mailNote{font-size:14px;color:#884421}
+#placeEditorForm button{width:auto}

@@ -1,38 +1,45 @@
 <!doctype html>
 <html lang="zh-CN">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>运营概览 - 行间</title>
-    <link rel="stylesheet" href="/app.css?v=20261221b" />
-    <link rel="stylesheet" href="/desk.css?v=20261221b" />
-  </head>
-  <body>
-    <header id="appHeader" hidden></header>
-    <main class="container">
-      <div id="notice" role="status"></div>
-      <section id="workspace" class="desk" hidden>
-        <div class="strip"
-          ><h1>今日运营</h1
-          ><div class="actions"><span class="muted" id="asOf"></span><button id="refresh">刷新</button></div></div
-        >
-        <div class="cards" id="metrics"></div>
-        <article>
-          <div class="strip"><h2>服务运行</h2><span class="muted">显示最近 5 分钟的数据，每 30 秒刷新一次</span></div>
-          <div id="runtime" aria-live="polite">正在查询运行数据…</div>
-        </article>
-        <article>
-          <div class="strip"><h2>待处理问题</h2><a href="/finance.html#reconciliation">资金对账 →</a></div>
-          <div id="issues"></div><div id="issuePager" class="actions"></div>
-        </article>
-        <article>
-          <div class="strip"><h2>行程预警</h2><a href="/admin/dispatch/monitor">派单监控 →</a></div>
-          <p class="muted">等待接单超过 5 分钟，或到达后超过 30 分钟仍未结算、支付。预警不会自动取消订单。</p>
-          <div id="alerts"></div><div id="alertPager" class="actions"></div>
-        </article>
-      </section>
-    </main>
-    <script src="/ui.js?v=20261221b"></script>
-    <script src="/desk.js?v=20261221b"></script>
-    <script src="/operations.js?v=20261221b"></script> </body
-></html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>运营概览 - 行间</title>
+  <link rel="stylesheet" href="/app.css?v=20261221b">
+  <link rel="stylesheet" href="/desk.css?v=20261221b">
+  <link rel="stylesheet" href="/operations.css">
+</head>
+<body>
+<header id="appHeader" hidden></header>
+<main class="container">
+  <div id="notice" role="status"></div>
+  <section id="workspace" class="desk" hidden>
+
+    <div class="strip"><h1>今日运营</h1><div class="actions"><span class="muted" id="asOf"></span><button id="refresh">刷新</button></div></div>
+    <div id="metrics" class="ledger"></div>
+    <p class="muted">按北京时间统计。下单量含取消单，成交额按支付入账日计算，平台净收入已扣除平台承担的退款。</p>
+    <div class="console-grid">
+      <article><h2>待办清单</h2><div id="queue"></div></article>
+      <article><div class="strip"><h2>实时供需</h2><a href="/admin/dispatch/monitor">派单监控 →</a></div>
+        <div id="supply"></div><p class="muted">空闲司机仍需匹配城市、车型和接驾距离。订单包含跨日未结束的记录。</p></article>
+    </div>
+    <article><div class="strip"><h2>近七天成交额</h2><a href="/finance.html">资金明细 →</a></div>
+      <div id="trend"></div></article>
+    <article id="caseList">
+      <div class="strip"><h2>待处理问题</h2><a href="/finance.html#reconciliation">资金对账 →</a></div>
+      <div id="issues"></div><div id="issuePager" class="actions"></div>
+    </article>
+    <article id="warningList">
+      <div class="strip"><h2>行程预警</h2><a href="/history.html?status=WAITING">查看等待接单 →</a></div>
+      <p class="muted">等待接单满 5 分钟，或待结算、待支付状态满 30 分钟。预警不会自动取消订单。</p>
+      <div id="alerts"></div><div id="alertPager" class="actions"></div>
+    </article>
+    <details id="health"><summary>服务运行　<span id="signal">正在读取</span></summary>
+      <p class="muted">最近 5 分钟的接口访问包含页面自动查询。耗时达到 2 秒计为慢请求，拒绝访问包括登录失效和权限不足。</p>
+      <div id="runtime"></div>
+    </details>
+  </section>
+</main>
+<script src="/ui.js?v=20261221b"></script>
+<script src="/desk.js?v=20261221b"></script>
+<script src="/operations.js?v=ops2"></script>
+</body></html>

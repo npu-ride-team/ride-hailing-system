@@ -3,25 +3,45 @@ const { get, note, validate } = fields;
 async function setup() {
   const [user, profile] = await Promise.all([ui.api('/auth/me'), ui.api('/identity')]);
   await ui.identity(user, profile);
-  get('currentPhone').textContent = profile.phone || '未绑定';
+  get('currentPhone').textContent = profile.phone?.replace(/^(\d{3})\d{4}/,'$1****') || '未绑定';
   if (profile.phone) get('phoneTitle').textContent = '更换手机号';
   setupPhone(true);
   setupAvatar();
   if (user.role === 'DRIVER') await setupDriverDocs();
   if (user.role === 'ADMIN') {
     get('contacts').hidden = false;
+    get('contactJump').hidden = false;
     get('realName').value = profile.name || '';
     get('email').value = profile.email || '';
-    get('contactForm').onsubmit = (e) =>
-      submit(e, async () => {
-        await ui.api('/identity/admin-contact', 'PUT', {
-          name: get('realName').value.trim(),
-          email: get('email').value.trim(),
-        });
-        ui.notice('联系方式已更新');
-      });
+    for(const id of ['realName','email']) get(id).defaultValue=get(id).value;
+    get('contactForm').onsubmit = (e) => submit(e, async () => {
+      const name=get('realName').value.trim(), email=get('email').value.trim();
+      if(!name) throw Error('请填写管理员姓名');
+      await ui.api('/identity/admin-contact', 'PUT', { name, email });
+      for(const [id,value] of [['realName',name],['email',email]]) {
+        get(id).value=value;
+        get(id).defaultValue=value;
+      }
+      ui.notice('联系方式已更新');
+    });
   }
-  get('username').textContent = user.username;
+  get('username').textContent = user.nickname || user.username;
+  setupPersonal(user,profile);
+  get('initial').textContent = Array.from(user.username)[0].toUpperCase();
+  const sections = [...document.querySelectorAll('.settings-nav a')];
+  const highlight = () => {
+    const visible = sections.filter(a=>!a.hidden);
+    const active = visible.find(a=>a.hash===location.hash) || visible[0];
+    for(const a of sections) {
+      const panel=get(a.hash.slice(1)).closest('article');
+      panel.hidden=a!==active;
+      if(a===active) a.setAttribute('aria-current','location');
+      else a.removeAttribute('aria-current');
+    }
+    if(location.hash && active.hash===location.hash) active.scrollIntoView({block:'nearest',inline:'nearest'});
+  };
+  window.addEventListener('hashchange',()=>{ui.notice('');highlight()});
+  requestAnimationFrame(highlight);
   get('identifier').textContent = '#' + user.id;
   get('roleName').textContent = ui.roles[user.role];
   const nickname = get('nickname');
@@ -46,13 +66,8 @@ async function setup() {
       currentPassword: !profile.hasPassword || current.value.trim() ? '' : '请输入原密码',
       newPassword:
         fields.password(next.value, min) ||
-        (user.role === 'ADMIN' &&
-        (next.value.length > 20 ||
-          !/[a-zA-Z]/.test(next.value) ||
-          !/\d/.test(next.value) ||
-          !/[^a-zA-Z0-9\s]/.test(next.value))
-          ? get('passwordHint').textContent
-          : '') ||
+        (user.role === 'ADMIN' && (next.value.length > 20 || !/[a-zA-Z]/.test(next.value) ||
+          !/\d/.test(next.value) || !/[^a-zA-Z0-9\s]/.test(next.value)) ? get('passwordHint').textContent : '') ||
         (current.value === next.value ? '新密码不能与原密码相同' : ''),
       confirmPassword: fields.confirm(confirmInput.value, next.value),
     };
@@ -70,6 +85,7 @@ async function setup() {
       const updated = await ui.api('/auth/profile', 'PUT', { nickname: nickname.value.trim() });
       ui.identity(updated);
       nickname.value = updated.nickname;
+      get('username').textContent = updated.nickname || user.username;
       note('nickname', '昵称已保存', 'ok');
     });
   get('passwordForm').onsubmit = (e) =>
@@ -87,19 +103,13 @@ async function setup() {
 
 async function setupDriverDocs() {
   get('driverDocs').hidden = false;
+  get('docsJump').hidden = false;
   const info = await ui.api('/driver/eligibility').catch(() => null);
   if (!info) return;
-  const labels = {
-    DRAFT: '待提交',
-    PENDING: '待审核',
-    APPROVED: '已通过',
-    REJECTED: '已驳回',
-    LEGACY: '历史已审核',
-    EXPIRED: '已过期',
-  };
+  const labels = { DRAFT: '待提交', PENDING: '待审核', APPROVED: '已通过', REJECTED: '已驳回', LEGACY: '历史已审核', EXPIRED: '已过期' };
   const state = info.reviewState || (info.approved ? 'APPROVED' : 'DRAFT');
   const badge = get('driverReviewState');
-  badge.textContent = info.disabled ? '已暂停运营' : labels[state] || state;
+  badge.textContent = info.disabled ? '已暂停运营' : (labels[state] || state);
   badge.dataset.state = info.disabled ? 'DISABLED' : state;
   const hint = get('driverDocsHint');
   const vehicle = get('driverVehicle');
@@ -122,15 +132,12 @@ async function setupDriverDocs() {
   const types = { ECONOMY: '经济型', STANDARD: '标准型', PREMIUM: '舒适型' };
   if (info.plateNo) {
     vehicle.hidden = false;
-    vehicle.textContent =
-      '当前车辆：' + info.plateNo + (info.vehicleType ? '　' + (types[info.vehicleType] || info.vehicleType) : '');
+    vehicle.textContent = '当前车辆：' + info.plateNo +
+      (info.vehicleType ? '　' + (types[info.vehicleType] || info.vehicleType) : '');
   }
-  link.textContent =
-    state === 'PENDING'
-      ? '查看审核进度 →'
-      : state === 'APPROVED' || state === 'LEGACY'
-        ? '查看证件信息 →'
-        : '去提交证件资料 →';
+  link.textContent = state === 'PENDING' ? '查看审核进度 →'
+    : (state === 'APPROVED' || state === 'LEGACY') ? '查看证件信息 →'
+    : '去提交证件资料 →';
 }
 
 async function submit(event, save) {

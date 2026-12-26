@@ -2,19 +2,12 @@ import { computed, nextTick, onUnmounted, ref, watch } from 'vue';
 import { get, humanize } from '@rh/api';
 import type { LocateResult } from '@rh/map';
 import type { PlaceItem, RouteInfo } from './useBooking';
-import {
-  checkStops,
-  isAmapRoute,
-  locationMessages,
-  locationProblem,
-  locationTtl,
-  validCoordinates,
-  validPlace,
-} from './places';
+import { checkStops, isAmapRoute, locationMessages, locationProblem, locationTtl, validCoordinates, validPlace } from './places';
 
 const emptyStart = (): PlaceItem => ({ name: '', address: '', lat: '', lng: '' });
 
 export function useMapTrip(locate: () => Promise<LocateResult>) {
+  const routeMode=ref('0');
   const origin = ref<PlaceItem>(emptyStart());
   const destination = ref<PlaceItem | null>(null);
   const hasOrigin = computed(() => validPlace(origin.value));
@@ -65,10 +58,9 @@ export function useMapTrip(locate: () => Promise<LocateResult>) {
     try {
       checkStops(origin.value, dest);
       const route = await get<RouteInfo>('/api/route', {
-        originLng: Number(origin.value.lng),
-        originLat: Number(origin.value.lat),
-        destLng: Number(dest.lng),
-        destLat: Number(dest.lat),
+        originLng: Number(origin.value.lng), originLat: Number(origin.value.lat),
+        destLng: Number(dest.lng), destLat: Number(dest.lat),
+        ...(routeMode.value==='0'?{}:{strategy:routeMode.value}),
       });
       if (attempt !== routeAttempt) return;
       if (!isAmapRoute(route)) throw Error('未取得有效高德路线，请检查地图服务并选择相距 0.1 至 200 公里的地点。');
@@ -108,14 +100,7 @@ export function useMapTrip(locate: () => Promise<LocateResult>) {
         return;
       }
       if (destination.value?.locatedAt != null) destination.value = null;
-      origin.value = {
-        lng: String(lng),
-        lat: String(lat),
-        name: '我的位置',
-        address: '',
-        locatedAt: timestamp,
-        accuracy,
-      };
+      origin.value = { lng: String(lng), lat: String(lat), name: '我的位置', address: '', locatedAt: timestamp, accuracy };
       window.clearTimeout(expires);
       expires = window.setTimeout(expireLocation, Math.max(0, timestamp + locationTtl - Date.now()));
       void planRoute();
@@ -133,9 +118,7 @@ export function useMapTrip(locate: () => Promise<LocateResult>) {
     searchHint.value = '';
   }
   watch(keyword, clearResults, { flush: 'sync' });
-  watch(sheetVisible, (open) => {
-    if (!open) clearResults();
-  });
+  watch(sheetVisible, open => { if (!open) clearResults(); });
 
   async function openSearch(start: boolean) {
     editingOrigin.value = start;
@@ -154,8 +137,7 @@ export function useMapTrip(locate: () => Promise<LocateResult>) {
     searching.value = true;
     try {
       const places = await get<PlaceItem[]>('/api/address/search', {
-        keyword: query,
-        cityCode: cityName || undefined,
+        keyword: query, cityCode: cityName || undefined,
         ...(hasOrigin.value ? { lng: center.value[0], lat: center.value[1] } : {}),
         limit: 20,
       });
@@ -173,12 +155,8 @@ export function useMapTrip(locate: () => Promise<LocateResult>) {
     const start = editingOrigin.value ? place : origin.value;
     const end = editingOrigin.value ? destination.value : place;
     if (validPlace(start) && end) {
-      try {
-        checkStops(start, end);
-      } catch (e) {
-        searchHint.value = humanize(e);
-        return;
-      }
+      try { checkStops(start, end); }
+      catch (e) { searchHint.value = humanize(e); return; }
     }
     if (editingOrigin.value) {
       cancelLocate();
@@ -216,30 +194,7 @@ export function useMapTrip(locate: () => Promise<LocateResult>) {
 
   onUnmounted(resetMap);
 
-  return {
-    origin,
-    destination,
-    hasOrigin,
-    center,
-    routeInfo,
-    routing,
-    locating,
-    locationHint,
-    routeHint,
-    editingOrigin,
-    keyword,
-    searchInput,
-    results,
-    searching,
-    searchHint,
-    sheetVisible,
-    resetMap,
-    relocate,
-    openSearch,
-    search,
-    pick,
-    swapStops,
-    planRoute,
-    clearDestination,
-  };
+  return { origin, destination, hasOrigin, center, routeInfo, routing, locating, locationHint, routeHint,
+    editingOrigin, keyword, searchInput, results, searching, searchHint, sheetVisible,
+    routeMode, resetMap, relocate, openSearch, search, pick, swapStops, planRoute, clearDestination };
 }
