@@ -6,17 +6,13 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.time.ZoneId;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
-import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-
-import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.PastOrPresent;
-import jakarta.validation.constraints.Pattern;
-import jakarta.validation.constraints.Size;
+import java.util.Set;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,11 +25,15 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.fasterxml.jackson.databind.JsonNode;
+
 import static cn.npu.ride.ApiError.require;
 
 @RestController
 @RequestMapping("/api/personal")
 public class PersonalCenter {
+    private static final Set<String> WISHES = Set.of("安静乘车", "希望开空调", "行李较多", "需要后备箱");
+
     private final JdbcTemplate db;
     private final AuthService auth;
     private final Clock clock;
@@ -42,14 +42,6 @@ public class PersonalCenter {
         this.db = db;
         this.auth = auth;
         this.clock = clock;
-    }
-
-    public record Settings(@NotNull @Pattern(regexp = "|男|女|不公开") String gender, @PastOrPresent LocalDate birthday,
-        @NotNull @Size(max = 20) String homeCity, @NotNull @Size(max = 50) String signature,
-        @NotNull @Pattern(regexp = "|ECONOMY|STANDARD|PREMIUM") String carType,
-        @NotNull @Size(max = 4) List<@NotNull @Pattern(regexp = "安静乘车|希望开空调|行李较多|需要后备箱") String> wishes,
-        String nickname, boolean voiceAlert, boolean soundAlert, @Pattern(regexp = "0|13|12") String routeMode,
-        @Pattern(regexp = "NEAR|RECENT") String orderSort) {
     }
 
     @GetMapping
@@ -82,30 +74,121 @@ public class PersonalCenter {
 
     @PutMapping
     @Transactional
-    public Object save(@RequestHeader("Authorization") String token, @Valid @RequestBody Settings s) {
+    public Object save(@RequestHeader("Authorization") String token, @RequestBody JsonNode body) {
         var user = auth.user(token);
         boolean rider = "PASSENGER".equals(user.role());
         require(!"ADMIN".equals(user.role()), 403, "管理员请使用联系方式设置");
-        require(rider ? !s.voiceAlert() && !s.soundAlert() : s.wishes().isEmpty() && s.carType().isEmpty(), 400,
-            "偏好与账号身份不符");
-        require(s.signature().codePoints().noneMatch(Character::isISOControl), 400, "签名不能包含控制字符");
-        db.queryForObject("SELECT id FROM ride_users WHERE id=? FOR UPDATE", Long.class, user.id());
-        require(s.homeCity().isEmpty()
-            || !db.queryForList("SELECT code FROM fare_cities WHERE code=? AND enabled=TRUE", s.homeCity()).isEmpty(),
-            400, "请选择已开通的城市");
-        if (s.nickname() != null && !s.nickname().equals(user.nickname())) {
-            auth.updateNickname(user, s.nickname());
+        boolean legacy = !body.has("section");
+        String section = body.path("section").textValue();
+        boolean basic = legacy || "BASIC".equals(section);
+        boolean preferences = legacy || "PREFERENCES".equals(section);
+        require(body.isObject() && (basic || preferences), 400, "请选择要保存的资料或偏好");
+
+        // Parse only the selected form. An omitted field must be distinguishable from an explicit reset.
+        var changes = new LinkedHashMap<String, Object>();
+        if (basic) {
+            basicChanges(body, legacy, changes);
         }
-        db.update("DELETE FROM ride_personal WHERE user_id=?", user.id());
-        db.update(
-            """
-                INSERT INTO ride_personal(user_id,gender,birthday,home_city,signature,car_type,wishes,voice_alert,sound_alert,route_mode,order_sort)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?)
-                """,
-            user.id(), s.gender(), s.birthday(), s.homeCity(), s.signature().strip(), s.carType(),
-            String.join("、", new LinkedHashSet<>(s.wishes())), s.voiceAlert(), s.soundAlert(), s.routeMode(),
-            s.orderSort());
+        if (preferences) {
+            preferenceChanges(body, legacy, rider, changes);
+        }
+        boolean nickname = basic && body.hasNonNull("nickname");
+        require(nickname || !changes.isEmpty(), 400, "请填写要保存的内容");
+        db.queryForObject("SELECT id FROM ride_users WHERE id=? FOR UPDATE", Long.class, user.id());
+        if (changes.get("home_city") instanceof String city && !city.isEmpty()) {
+            require(!db.queryForList("SELECT code FROM fare_cities WHERE code=? AND enabled=TRUE", city).isEmpty(), 400,
+                "请选择已开通的城市");
+        }
+        if (nickname) {
+            String name = text(body, "nickname");
+            if (!name.equals(user.nickname())) {
+                auth.updateNickname(user, name);
+            }
+        }
+        if (!changes.isEmpty()) {
+            db.update("INSERT INTO ride_personal(user_id) VALUES (?) ON DUPLICATE KEY UPDATE user_id=user_id",
+                user.id());
+            // Column names are fixed by the two parsers below. All user values are bound parameters.
+            String assignments = String.join("=?,", changes.keySet()) + "=?";
+            var args = new ArrayList<>(changes.values());
+            args.add(user.id());
+            db.update("UPDATE ride_personal SET " + assignments + " WHERE user_id=?", args.toArray());
+        }
         return Map.of("saved", true);
+    }
+
+    private static String text(JsonNode body, String key) {
+        require(body.path(key).isTextual(), 400, "请检查资料或偏好的填写格式");
+        return body.get(key).textValue();
+    }
+
+    private void basicChanges(JsonNode body, boolean legacy, Map<String, Object> changes) {
+        if (legacy || body.has("gender")) {
+            String gender = text(body, "gender");
+            require(Set.of("", "男", "女", "不公开").contains(gender), 400, "请选择有效的性别选项");
+            changes.put("gender", gender);
+        }
+        if (legacy || body.has("birthday")) {
+            LocalDate date = null;
+            if (body.hasNonNull("birthday") && !(legacy && "".equals(body.get("birthday").textValue()))) {
+                try {
+                    date = LocalDate.parse(text(body, "birthday"));
+                } catch (DateTimeParseException ex) {
+                    throw new ApiError.Failure(400, "请填写有效的出生日期");
+                }
+                require(!date.isAfter(LocalDate.now(clock.withZone(ZoneId.of("Asia/Shanghai")))), 400, "出生日期不能晚于今天");
+            }
+            changes.put("birthday", date);
+        }
+        if (legacy || body.has("homeCity")) {
+            String city = text(body, "homeCity");
+            require(city.length() <= 20, 400, "请选择已开通的城市");
+            changes.put("home_city", city);
+        }
+        if (legacy || body.has("signature")) {
+            String signature = text(body, "signature");
+            require(signature.length() <= 50, 400, "签名最多50个字符");
+            require(signature.codePoints().noneMatch(Character::isISOControl), 400, "签名不能包含控制字符");
+            changes.put("signature", signature.strip());
+        }
+    }
+
+    private static void preferenceChanges(JsonNode body, boolean legacy, boolean rider, Map<String, Object> changes) {
+        if (legacy || body.has("carType")) {
+            String type = text(body, "carType");
+            require(type.isEmpty() || rider && Set.of("ECONOMY", "STANDARD", "PREMIUM").contains(type), 400,
+                "请选择有效的乘客车型偏好");
+            changes.put("car_type", type);
+        }
+        if (legacy || body.has("wishes")) {
+            JsonNode wishes = body.path("wishes");
+            require(wishes.isArray() && wishes.size() <= WISHES.size() && (rider || wishes.isEmpty()), 400, "请检查乘车需求");
+            var selected = new LinkedHashSet<String>();
+            for (var item : wishes) {
+                require(item.isTextual() && WISHES.contains(item.textValue()), 400, "请选择有效的乘车需求");
+                selected.add(item.textValue());
+            }
+            changes.put("wishes", String.join("、", selected));
+        }
+        for (var key : Set.of("voiceAlert", "soundAlert")) {
+            if (legacy || body.has(key)) {
+                require(!body.has(key) || body.get(key).isBoolean(), 400, "请检查接单提醒设置");
+                boolean enabled = body.path(key).asBoolean(false);
+                require(!rider || !enabled, 400, "偏好与账号身份不符");
+                changes.put("voiceAlert".equals(key) ? "voice_alert" : "sound_alert", enabled);
+            }
+        }
+        if (legacy || body.has("routeMode")) {
+            String route = body.hasNonNull("routeMode") ? text(body, "routeMode") : null;
+            require(route == null || Set.of("0", "13", "12").contains(route), 400, "请选择有效的路线偏好");
+            changes.put("route_mode", route);
+        }
+        if (legacy || body.has("orderSort")) {
+            String sort = body.hasNonNull("orderSort") ? text(body, "orderSort") : null;
+            require(sort == null || Set.of("NEAR", "RECENT").contains(sort), 400, "请选择有效的订单排序方式");
+            require(legacy || !rider || sort == null || "NEAR".equals(sort), 400, "偏好与账号身份不符");
+            changes.put("order_sort", sort);
+        }
     }
 
     @GetMapping("/orders/{id}/wishes")

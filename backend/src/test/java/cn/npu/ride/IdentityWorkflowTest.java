@@ -118,6 +118,107 @@ class IdentityWorkflowTest extends CachedRouteTestSupport {
     }
 
     @Test
+    void independentFormsPreserveTheOtherTabsNewerSettings() throws Exception {
+        String rider = token("profile_tabs", "PASSENGER");
+        var old = new HashMap<String, Object>(Map.of("gender", "不公开", "birthday", "2000-02-01", "homeCity", "",
+            "signature", "旧签名", "nickname", "旧昵称", "carType", "STANDARD", "wishes", List.of("安静乘车"), "routeMode", "0"));
+        request(rider, put("/api/personal"), old, 200);
+        var original = request(rider, get("/api/personal"), null, 200).path("profile");
+        assertEquals("旧签名", original.path("signature").asText());
+        assertEquals("STANDARD", original.path("car_type").asText());
+        request(rider, put("/api/personal"), Map.of("section", "BASIC", "signature", "新签名", "nickname", "新昵称"), 200);
+
+        var preferences = new HashMap<>(old);
+        preferences.put("section", "PREFERENCES");
+        preferences.put("carType", "PREMIUM");
+        preferences.put("wishes", List.of("需要后备箱", "需要后备箱"));
+        preferences.put("routeMode", "12");
+        request(rider, put("/api/personal"), preferences, 200);
+        assertEquals("新昵称", auth.user(rider).nickname());
+        var changed = request(rider, get("/api/personal"), null, 200).path("profile");
+        assertEquals("新签名", changed.path("signature").asText());
+        assertEquals("需要后备箱", changed.path("wishes").asText());
+
+        var basic = new HashMap<>(old);
+        basic.put("section", "BASIC");
+        basic.put("signature", "  再次更新  ");
+        basic.put("nickname", "新昵称");
+        request(rider, put("/api/personal"), basic, 200);
+        var saved = request(rider, get("/api/personal"), null, 200).path("profile");
+        assertEquals("再次更新", saved.path("signature").asText());
+        assertEquals("PREMIUM", saved.path("car_type").asText());
+        assertEquals("需要后备箱", saved.path("wishes").asText());
+        assertEquals("12", saved.path("route_mode").asText());
+    }
+
+    @Test
+    void scopedPersonalChangesValidateOnlyTheSelectedFieldsAndSupportExplicitClears() throws Exception {
+        String rider = token("profile_patch", "PASSENGER");
+        request(rider, put("/api/personal"), Map.of("section", "BASIC", "gender", "女", "birthday", "2000-03-01",
+            "wishes", "不适用", "routeMode", "未知路线", "voiceAlert", true), 200);
+        db.update("UPDATE ride_personal SET home_city='ARCHIVED' WHERE user_id=?", auth.user(rider).id());
+        request(rider, put("/api/personal"), Map.of("section", "PREFERENCES", "homeCity", "ARCHIVED", "birthday",
+            "旧日期格式", "nickname", "超".repeat(20), "carType", "ECONOMY"), 200);
+        request(rider, put("/api/personal"), Map.of("section", "BASIC", "signature", "只改签名"), 200);
+        var result = request(rider, get("/api/personal"), null, 200).path("profile");
+        assertEquals("ARCHIVED", result.path("home_city").asText());
+        assertTrue(result.hasNonNull("birthday"));
+        assertEquals("2000-03-01", db.queryForObject("SELECT birthday FROM ride_personal WHERE user_id=?",
+            java.sql.Date.class, auth.user(rider).id()).toString());
+        assertEquals("女", result.path("gender").asText());
+        assertEquals("ECONOMY", result.path("car_type").asText());
+        assertEquals("", auth.user(rider).nickname());
+        var clear = mapper.createObjectNode().put("section", "BASIC").putNull("birthday");
+        request(rider, put("/api/personal"), clear, 200);
+        var cleared = request(rider, get("/api/personal"), null, 200).path("profile");
+        assertFalse(cleared.hasNonNull("birthday"));
+        assertEquals("只改签名", cleared.path("signature").asText());
+        assertEquals("ECONOMY", cleared.path("car_type").asText());
+    }
+
+    @Test
+    void driverCanSetPreferencesFirstAndToggleOneAlertWithoutResettingTheRest() throws Exception {
+        String driver = token("preferences_driver", "DRIVER");
+        request(driver, put("/api/personal"), Map.of("section", "PREFERENCES", "voiceAlert", true, "soundAlert", true,
+            "orderSort", "RECENT", "routeMode", "13"), 200);
+        request(driver, put("/api/personal"), Map.of("section", "BASIC", "signature", "欢迎乘车"), 200);
+        request(driver, put("/api/personal"), Map.of("section", "PREFERENCES", "soundAlert", false), 200);
+        var profile = request(driver, get("/api/personal"), null, 200).path("profile");
+        assertTrue(profile.path("voice_alert").asBoolean());
+        assertFalse(profile.path("sound_alert").asBoolean(true));
+        assertEquals("RECENT", profile.path("order_sort").asText());
+        assertEquals("13", profile.path("route_mode").asText());
+        assertEquals("欢迎乘车", profile.path("signature").asText());
+        request(driver, put("/api/personal"), Map.of("section", "PREFERENCES", "wishes", List.of("安静乘车")), 400);
+        request(driver, put("/api/personal"), Map.of("section", "PREFERENCES", "carType", "STANDARD"), 400);
+        request(driver, put("/api/personal"), Map.of("section", "PREFERENCES", "voiceAlert", "false"), 400);
+        assertEquals(profile, request(driver, get("/api/personal"), null, 200).path("profile"));
+    }
+
+    @Test
+    void invalidSectionsOrFieldsDoNotPartiallyChangePersonalRecords() throws Exception {
+        String rider = token("profile_invalid", "PASSENGER");
+        var original = request(rider, get("/api/personal"), null, 200).path("profile");
+        request(rider, put("/api/personal"), mapper.createObjectNode().putNull("section").put("signature", "无效"), 400);
+        for (var bad : List.of(Map.of("section", "OTHER", "signature", "无效"), Map.of("section", "BASIC"),
+            Map.of("section", "PREFERENCES", "signature", "组别不符"), Map.of("signature", "旧版缺少必填项"),
+            Map.of("section", "BASIC", "birthday", "2000-02-31"), Map.of("section", "BASIC", "birthday", "2999-02-01"),
+            Map.of("section", "BASIC", "signature", "超".repeat(51)),
+            Map.of("section", "BASIC", "signature", "待保存", "nickname", "超".repeat(13)),
+            Map.of("section", "BASIC", "nickname", "测试", "homeCity", "ARCHIVED"),
+            Map.of("section", "PREFERENCES", "routeMode", "非法"),
+            Map.of("section", "PREFERENCES", "wishes", List.of("非法偏好")),
+            Map.of("section", "PREFERENCES", "voiceAlert", true))) {
+            request(rider, put("/api/personal"), bad, 400);
+        }
+        assertEquals(original, request(rider, get("/api/personal"), null, 200).path("profile"));
+        assertEquals("", auth.user(rider).nickname());
+        String admin = token("profile_admin", "ADMIN");
+        request(admin, put("/api/personal"), Map.of("section", "BASIC", "signature", "不适用"), 403);
+        request(null, put("/api/personal"), Map.of("section", "BASIC", "signature", "登录前"), 401);
+    }
+
+    @Test
     void personalSettingsStayPrivateAndWishesFollowOnlyTheAssignedOrder() throws Exception {
         String rider = token("center_rider", "PASSENGER"), other = token("center_other", "PASSENGER");
         String driver = token("center_driver", "DRIVER"), stranger = token("center_driver2", "DRIVER");

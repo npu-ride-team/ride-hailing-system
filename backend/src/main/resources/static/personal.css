@@ -102,6 +102,28 @@
   color: #243f50;
   font: inherit;
 }
+.account-page .signature-field {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  gap: 7px;
+}
+#signatureCount {
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+#personalForm .signature-field input {
+  grid-column: 1 / -1;
+  margin: 0;
+  width: 100%;
+  min-height: 44px;
+}
+#personalForm > label,
+#personalForm .signature-field label,
+#preferenceForm label {
+  margin: 0;
+}
 #personalForm,
 #emergencyForm {
   display: grid;
@@ -235,6 +257,104 @@
 #driverOptions > a {
   display: inline-block;
   margin-top: 16px;
+}
+#preferenceForm fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+#preferenceForm legend {
+  padding: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: #334b58;
+}
+#preferenceForm small {
+  margin-left: 6px;
+  color: var(--muted);
+  font-weight: 400;
+}
+#riderOptions fieldset {
+  margin-top: 18px;
+}
+#driverOptions fieldset {
+  margin-bottom: 18px;
+}
+#preferenceForm .choice-list {
+  margin-top: 9px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+#preferenceForm .choice-list label {
+  gap: 9px;
+  border: 1px solid #d9dddc;
+  border-radius: 8px;
+  padding: 10px 12px;
+  min-height: 46px;
+}
+#preferenceForm .choice-list label:has(:checked) {
+  background: #fff5ee;
+  color: #9d311f;
+  border-color: #d76a4c;
+}
+#preferenceForm .choice-list input {
+  flex: none;
+}
+#preferences #preferredPayment {
+  display: grid;
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 12px;
+}
+#preferredPayment label {
+  margin: 0;
+}
+#preferredPayment #paymentNote {
+  grid-column: 1 / -1;
+}
+#preferredPayment #paymentNote:empty {
+  display: none;
+}
+.settings-load,
+.settings-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  width: 100%;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.settings-load {
+  justify-content: space-between;
+  padding: 14px 16px;
+  color: #624324;
+  border-radius: 8px;
+  background: #fff6ea;
+}
+.account-page .settings-load button,
+.account-page .settings-actions button {
+  width: auto;
+  margin: 0;
+}
+.settings-actions span {
+  flex: 1 1 170px;
+  overflow-wrap: anywhere;
+}
+.account-page .settings-actions span[data-state='info'] {
+  color: #526575;
+}
+.account-page .settings-actions span[data-state='error'] {
+  color: #a53424;
+}
+@media (max-width: 370px) {
+  #preferenceForm .choice-list,
+  #preferences #preferredPayment,
+  .account-page .account-columns #personalForm {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 #insights h3,
 #devices h3 {
