@@ -1,11 +1,11 @@
 desk.start(async (user) => {
-  const { byId, el, link, form, run } = desk;
+  const { byId, el, link, form } = desk;
   const { api, money, date } = ui;
   const id = new URLSearchParams(location.search).get('id');
   if (!/^[1-9]\d{0,18}$/.test(id)) throw Error('请从订单记录选择行程');
   const base = '/journeys/' + id;
   const admin = user.role === 'ADMIN';
-  const types = await api('/pricing/vehicles');
+  const vehicleTypes = api('/pricing/vehicles').catch(() => ({}));
   const states = {
     WAITING: '等待接单',
     ACCEPTED: '已接单',
@@ -39,9 +39,7 @@ desk.start(async (user) => {
   };
   const results = { OPEN: '待处理', CORRECTED: '已更正', CLOSED: '已回复', REJECTED: '已驳回' };
   const labels = { ...ui.roles, SYSTEM: '系统' };
-  let order,
-    after = 0,
-    reading = false;
+  let order;
   const urls = [];
   async function avatar(p, wrap) {
     if (!p.avatar_id) return;
@@ -81,44 +79,12 @@ desk.start(async (user) => {
     });
     return f;
   }
-  async function refreshLive() {
-    if (document.hidden || reading) return;
-    reading = true;
-    try {
-      if (!byId('chatPanel').hidden) {
-        const rows = await api(base + '/chat?after=' + after);
-        const log = byId('conversation');
-        for (const row of rows) {
-          const mine = row.sender === user.id;
-          const message = el('div', null, mine ? 'message mine' : 'message');
-          const meta = el('div', null, 'message-meta');
-          meta.append(el('span', mine ? '我' : '对方'), el('time', date(row.created_at)));
-          message.append(meta, el('p', row.content, 'prose'));
-          log.append(message);
-          after = row.id;
-        }
-        if (rows.length) log.scrollTop = log.scrollHeight;
-      }
-      if (order.status === 'IN_PROGRESS' && order.quote_id) {
-        const m = await api('/orders/' + id + '/meter');
-        byId('meter').replaceChildren(
-          el('span', '计费中'),
-          el('strong', money(m.amount)),
-          el('span', m.distanceKm + ' 公里'),
-          el('span', m.durationMinutes + ' 分钟'),
-        );
-      }
-    } catch (e) {
-      if (e.status === 403) {
-        byId('chatPanel').hidden = true;
-        byId('conversation').replaceChildren();
-        ui.notice('行程状态已改变，联系已关闭，请刷新查看');
-      } else ui.notice(e.message, true);
-    } finally {
-      reading = false;
-    }
-  }
-  byId('refresh').onclick = () => location.reload();
+  byId('refresh').onclick = () => {
+    const pending = [...document.querySelectorAll('#chat input, #workspace textarea')].some((field) =>
+      field.value.trim(),
+    );
+    if (!pending || confirm('刷新会清空尚未提交的内容，确认刷新？')) location.reload();
+  };
   const data = await api(base);
   order = data.order;
   byId('workspace').dataset.status = order.status;
@@ -140,29 +106,37 @@ desk.start(async (user) => {
     el('span', (order.bill_id ? '账单 ' : '预估 ') + money(order.amount), 'j-amount'),
   );
   summary.append(route, meta);
+  let updateShare;
   if (!admin && ['WAITING', 'ACCEPTED', 'PICKING_UP', 'ARRIVED', 'IN_PROGRESS'].includes(order.status)) {
     const share = el('details'),
       intro = el('summary', '分享行程与紧急联系');
     const car = data.parties.find((p) => p.role === 'DRIVER')?.plate_no;
-    const message = [
-      '行间出行',
-      date(order.created_at),
-      ui.displayStop(order.origin_name) + ' → ' + ui.displayStop(order.destination_name),
-      states[order.status],
-      car && '车牌 ' + car,
-    ]
-      .filter(Boolean)
-      .join('\n');
+    const summaryText = () =>
+      [
+        '行间出行',
+        date(order.created_at),
+        ui.displayStop(order.origin_name) + ' → ' + ui.displayStop(order.destination_name),
+        states[order.status],
+        car && '车牌 ' + car,
+      ]
+        .filter(Boolean)
+        .join('\n');
     share.append(
       intro,
       el('p', '仅分享以下行程摘要，不包含实时位置或登录链接。请在系统分享窗口或短信应用内确认发送。'),
     );
-    const preview = el('pre', message);
+    const preview = el('pre', summaryText());
+    updateShare = () => {
+      preview.textContent = summaryText();
+      for (const sms of share.querySelectorAll('a[href^="sms:"]'))
+        sms.href = sms.href.split('?')[0] + '?body=' + encodeURIComponent(preview.textContent);
+    };
     preview.style.whiteSpace = 'pre-wrap';
     preview.style.overflowWrap = 'anywhere';
     const button = el('button', navigator.share ? '选择分享对象' : '复制行程摘要');
     button.type = 'button';
     button.onclick = async () => {
+      const message = preview.textContent;
       try {
         if (navigator.share) await navigator.share({ text: message });
         else {
@@ -185,7 +159,7 @@ desk.start(async (user) => {
           line.append(
             link('拨打电话', 'tel:' + c.phone),
             document.createTextNode('　'),
-            link('编辑短信', 'sms:' + c.phone + '?body=' + encodeURIComponent(message)),
+            link('编辑短信', 'sms:' + c.phone + '?body=' + encodeURIComponent(preview.textContent)),
           );
           share.append(line);
         }
@@ -222,10 +196,12 @@ desk.start(async (user) => {
   if (data.cancellation.length)
     summary.append(el('p', '取消费用 ¥0.00　' + (data.cancellation[0].reason || '未填写原因'), 'j-cancel-note'));
   for (const p of data.parties) {
-    const row = desk.entry(
-      labels[p.role] + '　' + p.display_name,
-      [p.username, p.real_name, p.phone, p.plate_no, p.vehicle_info, types[p.vehicle_type]].filter(Boolean).join('　'),
-    );
+    const details = [p.username, p.real_name, p.phone, p.plate_no, p.vehicle_info].filter(Boolean);
+    const row = desk.entry(labels[p.role] + '　' + p.display_name, details.join('　'));
+    if (p.vehicle_type)
+      vehicleTypes.then((types) => {
+        row.querySelector('.muted').textContent = [...details, types?.[p.vehicle_type] || '车型暂不可用'].join('　');
+      });
     row.dataset.role = p.role || '';
     if (!p.avatar_id) row.prepend(el('span', p.role === 'DRIVER' ? '司' : '乘', 'j-monogram'));
     byId('parties').append(row);
@@ -233,7 +209,11 @@ desk.start(async (user) => {
   }
   const links = byId('links');
   if (admin) links.append(link('返回运营概览 →', '/operations.html'));
-  links.append(link(data.canCancel ? '上车前免费取消 →' : '查看订单 →', '/history.html?orderId=' + id + '#detail'));
+  const historyLink = link(
+    data.canCancel ? '上车前免费取消 →' : '查看订单 →',
+    '/history.html?orderId=' + id + '#detail',
+  );
+  links.append(historyLink);
   if (order.bill_id) links.append(link(admin ? '核对支付与退款 →' : '查看账单 →', '/finance.html?orderId=' + id));
   if (admin && order.status === 'FINISHED' && order.quote_id && !order.bill_id) {
     links.append(
@@ -245,12 +225,6 @@ desk.start(async (user) => {
     );
   }
   if (admin && order.status === 'WAITING') links.append(link('派单监控 →', '/admin/dispatch/monitor'));
-  byId('chatPanel').hidden = !data.canChat;
-  form(byId('chat'), async (f) => {
-    await api(base + '/chat', 'POST', f);
-    byId('chat').reset();
-    await refreshLive();
-  });
   if (admin && order.status === 'IN_PROGRESS') {
     byId('stopPanel').hidden = false;
     form(
@@ -315,8 +289,6 @@ desk.start(async (user) => {
     if (admin) byId('cases').append(el('p', '本单暂无问题或异常上报记录。', 'j-empty'));
     else byId('casePanel').hidden = true;
   }
-  const panels = [...document.querySelectorAll('.j-panels > article')];
-  document.querySelector('.j-split').classList.toggle('j-single', !panels.some((panel) => !panel.hidden));
   const eventList = byId('events');
   for (const event of data.events) {
     const item = el('li');
@@ -331,8 +303,35 @@ desk.start(async (user) => {
     eventList.append(item);
   }
   byId('eventCount').textContent = data.events.length + ' 条记录';
-  if (data.canChat || order.status === 'IN_PROGRESS') {
-    await refreshLive();
-    setInterval(refreshLive, 5000);
+  function endContact() {
+    const category = report.elements.category;
+    const incident = category.querySelector('option[value="INCIDENT"]');
+    if (!incident) return;
+    if (incident.selected) {
+      const placeholder = new Option('请选择问题类型', '', false, true);
+      placeholder.disabled = true;
+      category.add(placeholder, 0);
+      category.required = true;
+    }
+    incident.remove();
   }
+  if (data.canChat || (order.status === 'IN_PROGRESS' && order.quote_id)) {
+    startJourneyLive({
+      id,
+      user,
+      order,
+      canChat: data.canChat,
+      onClosed: endContact,
+      onState(next) {
+        order.status = next;
+        if (!['ACCEPTED', 'PICKING_UP', 'ARRIVED'].includes(next)) historyLink.textContent = '查看订单 →';
+        if (['FINISHED', 'CANCELLED', 'PAYMENT_REQUESTED', 'PAID'].includes(next)) {
+          byId('stopPanel').hidden = true;
+          summary.querySelector('details')?.remove();
+        } else updateShare?.();
+      },
+    });
+  }
+  const panels = [...document.querySelectorAll('.j-panels > article')];
+  document.querySelector('.j-split').classList.toggle('j-single', !panels.some((panel) => !panel.hidden));
 });
