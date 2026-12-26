@@ -29,6 +29,7 @@ public class OrderService {
     private final WorkStatusRepository workStates;
     private final DriverEligibilityService eligibility;
     private final ServiceAreas areas;
+    private final SplitService splits;
     private final PaymentUpdates payments;
     private final ObjectProvider<WorkStatusService> work;
     private static final String ORDER_WITH_FARE = """
@@ -51,8 +52,9 @@ public class OrderService {
     public OrderService(JdbcTemplate db, QuotedDispatchBridge dispatch, WorkStatusRepository workStates,
                         ObjectProvider<WorkStatusService> work, DriverEligibilityService eligibility,
                         PaymentUpdates payments, BookingRoutes bookingRoutes, TripMeter meter, OrderJournal journal,
-                        Clock clock, ServiceAreas areas) {
+                        Clock clock, ServiceAreas areas, SplitService splits) {
         this.clock = clock;
+        this.splits = splits;
         this.areas = areas;
         this.meter = meter;
         this.journal = journal;
@@ -111,6 +113,7 @@ public class OrderService {
                 VALUES (?,?,?,?,?,?)
                 """, id, user.id(), key, quoteId, actual.distanceMeters(), actual.durationSeconds());
         db.update("INSERT INTO fare_order_quotes(order_id,quote_id) VALUES (?,?)",id,quoteId);
+        splits.snapshot(id, (String)q.get("code"), (String)q.get("vehicle_type"));
         dispatch.schedule(id);
         return raw(id);
     }

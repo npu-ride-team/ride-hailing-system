@@ -80,9 +80,9 @@ onMounted(() => run(search))
         >
         <ul>
           <li v-for="row in result.records" :key="row.referenceId">
-            <b>订单 {{ row.orderId }} · {{ types[row.kind] }} · {{ money(row.amountFen) }}</b>
+            <b>订单 {{ row.orderId }}　{{ types[row.kind] }}　{{ money(row.amountFen) }}</b>
             <div>{{ deliveries[row.status] || statusLabel(row.status) }}</div>
-            <small>{{ row.referenceId }} · {{ row.createdAt }}</small>
+            <small>{{ row.referenceId }}　{{ row.createdAt }}</small>
             <template v-if="deliveries[row.status]">
               <small>已尝试 {{ row.attempts }} 次</small>
               <form
@@ -111,7 +111,7 @@ onMounted(() => run(search))
         </ul>
       </div>
       <div>
-        <h3>单据差异 · {{ result.differences.count }} 处</h3>
+        <h3>单据差异　{{ result.differences.count }} 处</h3>
         <p v-if="!result.differences.count">未发现对应单据差异</p>
         <small v-if="result.differences.count > 100">仅显示前 100 处</small>
         <ul>
@@ -119,14 +119,14 @@ onMounted(() => run(search))
             v-for="item in result.differences.items"
             :key="[item.ownerId, item.kind, item.referenceId].join('/')"
           >
-            <b class="error">{{ ledgerLabel(item.kind) }} · {{ item.issue }}</b>
+            <b class="error">{{ ledgerLabel(item.kind) }}　{{ item.issue }}</b>
             <div>
-              应记 {{ money(item.expectedFen) }} · 实记 {{ money(item.actualFen) }} · 差额
+              应记 {{ money(item.expectedFen) }}　实记 {{ money(item.actualFen) }}　差额
               {{ money(item.differenceFen) }}
             </div>
             <small
               >账户 {{ item.ownerId }}
-              <template v-if="item.orderId">· 订单 {{ item.orderId }}</template></small
+              <template v-if="item.orderId">　订单 {{ item.orderId }}</template></small
             >
             <small>业务单号 {{ item.referenceId }}</small>
           </li>

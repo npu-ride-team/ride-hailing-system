@@ -155,7 +155,7 @@ test('管理端城市搜索重置页码并保留筛选，撤回与普通版本�
   await view.get('li button').trigger('click')
   await button(view, '查询历史版本').trigger('click')
   await flushPromises()
-  expect(view.text()).toContain('版本 11 · 已撤回')
+  expect(view.text()).toContain('版本 11　已撤回')
   await button(view, '设为基准').trigger('click')
   await button(view, '下一页版本').trigger('click')
   await flushPromises()

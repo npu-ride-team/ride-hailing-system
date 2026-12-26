@@ -25,16 +25,31 @@ export function saveCsv(rows, filename) {
   download(new Blob([csv(rows)], { type: 'text/csv;charset=utf-8' }), filename + '.csv')
 }
 
-export function financeRows(days) {
+export const reportLabels = {
+  legacy: ['收入', '退款', '净收入', '退款金额占比'],
+  platform: ['平台服务费', '平台退回', '平台净收', '退回占比'],
+  driver: ['司机分账', '司机扣回', '司机净收', '扣回占比'],
+  passenger: ['乘客实付', '成功退款', '扣除退款后', '退款金额占比'],
+}
+
+export function reportDays(days, mode) {
+  if (mode !== 'platform' && mode !== 'driver') return days
+  return days.map(day => ({
+    ...day, incomeFen: day[mode + 'Fen'], refundedFen: day[mode + 'RefundFen'],
+  }))
+}
+
+export function financeRows(days, mode = 'legacy') {
+  const [gross, refund, net, ratio] = reportLabels[mode]
   return [
     [
       '日期（上海）',
-      '入账笔数',
+      mode === 'legacy' ? '入账笔数' : '成功支付笔数',
       '成功退款笔数',
-      '收入（元）',
-      '退款（元）',
-      '净收入（元）',
-      '退款金额占比',
+      gross + '（元）',
+      refund + '（元）',
+      net + '（元）',
+      ratio,
     ],
     ...days.map((day) => [
       day.date,
@@ -52,9 +67,9 @@ export function refundRate(day) {
   return day.incomeFen > 0 ? ((day.refundedFen * 100) / day.incomeFen).toFixed(2) + '%' : '—'
 }
 
-export async function saveWorkbook(days, filename) {
+export async function saveWorkbook(days, filename, mode = 'legacy') {
   const { default: writeExcelFile } = await import('write-excel-file/browser')
-  const rows = financeRows(days)
+  const rows = financeRows(days, mode)
   const data = rows.map((row, i) =>
     row.map((value, j) => {
       if (!i)
@@ -65,7 +80,7 @@ export async function saveWorkbook(days, filename) {
     }),
   )
   const workbook = writeExcelFile(data, {
-    sheet: '行程收入日报',
+    sheet: mode === 'legacy' ? '行程收入日报' : reportLabels[mode][0] + '日报',
     columns: rows[0].map(() => ({ width: 20 })),
     stickyRowsCount: 1,
   })
@@ -95,8 +110,8 @@ export function fareRows({ quote, bill }) {
 export function tripRows({ quote, bill }) {
   return [
     ['订单号', String(bill.orderId)],
-    ['城市与车型', bill.cityCode + ' · ' + bill.vehicleType],
-    ['行程里程与时长', bill.distanceMeters + ' 米 · ' + bill.durationSeconds + ' 秒'],
+    ['城市与车型', bill.cityCode + '　' + bill.vehicleType],
+    ['行程里程与时长', bill.distanceMeters + ' 米　' + bill.durationSeconds + ' 秒'],
     ['路线编号', bill.routeId],
     ['行程测量', bill.measurementRef],
     ['计价版本', String(bill.ruleVersion)],

@@ -68,7 +68,7 @@ onMounted(() => load())
 </script>
 <template>
   <div v-if="admin && alerts" class="queue" role="status">
-    <small>全部申请 · 在当前环节停留满 {{ alerts.minutes }} 分钟</small>
+    <small>全部申请　在当前环节停留满 {{ alerts.minutes }} 分钟</small>
     <div class="actions">
       <button
         v-for="[key, caption, count] in [
@@ -93,7 +93,7 @@ onMounted(() => load())
       </select>
     </label>
     <button v-if="overdue" class="text" type="button" :disabled="disabled" @click="filter(status)">
-      仅看超时 · 取消
+      仅看超时　取消
     </button>
     <label>按提现单号查全部状态
       <input v-model.trim="id" maxlength="36" :disabled="disabled" placeholder="填写完整单号" />
@@ -102,7 +102,7 @@ onMounted(() => load())
   </form>
   <ul v-if="rows.length">
     <li v-for="row in rows" :key="row.id">
-      <b>{{ money(row.amountFen) }} · {{ withdrawalStatus(row.status) }}</b>
+      <b>{{ money(row.amountFen) }}　{{ withdrawalStatus(row.status) }}</b>
       <small v-if="admin">司机 {{ row.ownerId }}</small>
       <small>提现单 {{ row.id }}</small>
       <small v-if="row.createdAt">{{ clock.format(new Date(row.createdAt)) }}（北京时间）</small>

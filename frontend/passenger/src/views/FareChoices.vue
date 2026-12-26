@@ -20,12 +20,20 @@ const hasIssues = computed(() => Object.values(props.fares).some(fare => fare.is
         :class="{ chosen: selected === type && option.quote, unavailable: !option.quote }">
         <input v-model="selected" type="radio" name="fare-type" :value="type" :data-car-type="type"
           :disabled="disabled || !option.quote" />
+        <svg class="fare-car" viewBox="0 0 64 26" aria-hidden="true" fill="none" stroke="currentColor"
+          stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path v-if="type==='ECONOMY'" d="M12 20H7v-8l5-7h20q4 0 11 8l9 2 2 5h-5M21 20h19M9 12h31M24 6v6"/>
+          <path v-else-if="type==='STANDARD'" d="M11 20H4v-7l8-2 8-6h15l12 7 10 2 2 6h-6M20 20h24M16 12h27M29 6v6"/>
+          <path v-else d="M10 20H2v-8l10-2 9-6h17l12 7 10 2 2 7h-8M19 20h26M16 11h30M30 5v6M22 16h16"/>
+          <circle :cx="type==='ECONOMY'?16:type==='STANDARD'?15:14" cy="20" r="4"/>
+          <circle :cx="type==='ECONOMY'?45:type==='STANDARD'?49:50" cy="20" r="4"/>
+        </svg>
         <span>{{ vehicleNames[type] }}</span>
         <strong v-if="option.quote">¥{{ option.quote.amount.toFixed(2) }}</strong>
         <span v-else class="missing">暂无报价</span>
       </label>
     </div>
-    <p v-if="current?.issue" role="alert">{{ vehicleNames[selected] }} · {{ current.issue }}</p>
+    <p v-if="current?.issue" role="alert">{{ vehicleNames[selected] }}　{{ current.issue }}</p>
     <p v-else-if="hasIssues" role="status">
       部分车型暂无报价 <button type="button" :disabled="disabled" @click="$emit('retry')">重新预估</button>
     </p>
@@ -69,6 +77,14 @@ label.chosen {
   color: var(--rh-primary-press);
   font-weight: 600;
 }
+.fare-car {width:48px;height:20px;pointer-events:none;color:#627387}
+.chosen .fare-car {color:var(--rh-primary-press)}
+@media(prefers-reduced-motion:no-preference) {
+  .choices label {transition:background-color .2s,border-color .2s,box-shadow .2s}
+  .chosen .fare-car {animation:drive-in .32s ease-out}
+  @keyframes drive-in {from{translate:-7px 0;opacity:.5}}
+}
+@media(max-height:680px) {.fare-car{display:none}}
 .chosen::after {
   content: '';
   position: absolute;

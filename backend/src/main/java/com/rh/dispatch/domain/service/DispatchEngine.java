@@ -30,7 +30,7 @@ import java.util.Set;
 /**
  * 派单引擎（用例 02-003 接单/拒单、02-006 通知）。
  *
- * <p>每次匹配最多 maxRounds 轮，重派按轮次扩大半径，主动拒单不再打扰，漏接冷却后可补派。</p>
+ * <p>每次匹配最多 maxRounds 轮，按同城司机接驾距离从近到远派单，主动拒单不再打扰，漏接冷却后可补派。</p>
  *
  * <p>三个不变量：</p>
  * <ol>
@@ -103,27 +103,26 @@ public class DispatchEngine {
                 "当前城市暂无可用司机，请稍后再试", Map.of("cityCode", command.cityCode())));
     }
 
-    private Optional<CreateResult> nextRound(CreateCommand command, int firstRound) {
-        if (firstRound > properties.getMaxRounds() || taskRepository.windowExpired(command.orderId())) return Optional.empty();
+    private Optional<CreateResult> nextRound(CreateCommand command, int round) {
+        if (round > properties.getMaxRounds() || taskRepository.windowExpired(command.orderId())) return Optional.empty();
         Set<String> tried = new HashSet<>(taskRepository.triedDrivers(command.orderId()));
         String vehicleType = taskRepository.requiredVehicleType(command.orderId());
         if (taskRepository.isLegacyPlaceholder(command.passengerId())) return Optional.empty();
-        // 跳过空档时也要保存实际轮次。手动重新匹配会从首轮开始，历史拒单和漏接冷却继续生效。
-        for (int round = firstRound; round <= properties.getMaxRounds(); round++) {
-            int radius = properties.radiusForRound(round);
+        // 只有实际发出的邀请才占一轮。整批候选都被占用时，按距离继续查下一批。
+        while (true) {
             var candidates = candidateFilter.find(command.cityCode(), command.pickupLng(), command.pickupLat(),
-                    vehicleType, radius, tried);
+                    vehicleType, tried);
             for (var candidate : candidates) {
                 // 候选排序与占用之间可能有另一单先行。只在本次匹配跳过，不能记为司机拒单。
-                if (candidateFilter.lockCandidate(candidate.driverId(), command.cityCode(), command.pickupLng(),
-                        command.pickupLat(), vehicleType, radius)
+                if (candidateFilter.lockCandidate(candidate.driverId(), command.cityCode(), vehicleType)
                         && taskRepository.findPushedForDriver(candidate.driverId()).isEmpty()) {
                     return offer(command, round, candidate, candidates.size());
                 }
                 tried.add(candidate.driverId());
             }
+            if (candidates.size() < properties.getCandidateLimit()
+                    || taskRepository.windowExpired(command.orderId())) return Optional.empty();
         }
-        return Optional.empty();
     }
 
     private Optional<CreateResult> offer(CreateCommand command, int round, CandidateFilter.Candidate chosen,

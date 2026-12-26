@@ -1,4 +1,5 @@
 <script setup>
+import { displayStop } from '../../packages/tokens/src/index.ts';
 import { computed, onMounted, ref } from 'vue'
 import { createClient, money, orderPath, statusLabel } from './api.js'
 import { useAction } from './action.js'
@@ -65,7 +66,7 @@ async function load() {
 function paymentState({ status, refunded, refundStatus }) {
   if (status === 'SUCCESS') {
     const detail = { FULL: '已全额退款', PARTIAL: '已部分退款', PENDING: '退款处理中', FAILED: '退款未通过' }
-    return '已支付' + (detail[refundStatus] ? ' · ' + detail[refundStatus] : Number(refunded) ? ' · 含退款' : '')
+    return '已支付' + (detail[refundStatus] ? '　' + detail[refundStatus] : Number(refunded) ? '　含退款' : '')
   }
   return status && status !== 'UNPAID' ? '支付' + statusLabel(status) : '待支付'
 }
@@ -89,11 +90,11 @@ onMounted(() => run(load))
       {{ message }}
       <button class="secondary" @click="run(load)">重试</button>
     </p>
-    <FinanceDashboard v-if="reporting" :client="client" />
+    <FinanceDashboard v-if="reporting" :client="client" :role="role" />
     <template v-else-if="details">
       <div class="top">
-        <h1>{{ details.order.origin }} → {{ details.order.destination }}</h1>
-        <small>订单 #{{ orderId }} · {{ date.format(new Date(details.order.createdAt)) }}</small>
+        <h1>{{ displayStop(details.order.origin) }} → {{ displayStop(details.order.destination) }}</h1>
+        <small>订单 #{{ orderId }}　{{ date.format(new Date(details.order.createdAt)) }}</small>
       </div>
       <div class="ticket-grid">
         <section class="card">

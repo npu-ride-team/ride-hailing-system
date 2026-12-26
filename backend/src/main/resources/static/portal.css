@@ -28,24 +28,52 @@
   overflow-x:auto; scrollbar-width:none; color:#586571; flex-wrap:nowrap;
 }
 #appHeader nav::-webkit-scrollbar { display:none; }
-#appHeader nav a { position:relative; height:100%; flex:none; }
+#appHeader nav a { position:relative; height:100%; flex:none; transition:color .16s; }
 #appHeader nav [aria-current] { color:#202b35; font-weight:650; }
-#appHeader nav [aria-current]::after {
+#appHeader nav a::after {
   content:''; position:absolute; left:0; right:0; bottom:0; height:3px; background:#c94c36;
+  border-radius:3px 3px 0 0; transform:scaleX(0); transition:transform .2s ease-out;
 }
-#appHeader .profile { min-width:0; margin-left:auto; gap:14px; font-size:13px; }
-#appHeader #identity { min-width:0; gap:9px; max-width:174px; }
-#appHeader #identity span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-#appHeader #identity::before {
-  display:grid; place-items:center; flex:none; border-radius:50%; width:32px; height:32px;
-  font-weight:650; background:#f9ded1; content:attr(data-initial); color:#873b29;
+#appHeader nav a:is(:hover,:focus-visible)::after {transform:scaleX(.55)}
+#appHeader nav a[aria-current]::after {transform:scaleX(1)}
+#appHeader nav a:hover {color:#b53825}
+#appHeader :focus-visible {outline:2px solid #bc3e29;outline-offset:-2px}
+#appHeader .profile {min-width:0;margin-left:auto;gap:6px;font-size:13px}
+#appHeader .profile svg {width:19px;height:19px;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linejoin:round;stroke-linecap:round;transition:transform .2s}
+#appHeader .profile .settings,#appHeader #logout,#appHeader #identity {
+  display:flex;align-items:center;justify-content:center;gap:6px;min-height:38px;width:auto;
+  border:0;box-shadow:none;background:transparent;border-radius:10px;color:#495967;
+  cursor:pointer;font:inherit;padding:6px 10px;text-decoration:none;transition:background .18s,color .18s;
 }
-#appHeader .settings { color:#ad3b28; flex:none; }
-#appHeader #logout {
-  width:auto; padding:6px 0; min-height:36px; background:none; color:#626e76;
-  cursor:pointer; border:0; font:inherit; flex:none;
+#appHeader #logout,#appHeader .profile .settings {flex:none}
+#appHeader #identity {padding:4px 7px;min-width:0;max-width:215px;color:#202b35;gap:8px}
+#appHeader #identity::before {content:none}
+#appHeader .portrait {
+  position:relative;display:grid;place-items:center;flex:none;border-radius:50%;width:34px;height:34px;
+  background:#f9ded1;color:#873b29;font-weight:650;overflow:hidden;transition:box-shadow .2s;
 }
-#appHeader a:hover, #appHeader #logout:hover { color:#ad3b28; }
+#appHeader .portrait::before {content:attr(data-initial)}
+#appHeader #navAvatar {position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#appHeader #navName {overflow:hidden;text-overflow:ellipsis;font-weight:600}
+#appHeader #navRole {font-size:12px;color:#677581}
+#appHeader #identity svg {width:14px;height:14px}
+#appHeader #identity[aria-expanded=true] svg {transform:rotate(180deg)}
+#appHeader #identity:is(:hover,[aria-expanded=true]) .portrait {box-shadow:0 0 0 2px white,0 0 0 4px #efb5a9}
+#appHeader .profile .settings:hover,#appHeader #logout:hover,#appHeader #identity[aria-expanded=true],#appHeader #profilePanel a:hover {
+  background:#fff1ec;color:#ad3b28;text-decoration:none
+}
+#appHeader .settings:hover svg {transform:translateY(-2px)}
+#appHeader #messageBadge {position:relative}
+#appHeader .unread:not([hidden]) {background:#ba3826;color:white;min-width:18px;text-align:center;padding:0 4px;border-radius:12px;font:600 11px/18px system-ui}
+#appHeader #profilePanel {
+  position:fixed;inset:auto;margin:0;width:208px;max-width:92vw;padding:6px;background:white;
+  color:#293945;border:1px solid #e4e3df;border-radius:14px;box-shadow:0 10px 32px #1c27331c;font:14px/1.5 "Microsoft YaHei UI",sans-serif
+}
+#appHeader #profilePanel:popover-open {animation:ride-menu-in .16s ease-out}
+#appHeader #profilePanel strong {display:block;margin:0 7px 4px;padding:9px 5px 12px;overflow:hidden;text-overflow:ellipsis;border-bottom:1px solid #eeedea}
+#appHeader #profilePanel a {display:block;padding:10px 12px;border-radius:8px}
+@keyframes ride-menu-in {from{opacity:0;transform:translateY(-5px)}}
+@media(prefers-reduced-motion:reduce){#appHeader *,#appHeader *::after{animation:none!important;transition:none!important}}
 body > #notice:not(:empty) { padding:14px 3%; color:#ad3b28; background:#fff1ec; }
 body > #notice button { background:transparent; border:0; color:inherit; float:right; }
 #appHeader #driverOffer:not([hidden]) {
@@ -61,7 +89,6 @@ body > #notice button { background:transparent; border:0; color:inherit; float:r
 }
 @media (max-width:560px) {
   #appHeader .topbar { padding-inline:14px; }
-  #appHeader #identity::before { display:none; }
   #appHeader .profile { font-size:12px; gap:10px; }
   #appHeader .brand { font-size:18px; }
   #appHeader nav { font-size:13px; gap:18px; }
@@ -74,15 +101,18 @@ body > #notice button { background:transparent; border:0; color:inherit; float:r
 @media(min-width:1151px) and (max-width:1350px) {
   #appHeader[data-role="ADMIN"] .topbar {gap:16px;padding-inline:2%}
 }
-@media(max-width:500px){ #appHeader #identity {max-width:78px} }
 #networkStatus:not([hidden]) {
   position:relative; z-index:10; background:#fdf2df; color:#79451c;
   padding:9px 14px; text-align:center; font:14px/1.55 "Microsoft YaHei UI", sans-serif;
 }
 @media (max-width:560px) {
   #appHeader .topbar {padding-inline:12px}
-  #appHeader .profile {max-width:calc(100% - 76px); gap:9px}
-  #appHeader #identity {flex:1 1 auto; min-width:0}
+  #appHeader .profile {max-width:calc(100% - 76px); gap:2px}
+  #appHeader .profile .settings,#appHeader #logout {min-width:38px;padding:6px}
+  #appHeader #identity {flex:1 1 auto;min-width:52px;max-width:142px;padding:4px;gap:5px}
+  #appHeader #navRole,#appHeader #messageBadge > span:not(.unread) {display:none}
+  #appHeader .unread:not([hidden]) {position:absolute;right:-2px;top:0}
+  #appHeader .portrait {width:30px;height:30px}
   #appHeader nav {gap:14px; height:44px; scroll-padding-inline:8px}
   #appHeader nav a, #appHeader #logout, #appHeader .settings {min-height:44px; display:flex; align-items:center}
   #appHeader[data-role="ADMIN"] nav {
@@ -90,3 +120,24 @@ body > #notice button { background:transparent; border:0; color:inherit; float:r
   }
   #appHeader[data-role="ADMIN"] nav a {justify-content:center; font-size:clamp(12px,3.4vw,14px)}
 }
+
+/* 宽屏导航的下划线跟随悬停和键盘焦点。旧浏览器保留原来的标签下划线。 */
+@supports (left:anchor(left)) {
+  @media(min-width:1050px) and (prefers-reduced-motion:no-preference) {
+    #appHeader nav:has(a[aria-current]) a::after {display:none}
+    #appHeader nav a[aria-current] {anchor-name:--ride-active}
+    #appHeader nav:has(a:is(:hover,:focus-visible)) a[aria-current] {anchor-name:none}
+    #appHeader nav:has(a:is(:hover,:focus-visible)) a:is(:hover,:focus-visible) {anchor-name:--ride-active}
+    #appHeader nav:has(a[aria-current])::after {
+      content:"";position:absolute;position-anchor:--ride-active;left:anchor(left);
+      width:anchor-size(width);bottom:0;height:3px;border-radius:3px 3px 0 0;
+      background:#c94c36;pointer-events:none;transition:left .23s ease-out,width .23s ease-out;
+    }
+  }
+}
+
+@media(prefers-reduced-motion:no-preference){
+  #appHeader .guide-intro svg {animation:guide-invite .75s ease-out .4s 2}
+  @keyframes guide-invite {50%{color:#c94c36;rotate:-10deg;scale:1.14}}
+}
+#appHeader .guide-intro {color:#b23d29}

@@ -48,7 +48,7 @@ desk.start(async user => {
       .map(row => types[row.dataset.vehicleType]);
     const hint = byId('availabilityHint');
     hint.textContent = opening
-      ? active.length ? '保存后可叫车 · ' + active.join('、') : '开通城市前，请至少启用一种车型。'
+      ? active.length ? '保存后可选' + active.join('、') : '开通城市前，请至少启用一种车型。'
       : active.length ? '已选 ' + active.join('、') + '，城市开通后可叫车。' : '';
     hint.className = opening && !active.length ? 'warn' : 'muted';
   }
@@ -84,7 +84,7 @@ desk.start(async user => {
       city.elements.enabled.value = String(state(c) === '已开通');
       const hint = byId('availabilityHint');
       hint.className = c.carTypes.length ? 'muted' : 'warn';
-      hint.textContent = c.carTypes.length ? '已启用车型 · ' + c.carTypes.map(t => types[t]).join('、')
+      hint.textContent = c.carTypes.length ? '已启用车型　' + c.carTypes.map(t => types[t]).join('、')
         : '请先在「管理价格」中启用至少一种车型，再开通城市。';
     } else {
       for (const code of ['ECONOMY', 'STANDARD', 'PREMIUM']) setup.append(setupRow(code));
@@ -104,7 +104,7 @@ desk.start(async user => {
   }
   async function toggle(c, service) {
     const {vehicleType, enabled} = service;
-    const title = c.name + ' · ' + types[vehicleType];
+    const title = c.name + '　' + types[vehicleType];
     if (enabled && c.enabled && c.carTypes.length === 1)
       throw Error('这是' + c.name + '最后一种已开通的车型。请先启用其他车型，或编辑城市并关闭城市总开关。');
     if (!confirm(enabled ? '停用' + title + '？价格和历史订单将保留。'
@@ -160,7 +160,7 @@ desk.start(async user => {
           }
         }));
       }
-      const row = entry(c.name + ' · ' + c.code + '　' + state(c),
+      const row = entry(c.name + '　' + c.code + '　' + state(c),
         (c.lng == null ? '待配置范围' : '服务半径 ' + c.radius / 1000 + ' 公里')
         + (c.archived ? '' : '　已启用 ' + c.carTypes.length + ' / ' + c.services.length + ' 种车型'), ...controls);
       row.dataset.city = c.code;
@@ -179,7 +179,7 @@ desk.start(async user => {
     const rules = await api('/pricing/rules?cityCode=' + encodeURIComponent(c.code));
     if (ticket !== request) return;
     current = c;
-    byId('ruleTitle').textContent = c.name + ' · 价格版本';
+    byId('ruleTitle').textContent = c.name + '价格版本';
     byId('tariff').hidden = false;
     const select = rule.elements.vehicleType;
     select.replaceChildren(...c.services.map(s => new Option(types[s.vehicleType], s.vehicleType)));
@@ -225,7 +225,7 @@ desk.start(async user => {
   }, byId('preview'));
   form(rule, async () => {
     const data = {...values().rule, enabled: publishEnabled.checked};
-    const title = current.name + ' · ' + types[data.vehicleType];
+    const title = current.name + '　' + types[data.vehicleType];
     if (!confirm('发布' + title + '新价格并' + (data.enabled ? '启用' : '停用') + '此车型？已下单行程仍按原版本计费。')) return;
     const ticket = request;
     await api('/pricing/rules', 'POST', data);

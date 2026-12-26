@@ -1,4 +1,5 @@
-/* 行间 · 订单、计价与钱包共用样式 */
+@import './ride.css?v=motion1';
+/* 行间　订单、计价与钱包共用样式 */
 :root {
   --primary: #c94c36;
   --pressed: #ad3b28;
@@ -582,4 +583,92 @@ td:last-child {
   .buttons button {
     padding-inline: 12px;
   }
+}
+
+/* 仅在传统工作页显示模块标识。页面标题更新时仍保留图标。 */
+.container #workspace.account-page {
+  --section-mark:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21a8 7 0 0 1 16 0'/%3E%3C/svg%3E");
+}
+.container #workspace:has(#metrics) {
+  --section-mark:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M4 20V10h4v10M10 20V4h4v16M16 20V8h4v12M2 20h20'/%3E%3C/svg%3E");
+}
+.container #workspace:has(#historyList),.container #workspace:has(#events) {
+  --section-mark:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M7 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0M21 18a2 2 0 1 1-4 0 2 2 0 1 1 4 0M7 6h10a3 3 0 0 1 0 6H7a3 3 0 0 0 0 6h10'/%3E%3C/svg%3E");
+}
+.container #workspace:has(#balance) {
+  --section-mark:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M20 8V6H5a2 2 0 0 1 0-4h13v4M3 4v15q0 2 2 2h15v-5M21 10h-5a3 3 0 0 0 0 6h5zM16 13h.2'/%3E%3C/svg%3E");
+}
+.container #workspace:has(#newCity) {
+  --section-mark:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M12 22S4 14 4 10a8 8 0 0 1 16 0c0 4-8 12-8 12ZM15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0'/%3E%3C/svg%3E");
+}
+.container #workspace:has(#articles) {
+  --section-mark:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14'/%3E%3C/svg%3E");
+}
+.container #workspace:has(#application),.container #workspace:has(#records),.container #workspace:has(#drivers) {
+  --section-mark:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M3 5h18v14H3zM15 10h3M15 14h2M10 10a2 2 0 1 1-4 0 2 2 0 1 1 4 0M5 16q3-6 6 0'/%3E%3C/svg%3E");
+}
+.container #workspace.inbox {
+  --section-mark:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M3 8l9 6 9-6M3 6h18v13H3z'/%3E%3C/svg%3E");
+}
+.container #workspace h1 {font-size:20px;letter-spacing:0;gap:10px}
+.container #workspace:is(.account-page,:has(#metrics),:has(#historyList),:has(#events),:has(#balance),:has(#newCity),:has(#articles),:has(#application),:has(#records),:has(#drivers),.inbox) h1::before {
+  content:"";flex:none;width:23px;height:23px;background:var(--ride-accent);
+  mask:var(--section-mark) center/contain no-repeat;
+}
+.container #workspace article {box-shadow:var(--ride-shadow);border-color:var(--ride-rule);border-radius:16px}
+.container #workspace h2 {font-size:16px;line-height:1.55}
+.container #workspace :is(.section-title,.strip,.money-title) {row-gap:10px}
+.container #workspace :is(.filters:not(.inbox *),#historyFilters,.fields,.inline) :is(input,select) {border-radius:9px}
+.container #workspace :is(.field-note,.muted,.message-meta,.history-cost span) {font-size:13px}
+.container #workspace :is(.entry,.order,#historyList>section) {border-color:var(--ride-rule)}
+.container #workspace :is(#articles,.entry) summary {cursor:pointer;transition:color .18s}
+.container #workspace summary:hover {color:var(--ride-accent)}
+#articles details[open] summary {color:var(--ride-accent);font-weight:600}
+#articles details[open] {border-left:3px solid #e8b3a3;padding-left:14px}
+.container #metrics .metric {box-shadow:var(--ride-shadow);border-radius:14px}
+.container #metrics .metric:first-child {background:linear-gradient(118deg,#20394b,#30566a)}
+.container #metrics .metric strong {letter-spacing:-.02em}
+.container :is(#meter,#balance,#historyStats) {font-variant-numeric:tabular-nums}
+.container #meter:not(:empty) {display:flex;align-items:center;gap:6px 16px;flex-wrap:wrap;padding:12px 16px;border-radius:12px;background:#f8f7f4}
+.container #meter strong {color:var(--ride-accent);font-size:20px}
+.container #events li:last-child strong {color:var(--ride-accent)}
+.container #chat {display:flex;align-items:end;gap:10px}
+.container #chat label {flex:1;min-width:0}
+.container #chat button {flex:none;width:auto}
+.container #conversation {border-radius:14px;background:#f6f6f4}
+.container #conversation .prose {box-shadow:0 1px 4px #2937440a}
+.container #conversation .mine .prose {background:#ffebe1;color:#652d20}
+.container #historyList>section {transition:background-color .2s,box-shadow .2s}
+.container #historyList>section:is(:hover,:focus-within) {background:#fcfaf7;box-shadow:inset 3px 0 #dc8b76}
+.container #checkout .bill {border-radius:14px;background:linear-gradient(110deg,#fff3ed,#fffaf6);padding:18px}
+.container #billAmount {color:var(--ride-accent);font-variant-numeric:tabular-nums}
+.container #balance {flex-wrap:wrap;row-gap:12px}
+.container #balance>div:first-child {border-left:3px solid var(--primary);padding-left:14px}
+.container #paymentStatus:not(:empty) {border-radius:10px;padding:10px 14px}
+.container #paymentStatus[data-state=SUCCESS] {color:#11674f;background:#eaf7f1}
+.container #paymentStatus:is([data-state=FAILED],[data-state=error]) {color:#a62933;background:#fff0ed}
+.container #workspace .money-segment button[aria-pressed=true] {box-shadow:0 1px 5px #21334818}
+.container #workspace .service-table tr:focus-within td {background:#fff8f4}
+.container #documentFields input[type=file]::file-selector-button {background:#fff4ee;color:#9b351d;border:0;border-radius:8px;padding:8px 12px;cursor:pointer}
+.account-page #avatar {box-shadow:0 0 0 3px white,0 0 0 4px #e9dfd9}
+.access-page #access {box-shadow:0 14px 52px #323b4810}
+.access-page .role-choice label:has(input:checked) {color:var(--ride-accent);border-color:#cf614d;background:var(--ride-wash)}
+@media(prefers-reduced-motion:no-preference) {
+  .access-page #access,.container #workspace:not([hidden]) {animation:ride-appear .24s ease-out}
+  .access-page .access-art {animation:ride-appear .48s ease-out}
+  .container :is(.account-columns>article,#historyList>section:nth-child(-n+6),#events li,#editor,#area,#checkout,#driverDocs,#reviewPanel,#chatPanel,#driverToday):not([hidden]) {animation:ride-rise .26s var(--ride-ease) backwards}
+  .container :is(.account-columns>article,#historyList>section,#events li):nth-child(2) {animation-delay:40ms}
+  .container :is(.account-columns>article,#historyList>section,#events li):nth-child(n+3) {animation-delay:80ms}
+  .container :is(#balance,#metrics) .value-change,#paymentStatus[data-state=SUCCESS] {animation:ride-rise .28s var(--ride-ease)}
+  .container #events li:last-child::before {animation:ride-ring 1.15s ease-out 2}
+  .container #avatar,.container .money-segment button[aria-pressed=true] {animation:ride-check .24s ease-out}
+  .container .driver-docs-link {transition:color .2s,translate .2s}
+  .container .driver-docs-link:hover {translate:3px 0}
+}
+@media(max-width:600px){
+  .container #workspace h1 {font-size:18px}
+  .container #workspace article {padding:16px;border-radius:14px}
+  .container #workspace .section-title {flex-wrap:wrap}
+  .container #chat button {padding-inline:14px}
+  .container #balance>div:first-child {padding-left:10px}
 }

@@ -29,7 +29,7 @@ const fees = computed(() => {
     <div><small>预估车费</small><strong>{{ money(fare.amountFen) }}</strong></div>
     <div class="journey">
       <b v-if="fare.distanceMeters != null && fare.durationSeconds != null">
-        {{ fare.distanceMeters / 1000 }} 公里 · 约 {{ Math.ceil(fare.durationSeconds / 60) }} 分钟
+        {{ fare.distanceMeters / 1000 }} 公里　约 {{ Math.ceil(fare.durationSeconds / 60) }} 分钟
       </b>
       <small v-if="remaining" role="timer" :aria-label="'报价剩余 ' + remaining + ' 秒'">
         <LineIcon name="clock" />报价剩余 {{ timeLeft }}
@@ -47,12 +47,12 @@ const fees = computed(() => {
   <component :is="ticket ? 'details' : 'div'" class="basis">
     <summary v-if="ticket">计价依据</summary>
     <p class="meta">
-      {{ fare.distanceMeters }} 米 · {{ fare.durationSeconds }} 秒 · 规则版本 {{ fare.ruleVersion }}
+      {{ fare.distanceMeters }} 米　{{ fare.durationSeconds }} 秒　规则版本 {{ fare.ruleVersion }}
     </p>
     <p class="meta">
       编号 {{ fare.id }}
       <template v-if="fare.expiresAt">
-        · 截止 <time :datetime="fare.expiresAt">{{ new Date(fare.expiresAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }) }}</time>（北京时间）
+       　截止 <time :datetime="fare.expiresAt">{{ new Date(fare.expiresAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }) }}</time>（北京时间）
       </template>
     </p>
   </component>

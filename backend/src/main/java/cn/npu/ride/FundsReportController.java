@@ -7,10 +7,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
-import java.sql.Timestamp;
-import java.time.Clock;
 import java.time.LocalDate;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -24,17 +21,18 @@ public class FundsReportController {
     private final AuthService auth;
     private final OrderHistoryService history;
     private final NamedParameterJdbcTemplate db;
-    private final Clock clock;
+    private final FinanceRevenue revenue;
 
     public FundsReportController(AuthService auth, OrderHistoryService history,
-                                 NamedParameterJdbcTemplate db, Clock clock) {
+                                 NamedParameterJdbcTemplate db, FinanceRevenue revenue) {
         this.auth = auth;
         this.history = history;
         this.db = db;
-        this.clock = clock;
+        this.revenue = revenue;
     }
 
-    public record Day(LocalDate date, long paymentCount, long refundCount, long incomeFen, long refundedFen) {}
+    public record Day(LocalDate date, long paymentCount, long refundCount, long incomeFen, long refundedFen,
+                      long platformFen, long platformRefundFen, long driverFen, long driverRefundFen) {}
 
     @GetMapping("/reports/daily")
     public List<Day> daily(@RequestHeader(value = "Authorization", required = false) String token,
@@ -43,43 +41,13 @@ public class FundsReportController {
         var user = auth.user(token);
         boolean driver = "DRIVER".equals(user.role());
         require(driver || "ADMIN".equals(user.role()), 403, "只有司机或管理员可查看收入报表");
-        require(days > 0 && days <= 31, 400, "每次可查询 1–31 天");
-        LocalDate today = Times.today(clock);
-        if (end == null) end = today;
-        require(!end.isAfter(today) && end.getYear() >= 1001, 400, "请选择有效的截止日期");
-        LocalDate start = end.minusDays(days - 1L);
-        var totals = new LinkedHashMap<LocalDate, Day>();
-        for (int i = 0; i < days; i++) {
-            var date = start.plusDays(i);
-            totals.put(date, new Day(date, 0, 0, 0, 0));
-        }
-
-        // 北京时间日界由应用算好，避免数据库时区差异。在库内聚合，最多传回 31 行。
-        var params = new org.springframework.jdbc.core.namedparam.MapSqlParameterSource()
-                .addValue("start",Timestamp.from(Times.startOfDay(start)))
-                .addValue("stop",Timestamp.from(Times.endOfDayExclusive(end)))
-                .addValue("driver",user.id());
-        StringBuilder dayNo=new StringBuilder("CASE ");
-        for (int i=1;i<=days;i++) {
-            dayNo.append(" WHEN created_at < :d").append(i).append(" THEN ").append(i-1);
-            params.addValue("d"+i,Timestamp.from(Times.startOfDay(start.plusDays(i))));
-        }
-        dayNo.append(" END");
-        String sql = """
-                SELECT %s AS day_no,
-                       SUM(CASE WHEN kind='INCOME' THEN 1 ELSE 0 END) AS payments,
-                       SUM(CASE WHEN kind='REFUND_DEBIT' THEN 1 ELSE 0 END) AS refunds,
-                       SUM(CASE WHEN kind='INCOME' THEN delta ELSE 0 END) AS income,
-                       SUM(CASE WHEN kind='REFUND_DEBIT' THEN -delta ELSE 0 END) AS refunded
-                FROM money_ledger
-                WHERE kind IN ('INCOME','REFUND_DEBIT') AND created_at>=:start AND created_at<:stop
-                """.formatted(dayNo) + (driver ? " AND owner_id=:driver" : "") + " GROUP BY day_no";
-        db.query(sql, params, rs -> {
-            var date = start.plusDays(rs.getInt("day_no"));
-            totals.put(date,new Day(date,rs.getLong("payments"),rs.getLong("refunds"),
-                    fen(rs.getBigDecimal("income")),fen(rs.getBigDecimal("refunded"))));
-        });
-        return List.copyOf(totals.values());
+        // 兼容原日报字段。管理端查看乘客支付和成功退款，司机端查看本人的分账和扣回。
+        return revenue.days(driver ? user.id() : null,days,end).entrySet().stream().map(entry -> {
+            var row = entry.getValue();
+            return new Day(entry.getKey(),row.payments(),row.refunds(),
+                    fen(driver ? row.driverIncome() : row.paid()),fen(driver ? row.driverRefund() : row.refunded()),
+                    fen(row.platform()),fen(row.platformRefund()),fen(row.driverIncome()),fen(row.driverRefund()));
+        }).toList();
     }
 
     public record Receipt(String id, String orderId, String billId, String channel, long amountFen,
@@ -95,9 +63,17 @@ public class FundsReportController {
         // 未知支付经核实后才入账。创建支付的时间不能作为收款时间。
         var rows = db.query("""
                 SELECT p.bill_id,p.amount,p.channel,l.created_at
-                FROM money_payments p JOIN money_ledger l
-                  ON l.kind='INCOME' AND l.owner_id=p.driver_id AND l.reference_id=p.id AND l.delta=p.amount
+                FROM money_payments p
+                LEFT JOIN money_payment_splits s ON s.payment_id=p.id
+                LEFT JOIN money_order_splits o ON o.order_id=p.order_id
+                JOIN money_ledger l
+                  ON l.kind='INCOME' AND l.owner_id=p.driver_id AND l.reference_id=p.id
                 WHERE p.order_id=:order AND p.id=:payment AND p.status='SUCCESS'
+                  AND l.delta=COALESCE(s.driver_amount,p.amount)
+                  AND l.delta+COALESCE(s.platform_amount,0)=p.amount
+                  AND (o.order_id IS NULL OR s.payment_id IS NOT NULL)
+                  AND COALESCE(s.platform_rate,0)=COALESCE(o.platform_rate,0)
+                  AND COALESCE(s.platform_amount,0)=ROUND(p.amount*COALESCE(o.platform_rate,0)/100,2)
                 """, Map.of("order", orderId, "payment", paymentId), (rs, i) ->
                 new Receipt(paymentId, Long.toString(orderId), rs.getString("bill_id"), rs.getString("channel"),
                         fen(rs.getBigDecimal("amount")), "SUCCESS", Times.rfc3339(rs.getTimestamp("created_at").toInstant())));
@@ -155,7 +131,7 @@ public class FundsReportController {
                 : minutes.multiply(BigDecimal.valueOf(60));
         return new Fare((String) snapshot.get(prefix + "id"), orderId, (String) snapshot.get("city_code"),
                 (String) snapshot.get("vehicle_type"), ((Number) snapshot.get("version")).intValue(),
-                (String) snapshot.get("route_id"), "订单 #" + orderId + " · " + source,
+                (String) snapshot.get("route_id"), "订单 #" + orderId + "，" + source,
                 meters, seconds, base, distance, fen(calculated) - base - distance, total - fen(calculated), total);
     }
 

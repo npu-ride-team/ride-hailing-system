@@ -2,11 +2,11 @@ const { get, note, validate } = fields;
 
 async function setup() {
   const [user, profile] = await Promise.all([ui.api('/auth/me'), ui.api('/identity')]);
-  ui.identity(user);
+  await ui.identity(user, profile);
   get('currentPhone').textContent = profile.phone || '未绑定';
   if (profile.phone) get('phoneTitle').textContent = '更换手机号';
   setupPhone(true);
-  setupAvatar(profile.avatarId);
+  setupAvatar();
   if (user.role === 'DRIVER') await setupDriverDocs();
   if (user.role === 'ADMIN') {
     get('contacts').hidden = false;
@@ -107,7 +107,7 @@ async function setupDriverDocs() {
   if (info.plateNo) {
     vehicle.hidden = false;
     vehicle.textContent = '当前车辆：' + info.plateNo +
-      (info.vehicleType ? ' · ' + (types[info.vehicleType] || info.vehicleType) : '');
+      (info.vehicleType ? '　' + (types[info.vehicleType] || info.vehicleType) : '');
   }
   link.textContent = state === 'PENDING' ? '查看审核进度 →'
     : (state === 'APPROVED' || state === 'LEGACY') ? '查看证件信息 →'

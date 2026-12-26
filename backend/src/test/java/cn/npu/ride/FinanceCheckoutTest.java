@@ -113,7 +113,7 @@ class FinanceCheckoutTest extends CachedRouteFixture {
         db.update("UPDATE ride_orders SET status='PAYMENT_REQUESTED' WHERE id=?", orderId);
         money.pay(passenger, orderId, "retry", "WECHAT", "SUCCESS");
         assertEquals("PAID", orders.detail(driver, orderId).get("status"));
-        assertWallet(driver, "28.00");
+        assertWallet(driver, "22.40");
         assertEquals(1, db.queryForObject("SELECT COUNT(*) FROM money_ledger WHERE owner_id=?", Integer.class, driver.id()));
     }
 
@@ -143,12 +143,12 @@ class FinanceCheckoutTest extends CachedRouteFixture {
         http.perform(get("/api/finance/payout-account").header("Authorization", bearer))
                 .andExpect(jsonPath("$.accountLabel").value("DEMO"));
         assertThrows(ApiError.Failure.class, () -> money.withdraw(driver, n("3"), "OTHER", "key", PASSWORD));
-        assertWallet(driver, "28.00");
+        assertWallet(driver, "22.40");
         var paid = money.withdraw(driver, n("3"), "DEMO", "key", PASSWORD);
         money.bindPayoutAccount(driver, "NEW", PASSWORD);
         assertEquals(paid, money.withdraw(driver, n("3"), "DEMO", "key", PASSWORD));
         assertThrows(ApiError.Failure.class, () -> money.withdraw(driver, n("3"), "DEMO", "new-key", PASSWORD));
-        assertWallet(driver, "25.00");
+        assertWallet(driver, "19.40");
     }
 
     @Test
@@ -171,7 +171,7 @@ class FinanceCheckoutTest extends CachedRouteFixture {
         assertEquals(n("20.00"), bill.refunded());
         assertEquals(n("8.00"), bill.refundable());
         assertWallet(passenger, "22.00");
-        assertWallet(driver, "38.00");
+        assertWallet(driver, "36.40");
     }
 
     private boolean refund(CountDownLatch start, String key) throws InterruptedException {

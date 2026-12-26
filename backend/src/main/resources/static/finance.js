@@ -70,7 +70,7 @@ function pager(target, data, load) {
   const next = action('下一页', () => load(page + 1));
   prev.disabled = page <= 1;
   next.disabled = page >= pages;
-  $(target).replaceChildren(node('span', '共 ' + total + ' 条 · ' + page + ' / ' + pages), prev, next);
+  $(target).replaceChildren(node('span', '共 ' + total + ' 条　' + page + ' / ' + pages), prev, next);
 }
 
 async function loadPage(name, page, render) {
@@ -110,55 +110,42 @@ function ledger(page = pageNumber.ledger) {
 
 async function refresh() {
   let balances;
-  if (user.role === 'ADMIN') {
-    const [daily] = await api('/finance/reports/daily?days=1');
-    balances = [
-      ['今日净收入', ui.money((daily.incomeFen - daily.refundedFen) / 100)],
-      ['行程收入', ui.money(daily.incomeFen / 100)],
-      ['成功退款', ui.money(daily.refundedFen / 100)],
-      ['收款笔数', daily.paymentCount],
-    ];
-    await reconcile();
-  } else {
-    const [w, summary] = await Promise.all([api('/finance/wallet'), api('/finance/summary'), ledger()]);
-    balances = [['可用余额', ui.money(w.balance)]];
-    if (user.role === 'PASSENGER') {
-      balances.push(['默认支付', labels[w.default_channel]]);
-      if (!paymentForm.dataset.ready) {
-        setChannel(w.default_channel);
-        paymentForm.dataset.ready = 'true';
-      }
-    }
-    if (user.role === 'DRIVER') {
-      balances[0] = ['可提现余额', ui.money(w.withdrawable)];
-      balances.push(
-        ['今日收入', ui.money(w.today_income)], ['今日退款', ui.money(w.today_refunds)],
-        ['今日净收入', ui.money(w.today_net)], ['累计收入', ui.money(summary.income)],
-        ['累计退回', ui.money(summary.refunded)],
-      );
-      if (w.pending_refunds > 0) balances.push(['待退回', ui.money(w.pending_refunds)]);
+  if (user.role === 'ADMIN') return financeAdmin.refresh();
+  const [w, summary] = await Promise.all([api('/finance/wallet'), api('/finance/summary'), ledger()]);
+  balances = [['可用余额', ui.money(w.balance)]];
+  if (user.role === 'PASSENGER') {
+    balances.push(['默认支付', labels[w.default_channel]]);
+    if (!paymentForm.dataset.ready) {
+      setChannel(w.default_channel);
+      paymentForm.dataset.ready = 'true';
     }
   }
+  if (user.role === 'DRIVER') {
+    $('driverSplits').hidden = false;
+    await run(() => financeAdmin.driverPage());
+    balances[0] = ['可提现余额', ui.money(w.withdrawable)];
+    balances.push(
+      ['今日收入', ui.money(w.today_income)], ['今日退款', ui.money(w.today_refunds)],
+      ['今日净收入', ui.money(w.today_net)], ['累计收入', ui.money(summary.income)],
+      ['累计退回', ui.money(summary.refunded)],
+    );
+    if (w.pending_refunds > 0) balances.push(['待退回', ui.money(w.pending_refunds)]);
+  }
+  const previous = new Map(Array.from($('balance').children, item => [item.firstChild.textContent, item.lastChild.textContent]));
   $('balance').replaceChildren();
   for (const [title, value] of balances) {
     const item = node('div');
-    item.append(node('dt', title), node('dd', value));
+    const amount = node('dd', value);
+    if (previous.get(title) !== String(value)) amount.classList.add('value-change');
+    item.append(node('dt', title), amount);
     $('balance').append(item);
   }
 }
 
-function openReview(id, ref) {
-  const form = $(id);
-  form.reset();
-  form.elements.approved.onchange?.();
-  form.elements.id.value = ref;
-  form.scrollIntoView({ block: 'center' });
-  form.elements.approved.focus({ preventScroll: true });
-}
-
 function withdrawals(page = pageNumber.withdrawals) {
   return loadPage('withdrawals', page, (data) => {
-    ui.table(
+    if (user.role === 'ADMIN') financeAdmin.withdrawalRows(data.items);
+    else ui.table(
       'withdrawalList',
       ['用户', '金额', '状态', '提现编号', '模拟收款账户', '申请时间', '预计到账', '审核时间', '审核意见'],
       data.items.map((w) => [
@@ -169,48 +156,13 @@ function withdrawals(page = pageNumber.withdrawals) {
       ]),
       '暂无符合条件的提现记录',
     );
-    if (user.role === 'ADMIN') {
-      $('withdrawalList').querySelectorAll('tbody tr').forEach((row, index) => {
-        const item = data.items[index];
-        if (item.status === 'PENDING') {
-          row.cells[0].append(action('审核', () => openReview('reviewForm', item.id)));
-        }
-      });
-    }
     pager('withdrawalPages', data, withdrawals);
   });
 }
 
 function reconcile(page = pageNumber.reconciliation) {
   return loadPage('reconciliation', page, (data) => {
-    const kind = { PAYMENT: '支付', REFUND: '退款', ORDER: '订单', WITHDRAWAL: '提现', WALLET: '钱包', LEDGER: '流水' };
-    ui.table(
-      'reconcileRows',
-      ['业务', '订单 / 用户', '记录编号', '金额', '状态', '对账结果', '创建时间', '核对进度', '处理意见'],
-      data.items.map((r) => [
-        kind[r.kind], r.order_id ? '订单 #' + r.order_id : '用户 #' + r.owner_id, r.ref_id,
-        ui.money(r.amount),
-        r.kind === 'WALLET' ? '余额' : r.kind === 'ORDER' ? '已支付'
-          : r.status === 'PENDING' && r.kind !== 'WITHDRAWAL' ? '处理中' : labels[r.status] || r.status,
-        r.issue || '一致', r.created_at ? ui.date(r.created_at) : '—',
-        r.last_checked ? (r.attempts ? r.attempts + ' 次 · ' : '') + ui.date(r.last_checked) : '—', r.note || '—',
-      ]),
-      filters.reconciliation.issuesOnly === 'false' ? '暂无相关记录' : '当前筛选范围内没有待处理项或账务差异',
-    );
-    $('reconcileRows').querySelectorAll('tbody tr').forEach((row, i) => {
-      const item = data.items[i];
-      if (item.issue) row.dataset.issue = 'true';
-      if (item.order_id) {
-        const link = node('a', '订单 #' + item.order_id);
-        link.href = '/history.html?orderId=' + item.order_id + '#detail';
-        row.cells[1].replaceChildren(link);
-      }
-      const target = { PAYMENT: 'resolveForm', REFUND: 'refundReview', WITHDRAWAL: 'reviewForm' }[item.kind];
-      if (target && ['UNKNOWN', 'PENDING'].includes(item.status)) {
-        row.cells[0].append(action(item.kind === 'WITHDRAWAL' ? '审核' : '核对',
-          () => openReview(target, item.ref_id)));
-      }
-    });
+    financeAdmin.reconciliationRows(data.items);
     pager('reconcilePages', data, reconcile);
   });
 }
@@ -238,9 +190,9 @@ function showBill(bill) {
   });
   $('billAmount').textContent = ui.money(bill.amount);
   $('billDetail').textContent =
-    '订单 #' + bill.orderId + ' · ' + bill.distanceKm + ' 公里 · ' + bill.durationMinutes + ' 分钟';
+    '订单 #' + bill.orderId + '　' + bill.distanceKm + ' 公里　' + bill.durationMinutes + ' 分钟';
   $('receipt').textContent = bill.paymentId
-    ? labels[bill.channel] + ' · 支付编号 ' + bill.paymentId
+    ? labels[bill.channel] + '　支付编号 ' + bill.paymentId
     : '账单编号 ' + bill.billId;
   const status = {
     SUCCESS: '支付成功' + (bill.refunded ? '，已退回 ' + ui.money(bill.refunded) : '') +
@@ -331,7 +283,7 @@ paymentForm.onsubmit = async (e) => {
 };
 
 function bindAccount(label) {
-  $('payoutStatus').textContent = label ? '已绑定 · ' + label : '请先绑定模拟收款账户';
+  $('payoutStatus').textContent = label ? '已绑定　' + label : '请先绑定模拟收款账户';
   $('withdrawForm').elements.accountLabel.value = label;
   $('withdrawForm').querySelector('[type=submit]').disabled = !label;
 }
@@ -347,24 +299,16 @@ function showResult(id, result) {
       (result.orderId || result.order_id) +
       ' 支付' +
       state +
-      ' · ' +
+      '　' +
       ui.money(result.amount) +
-      ' · 支付编号 ' +
+      '　支付编号 ' +
       paymentId,
     preferenceForm: () => '已将默认支付方式设为' + labels[result.default_channel],
     payoutForm: () => '已绑定模拟收款账户 ' + result.accountLabel,
     withdrawForm: () =>
-      '提现' + state + ' · ' + ui.money(result.amount) + ' · 提现编号 ' + result.id,
-    reviewForm: () => '提现' + state + ' · ' + ui.money(result.amount) + ' · 提现编号 ' + result.id,
+      '提现' + state + '　' + ui.money(result.amount) + '　提现编号 ' + result.id,
     queryForm: () =>
       '共 ' + result.payments.length + ' 笔支付尝试，' + result.refunds.length + ' 笔退款。',
-    resolveForm: () => '支付核对结果为' + state + ' · 支付编号 ' + result.id,
-    refundForm: () =>
-      ({ PENDING: '退款处理中，尚未到账 ', SUCCESS: '已模拟退款 ', FAILED: '退款未通过 ' }[result.status] || '退款 ') +
-      ui.money(result.amount) + ' · 退款编号 ' + result.id + ' · ' + (result.note || ''),
-    refundReview: () => '退款' + (result.status === 'PENDING' ? '仍在处理中' : state) +
-      ' · ' + ui.money(result.amount) + ' · ' + (result.note || ''),
-    topupForm: () => '已为用户 #' + result.owner_id + ' 模拟充值 ' + ui.money(result.amount),
   };
   target.dataset.paymentId = id === 'paymentForm' ? paymentId : '';
   target.dataset.status = result.status || '';
@@ -381,29 +325,22 @@ async function orderFunds(orderId) {
     api('/finance/orders/' + orderId + '/refunds'),
   ]);
   if (revision !== lookupRevision) throw new DOMException('订单已切换', 'AbortError');
-  const unknown = payments.find((p) => ['UNKNOWN', 'PENDING'].includes(p.status));
-  if (user.role === 'ADMIN') {
-    $('resolveForm').elements.id.value = unknown?.id || '';
-    $('refundForm').elements.orderId.value = orderId;
-  }
   if (!payments.length) {
     $('orderFunds').textContent = '订单 #' + orderId + ' 暂无支付记录';
   } else {
     const bill = await api('/finance/orders/' + orderId + '/checkout');
     if (revision !== lookupRevision) throw new DOMException('订单已切换', 'AbortError');
     const status =
-      '订单 #' + orderId + ' · ' + ui.money(bill.amount) + ' · 支付' + labels[bill.status];
+      '订单 #' + orderId + '　' + ui.money(bill.amount) + '　支付' + labels[bill.status];
     $('orderFunds').textContent =
       bill.status === 'SUCCESS'
-        ? status + ' · 已退 ' + ui.money(bill.refunded) + ' · 可退 ' + ui.money(bill.refundable) +
-          (bill.pendingRefund ? ' · 在途 ' + ui.money(bill.pendingRefund) : '')
-        : status + (bill.paymentId ? ' · 支付编号 ' + bill.paymentId : '');
+        ? status + '　已退 ' + ui.money(bill.refunded) + '　可退 ' + ui.money(bill.refundable) +
+          (bill.pendingRefund ? '　在途 ' + ui.money(bill.pendingRefund) : '')
+        : status + (bill.paymentId ? '　支付编号 ' + bill.paymentId : '');
     for (const refund of refunds) {
       const row = node('span', (refund.status === 'PENDING' ? '退款处理中' : '退款' + labels[refund.status]) +
-        ' · ' + ui.money(refund.amount) + (refund.responsibility ? ' · 责任方 ' + labels[refund.responsibility] : '') +
-        (refund.note ? ' · ' + refund.note : ''));
-      if (user.role === 'ADMIN' && refund.status === 'PENDING')
-        row.append(action('核对退款', () => openReview('refundReview', refund.id)));
+        '　' + ui.money(refund.amount) + (refund.responsibility ? '，责任方 ' + labels[refund.responsibility] : '') +
+        (refund.note ? '　' + refund.note : ''));
       $('orderFunds').append(node('br'), row);
     }
   }
@@ -449,15 +386,7 @@ function form(id, title, fields, callback, withKey = false) {
     l.append(input);
     f.append(l);
   }
-  if (id === 'reviewForm' || id === 'refundReview') {
-    const decision = f.elements.approved;
-    decision.onchange = () => {
-      f.elements.reason.required = decision.value === '拒绝';
-      f.elements.reason.placeholder = f.elements.reason.required ? '请填写驳回理由' : '选填';
-    };
-    decision.onchange();
-  }
-  const b = node('button', '确认操作');
+  const b = node('button', ({withdrawForm:'提交提现申请',payoutForm:'绑定账户',preferenceForm:'保存默认方式',queryForm:'查询订单'})[id]);
   b.type = 'submit';
   f.append(b);
   const next = node('button', '开始另一笔操作');
@@ -496,16 +425,10 @@ function form(id, title, fields, callback, withKey = false) {
       if (id === 'preferenceForm') setChannel(result.default_channel);
       else if (id === 'payoutForm') bindAccount(result.accountLabel);
       else $('resultPanel').scrollIntoView({ block: 'nearest' });
-      if (id === 'withdrawForm' || id === 'reviewForm') {
-        if (id === 'withdrawForm') {
-          $('withdrawalFilter').reset();
-          filters.withdrawals = {};
-        }
-        await withdrawals(id === 'withdrawForm' ? 1 : pageNumber.withdrawals);
-      }
-      if (['resolveForm', 'refundForm', 'refundReview'].includes(id)) {
-        $('queryForm').elements.orderId.value = result.order_id;
-        await orderFunds(String(result.order_id));
+      if (id === 'withdrawForm') {
+        $('withdrawalFilter').reset();
+        filters.withdrawals = {};
+        await withdrawals(1);
       }
       await refresh();
     }, b);
@@ -517,7 +440,7 @@ function build(integrated, selected) {
   $('forms').replaceChildren();
   const order = ['orderId', '订单编号'],
     password = ['password', '再次输入登录密码', 'password'];
-  if (!integrated || user.role === 'ADMIN') {
+  if (!integrated && user.role !== 'ADMIN') {
     const query = form('queryForm', '查询订单支付与退款', [order], (d) => orderFunds(d.orderId));
     const funds = node('p');
     funds.id = 'orderFunds';
@@ -526,10 +449,6 @@ function build(integrated, selected) {
     query.elements.orderId.oninput = () => {
       ++lookupRevision;
       funds.textContent = '';
-      if (user.role === 'ADMIN') {
-        $('resolveForm').elements.id.value = '';
-        $('refundForm').elements.orderId.value = '';
-      }
     };
   }
   const admin = user.role === 'ADMIN';
@@ -553,7 +472,7 @@ function build(integrated, selected) {
     link.hidden = false;
     orderInput.readOnly = true;
     if (user.role === 'ADMIN') $('walletTitle').textContent = '资金管理';
-    document.title = $('walletTitle').textContent + ' · 行间';
+    document.title = $('walletTitle').textContent + ' - 行间';
   }
   if (user.role === 'PASSENGER') {
     form(
@@ -584,52 +503,7 @@ function build(integrated, selected) {
     withdraw.elements.accountLabel.readOnly = true;
     bindAccount('');
   }
-  if (user.role === 'ADMIN') {
-    form(
-      'topupForm',
-      '演示余额充值',
-      [['ownerId', '用户编号'], ['amount', '金额 元', 'number'], password],
-      (d) => api('/finance/topups', 'POST', d),
-      true,
-    );
-    form(
-      'resolveForm',
-      '核对未知支付',
-      [['id', '支付编号'], ['approved', '核对结果 成功选同意', 'text', ['同意', '拒绝']], password],
-      (d) =>
-        api('/finance/payments/' + encodeURIComponent(d.id) + '/resolve', 'POST', {
-          approved: d.approved,
-          password: d.password,
-        }),
-    );
-    form(
-      'reviewForm',
-      '审核模拟提现',
-      [['id', '提现编号'], ['approved', '处理结果', 'text', ['同意', '拒绝']], ['reason', '审核意见（驳回必填）'], password],
-      (d) =>
-        api('/finance/withdrawals/' + encodeURIComponent(d.id) + '/review', 'POST', {
-          approved: d.approved,
-          reason: d.reason,
-          password: d.password,
-        }),
-    );
-    form(
-      'refundReview',
-      '在途退款核对',
-      [['id', '退款编号'], ['approved', '同意重试或拒绝退款', 'text', ['同意', '拒绝']],
-        ['reason', '处理意见（拒绝必填）'], password],
-      ({ id, ...d }) => api('/finance/refunds/' + encodeURIComponent(id) + '/review', 'POST', d),
-    );
-    form(
-      'refundForm',
-      '订单退款',
-      [order, ['amount', '退款金额 元', 'number'], ['reason', '退款原因'],
-        ['responsibility', '责任方记录（教学退款统一从司机收入扣回）', 'text',
-          ['UNASSIGNED', 'DRIVER', 'PLATFORM', 'PASSENGER', 'OTHER']], password],
-      ({ orderId, ...d }) => api('/finance/orders/' + orderId + '/refunds', 'POST', d),
-      true,
-    );
-  }
+  if (admin) financeAdmin.mount(integrated);
 }
 
 async function identity() {
@@ -641,19 +515,15 @@ async function identity() {
     return location.replace('/history.html?orderId=' + order + '#detail');
   build(integrated, selected);
   await ui.identity(user);
-  if (selected) {
-    for (const input of document.querySelectorAll('[name=orderId]')) input.value = order;
-    if (user.role === 'ADMIN') {
-      $('reconcileFilter').elements.issuesOnly.value = 'false';
-      filters.reconciliation = { orderId: order, issuesOnly: 'false' };
-    }
+  if (user.role === 'ADMIN') {
+    await refresh();
+    return;
   }
+  if (selected) orderInput.value = order;
   await refresh();
   if (user.role === 'PASSENGER' && orderInput.value) await checkPayment();
   if (user.role === 'DRIVER') bindAccount((await api('/finance/payout-account')).accountLabel);
-  if (user.role !== 'PASSENGER') await withdrawals();
-  if (user.role === 'ADMIN' && selected) await orderFunds(order);
-  if (user.role === 'ADMIN' && location.hash === '#reconciliation') $('reconciliation').scrollIntoView();
+  if (user.role === 'DRIVER') await withdrawals();
 }
 $('refresh').onclick = (e) => run(refresh, e.target);
 $('withdrawals').onclick = (e) => run(withdrawals, e.target);
@@ -661,7 +531,7 @@ $('withdrawals').onclick = (e) => run(withdrawals, e.target);
 window.addEventListener('ride:reconnected', () => {
   if (!user) return;
   run(refresh);
-  if (user.role !== 'PASSENGER') run(withdrawals);
+  if (user.role === 'DRIVER') run(withdrawals);
   if (user.role === 'PASSENGER' && !paying && orderInput.validity.valid) run(checkPayment);
 });
 if (token) run(identity);

@@ -56,7 +56,7 @@ function download() {
   </button>
   <p v-if="failed" class="error" role="alert">{{ message }}</p>
   <article v-if="receipt">
-    <h3>模拟支付凭证 · {{ money(receipt.amountFen) }}</h3>
+    <h3>模拟支付凭证　{{ money(receipt.amountFen) }}</h3>
     <dl>
       <div v-for="[field, value] in rows" :key="field">
         <dt>{{ field }}</dt><dd>{{ value }}</dd>

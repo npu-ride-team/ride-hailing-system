@@ -46,7 +46,7 @@ openDirectory('DRIVER', async () => {
   }
   for (const review of profile.reviews || []) {
     el('pastReviews').hidden = false;
-    el('reviews').append(node('p', ui.date(review.created_at) + ' · ' + states[review.state] + ' · ' + (review.feedback || '无附加意见')));
+    el('reviews').append(node('p', ui.date(review.created_at) + '　' + states[review.state] + '　' + (review.feedback || '无附加意见')));
   }
   const inputs = {};
   for (const [key, title] of Object.entries(photoLabels)) {

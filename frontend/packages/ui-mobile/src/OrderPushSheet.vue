@@ -22,8 +22,8 @@ const tripDistance = computed(() => formatDistance(props.task?.distanceMeters));
         <div class="push-card" role="dialog" aria-modal="true" aria-label="新订单">
           <div class="push-head">
             <div>
-              <p class="push-head__eyebrow">新订单 · 第 {{ task.round }} 轮
-                <span v-if="task.serviceType"> · 按{{ serviceTypeLabels[task.serviceType] || task.serviceType }}计费</span>
+              <p class="push-head__eyebrow">新订单　第 {{ task.round }} 轮
+                <span v-if="task.serviceType">　按{{ serviceTypeLabels[task.serviceType] || task.serviceType }}计费</span>
               </p>
               <p class="push-head__amount">
                 <span class="push-head__symbol">¥</span>{{ amount }}

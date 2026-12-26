@@ -3,7 +3,7 @@ import { expect, test, vi } from 'vitest'
 import FinanceDashboard from '../src/components/FinanceDashboard.vue'
 import FinanceIncidents from '../src/components/FinanceIncidents.vue'
 import WithdrawalProgress from '../src/components/WithdrawalProgress.vue'
-import { csv, fareRows, financeRows, refundRate, tripRows } from '../src/financeFiles.js'
+import { csv, fareRows, financeRows, refundRate, reportDays, tripRows } from '../src/financeFiles.js'
 
 // The actual SVG chart is exercised in browser-demo.mjs, outside jsdom.
 vi.mock('../src/components/FinanceTrend.vue', () => ({ __esModule: true, default: () => null }))
@@ -15,6 +15,31 @@ const days = [
   { date: '2026-12-10', paymentCount: 1, refundCount: 0, incomeFen: 2000, refundedFen: 0 },
   { date: '2026-12-11', paymentCount: 0, refundCount: 1, incomeFen: 0, refundedFen: 300 },
 ]
+
+test('管理报表按角色切换净收，跨日扣回、表头和导出列保持一致', async () => {
+  const split = [
+    { ...days[0], platformFen: 400, driverFen: 1600, platformRefundFen: 0, driverRefundFen: 0 },
+    { ...days[1], platformFen: 0, driverFen: 0, platformRefundFen: 60, driverRefundFen: 240 },
+  ]
+  const client = { finance: vi.fn().mockResolvedValue(split) }
+  const view = mount(FinanceDashboard, { props: { client, role: 'ADMIN' } })
+  await flushPromises()
+  expect(view.get('.stats').text()).toContain('¥3.40')
+  expect(view.get('thead').text()).toContain('平台退回')
+  await button(view, '司机净收').trigger('click')
+  expect(view.get('.stats').text()).toContain('¥13.60')
+  expect(view.get('thead').text()).toContain('司机扣回')
+  await button(view, '乘客实付').trigger('click')
+  expect(view.get('.stats').text()).toContain('¥17.00')
+  expect(client.finance).toHaveBeenCalledTimes(1)
+  const rows = financeRows(reportDays(split, 'driver'), 'driver')
+  expect(rows[0].slice(3)).toEqual(['司机分账（元）', '司机扣回（元）', '司机净收（元）', '扣回占比'])
+  expect(rows[2]).toEqual(['2026-12-11', 0, 1, 0, 2.4, -2.4, '—'])
+  const own = mount(FinanceDashboard, { props: { client, role: 'DRIVER' } })
+  await flushPromises()
+  expect(own.get('.stats').text()).toContain('¥13.60')
+  expect(own.find('.report-mode').exists()).toBe(false)
+})
 
 test('报表使用累计金额计算退款占比，零收入日不除零，查询变化后不允许导出旧报表', async () => {
   const finance = vi.fn().mockResolvedValue(days)
@@ -119,8 +144,8 @@ test('司机主动查看审核轨迹，失败重查会清空之前的结果', as
   await button(view, '查看提现进度').trigger('click')
   await flushPromises()
   expect(finance).toHaveBeenCalledWith('/withdrawals/wd-1/timeline')
-  expect(view.text()).toContain('财务审核 · 打款中')
-  expect(view.text()).toContain('模拟渠道 · 打款失败，金额已退回')
+  expect(view.text()).toContain('财务审核　打款中')
+  expect(view.text()).toContain('模拟渠道　打款失败，金额已退回')
   await button(view, '刷新进度').trigger('click')
   await flushPromises()
   expect(view.text()).toContain('无权限')

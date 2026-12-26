@@ -122,7 +122,7 @@ async function savePreference() {
         </label>
         <label class="model">
           <img src="./brand/car.webp" alt="" />
-          <span>{{ vehicle.trim() === 'STANDARD' ? '车型 · 标准型' : '车型' }}</span>
+          <span>{{ vehicle.trim() === 'STANDARD' ? '车型　标准型' : '车型' }}</span>
           <input v-model="vehicle" name="vehicleType" required placeholder="输入车型编码" />
         </label>
         <button class="get-quote" :disabled="busy || !city || quoting">

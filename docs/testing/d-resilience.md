@@ -4,9 +4,9 @@
 
 | 编号 | 实现与验收口径 | 参考 |
 | --- | --- | --- |
-| 20 Testcontainers | 为计价、资金分别创建 MySQL 8.0.44 容器和独立用户。仅绑定回环地址，第二个容器启动失败时释放第一个 | [MySqlContainer](https://testcontainers-python.readthedocs.io/en/latest/modules/mysql/README.html) · [SDK 配置测试](../../deploy/d-services/quality/test_container_config.py) |
-| 21 k6 | [压测脚本](../../deploy/d-services/quality/load.js)预置每个迭代专属的待支付账单，再并发执行报价、支付、提交提现。同一司机钱包承受并发写入，核实所有请求状态、金额、到账通知和冻结额 | [共享迭代](https://grafana.com/docs/k6/latest/using-k6/scenarios/executors/shared-iterations/) · [阈值](https://grafana.com/docs/k6/latest/using-k6/thresholds/) |
-| 22 故障注入 | 在路线返回、写入分录、投递支付结果三个位置注入故障，用数据库、HTTP 和原单重试检查恢复情况 | [故障实验原则](https://principlesofchaos.org/) · [MySQL CHECK](https://dev.mysql.com/doc/refman/8.0/en/create-table-check-constraints.html) |
+| 20 Testcontainers | 为计价、资金分别创建 MySQL 8.0.44 容器和独立用户。仅绑定回环地址，第二个容器启动失败时释放第一个 | [MySqlContainer](https://testcontainers-python.readthedocs.io/en/latest/modules/mysql/README.html)、[SDK 配置测试](../../deploy/d-services/quality/test_container_config.py) |
+| 21 k6 | [压测脚本](../../deploy/d-services/quality/load.js)预置每个迭代专属的待支付账单，再并发执行报价、支付、提交提现。同一司机钱包承受并发写入，核实所有请求状态、金额、到账通知和冻结额 | [共享迭代](https://grafana.com/docs/k6/latest/using-k6/scenarios/executors/shared-iterations/)、[阈值](https://grafana.com/docs/k6/latest/using-k6/thresholds/) |
+| 22 故障注入 | 在路线返回、写入分录、投递支付结果三个位置注入故障，用数据库、HTTP 和原单重试检查恢复情况 | [故障实验原则](https://principlesofchaos.org/)、[MySQL CHECK](https://dev.mysql.com/doc/refman/8.0/en/create-table-check-constraints.html) |
 
 在仓库根目录先用 Java 17 打包两个服务，确保 `k6` 在 PATH 中，或通过 `--k6` 指定可执行文件。以下两种环境分开执行，容器失败不会自动转入原生模式。
 

@@ -63,7 +63,7 @@ export async function isolatedMysql(test) {
     }
     assert.equal(realpathSync(sql('SELECT REPLACE(@@datadir,CHAR(92),"/");')),realpathSync(data))
     const version=sql('SELECT VERSION();')
-    console.log('MySQL '+version+' · private datadir, loopback, new schema')
+    console.log('MySQL '+version+', private datadir, loopback, new schema')
     await test({sql,dir,version,env:{...env,DB_USER:'quality',DB_PASSWORD:password,
       DB_URL:'jdbc:mysql://127.0.0.1:'+port+'/ride_quality?connectionTimeZone=LOCAL&connectTimeout=3000&socketTimeout=15000'}})
   } finally {

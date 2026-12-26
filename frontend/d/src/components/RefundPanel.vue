@@ -173,7 +173,7 @@ async function resolve(id, approved) {
     <p v-if="records?.length === 0">暂无退款记录</p>
     <ul v-if="records?.length">
       <li v-for="r in records" :key="r.id">
-        <b>{{ money(r.amountFen) }} · {{ statusLabel(r.status) }}</b
+        <b>{{ money(r.amountFen) }}　{{ statusLabel(r.status) }}</b
         ><small>退款单 {{ r.id }}</small>
         <div v-if="r.status === 'PROCESSING'" class="actions">
           <button :disabled="busy" @click="run(() => resolve(r.id, true))">

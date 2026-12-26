@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { displayStop } from '@rh/tokens';
 import { computed, ref, watch } from 'vue';
 import { MapCanvas, locate, amapConfigured } from '@rh/map';
 import { RhButton, RhIcon, RhSheet, RhStops } from '@rh/ui-mobile';
@@ -37,9 +38,10 @@ function storePlace() {
 const lastFix = computed(() => track.value?.points.at(-1));
 const trace = computed<[number, number][]>(() => track.value?.points.map(p => [Number(p.lng), Number(p.lat)]) ?? []);
 function splitStop(text?: string): [string, string] {
-  const value = (text || '').trim();
-  const index = value.indexOf(' · ');
-  return index > 0 ? [value.slice(0, index), value.slice(index + 3)] : [value, ''];
+  const value = displayStop(text).trim();
+  // 兼容历史订单中旧版的站名和地址分隔符。
+  const parts = /^(.*?)　(.+)$/.exec(value);
+  return parts ? [parts[1], parts[2]] : [value, ''];
 }
 const originParts = computed(() => splitStop(current.value?.origin_name));
 const destinationParts = computed(() => splitStop(current.value?.destination_name));
@@ -70,16 +72,16 @@ const markers = computed(() => {
   if (o) {
     if (o.origin_lng == null || o.origin_lat == null || o.dest_lng == null || o.dest_lat == null) return [];
     const stops = [
-      { id: 'start', lng: o.origin_lng, lat: o.origin_lat, label: '起 · ' + o.origin_name, kind: 'pickup' },
-      { id: 'end', lng: o.dest_lng, lat: o.dest_lat, label: '终 · ' + o.destination_name, kind: 'dest' },
+      { id: 'start', lng: o.origin_lng, lat: o.origin_lat, label: '上车点　' + displayStop(o.origin_name), kind: 'pickup' },
+      { id: 'end', lng: o.dest_lng, lat: o.dest_lat, label: '下车点　' + displayStop(o.destination_name), kind: 'dest' },
     ];
     const fix = lastFix.value;
     if (fix) stops.push({ id: 'driver', lng: Number(fix.lng), lat: Number(fix.lat), label: '司机上报位置', kind: 'driver' });
     return stops;
   }
-  const points = hasOrigin.value ? [{ id: 'start', lng: center.value[0], lat: center.value[1], label: '起 · ' + origin.value.name, kind: 'pickup' }] : [];
+  const points = hasOrigin.value ? [{ id: 'start', lng: center.value[0], lat: center.value[1], label: '上车点　' + origin.value.name, kind: 'pickup' }] : [];
   const dest = destination.value;
-  if (dest) points.push({ id: 'end', lng: Number(dest.lng), lat: Number(dest.lat), label: '终 · ' + dest.name, kind: 'dest' });
+  if (dest) points.push({ id: 'end', lng: Number(dest.lng), lat: Number(dest.lat), label: '下车点　' + dest.name, kind: 'dest' });
   return points;
 });
 const diagramMarkers = computed(() => markers.value.map(point => ({
@@ -197,7 +199,7 @@ watch([passenger, busy, current], () => {
         <div v-for="o in unpaid" :key="o.id" class="ticket row">
           <div>
             <a :href="historyUrl(o.id)">订单 #{{ o.id }}</a>
-            <small>{{ o.origin_name }} → {{ o.destination_name }}</small>
+            <small>{{ displayStop(o.origin_name) }} → {{ displayStop(o.destination_name) }}</small>
             <small v-if="paymentHint(o)">{{ paymentHint(o) }}</small>
           </div>
           <a v-if="canPay(o)" class="pay-order" :href="'/finance.html?orderId=' + o.id">{{ awaitingResult(o) ? '查询结果' : '去支付' }} {{ money(o.amount) }}</a>
@@ -205,14 +207,14 @@ watch([passenger, busy, current], () => {
         </div>
         <template v-if="!current">
         <details v-if="passenger" class="shortcuts">
-          <summary>切换城市 · 常用地址</summary>
+          <summary>城市和常用地址</summary>
           <input v-model="searchCity" type="search" placeholder="输入城市名称或编码" aria-label="搜索开通城市" />
           <div class="row" v-if="searchCity">
             <button v-for="c in foundCities" :key="c.code" :disabled="busy" @click="city=c.code; changeCity(); searchCity=''">{{ c.name }}</button>
             <small v-if="!foundCities.length">暂无匹配的已开通城市</small>
           </div>
           <div v-for="p in cityPlaces" :key="p.id">
-            <small>{{ p.label }} · {{ p.address }}</small>
+            <small>{{ p.label }}　{{ p.address }}</small>
             <div class="row">
               <button @click="choosePlace(p,true)">设为起点</button>
               <button @click="choosePlace(p,false)">设为终点</button>
@@ -285,8 +287,10 @@ watch([passenger, busy, current], () => {
           <small>有效至 {{ new Date(quote.expires_at).toLocaleTimeString('zh-CN', { hour12: false }) }}</small>
         </div>
         <small v-if="quote?.details" class="breakdown">
-          起步 {{ money(quote.details.base) }}（含 {{ quote.details.includedKm }} 公里） ·
-          里程 {{ money(quote.details.mileage) }} · 时长 {{ money(quote.details.time) }} · 规则 V{{ quote.details.ruleVersion }}
+          <span>起步 {{ money(quote.details.base) }}（含 {{ quote.details.includedKm }} 公里）</span>
+          <span>里程 {{ money(quote.details.mileage) }}</span>
+          <span>时长 {{ money(quote.details.time) }}</span>
+          <span>规则 V{{ quote.details.ruleVersion }}</span>
         </small>
         <div class="actions">
           <template v-if="routeInfo">
@@ -294,10 +298,10 @@ watch([passenger, busy, current], () => {
             <RhButton v-else-if="!passenger" :loading="busy" @click="restore">恢复登录</RhButton>
             <RhButton v-else-if="!vehicle" :loading="busy" @click="reloadFares">重新获取车型</RhButton>
             <RhButton v-else-if="!quote" id="quote-trip" :disabled="!bookReady" @click="estimate">
-              {{ fares[vehicle] ? '重新预估' : vehicles.length > 1 ? '预估车费 · 比较车型' : '预估车费' }}
+              {{ fares[vehicle] ? '重新预估' : vehicles.length > 1 ? '查看各车型预估价' : '预估车费' }}
             </RhButton>
             <RhButton v-else id="book-trip" :disabled="!bookReady" @click="orderAction('book')">
-              确认叫车 · {{ vehicleNames[quote.carType] }} {{ money(quote.amount) }}
+              确认叫车　{{ vehicleNames[quote.carType] }} {{ money(quote.amount) }}
             </RhButton>
           </template>
           <RhButton v-else-if="!hasOrigin" :disabled="busy" @click="openSearch(true)">搜索上车点 <RhIcon name="arrow" /></RhButton>
@@ -606,5 +610,5 @@ footer {
 .shortcuts form input {min-width:65px;width:30%;flex:1;}
 .shortcuts button {color:#ab3e28;cursor:pointer;}
 .shortcuts button:disabled {opacity:.55;}
-.breakdown {display:block;margin:6px 0;color:#5b6970;}
+.breakdown {display:flex;flex-wrap:wrap;gap:3px 12px;margin:6px 0;color:#5b6970;}
 </style>

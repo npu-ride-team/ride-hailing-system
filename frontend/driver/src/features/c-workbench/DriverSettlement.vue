@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { displayStop } from '@rh/tokens';
 import { ref } from 'vue';
 import { http, humanize, type OrderBrief } from '@rh/api';
 import { toast } from '@rh/ui-mobile';
@@ -60,8 +61,8 @@ async function requestPayment() {
     </template>
     <button v-else-if="!bill" class="open" :disabled="pending" @click="open()">核对行程并收款</button>
     <form v-else @submit.prevent="requestPayment">
-      <p>{{ order.originAddress }} → {{ order.destAddress }}</p>
-      <p>实际里程 {{ bill.actual_km.toFixed(2) }} 公里 · {{ bill.actual_minutes.toFixed(2) }} 分钟</p>
+      <p>{{ displayStop(order.originAddress) }} → {{ displayStop(order.destAddress) }}</p>
+      <p>实际里程 {{ bill.actual_km.toFixed(2) }} 公里　{{ bill.actual_minutes.toFixed(2) }} 分钟</p>
       <p>本次应收 <strong data-actual-fare>¥{{ bill.amount.toFixed(2) }}</strong></p>
       <a :href="'/journey.html?id=' + order.orderId">查看计费依据与反馈问题</a>
       <div class="actions">

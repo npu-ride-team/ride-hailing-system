@@ -21,7 +21,7 @@ async function inspect() {
       <p v-if="!data.alerts.length">本次样本未发现异常信号</p>
       <ul v-else>
         <li v-for="(a, index) in data.alerts" :key="index">
-          <b>{{ a.title }}</b> · {{ money(a.amountFen) }}<br />
+          <b>{{ a.title }}</b>　{{ money(a.amountFen) }}<br />
           {{ a.referenceId }}<br />{{ a.reason }}<br />{{ a.suggestion }}
         </li>
       </ul>

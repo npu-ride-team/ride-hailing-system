@@ -137,10 +137,10 @@ class FundsReportTest extends CachedRouteFixture {
                 Timestamp.from(Times.startOfDay(Times.today(clock)).minusSeconds(1)), id);
         for (String token : new String[]{operator, personal}) {
             http.perform(get(report).header("Authorization", token)).andExpect(status().isOk())
-                    .andExpect(jsonPath("$[0].incomeFen").value(2945))
+                    .andExpect(jsonPath("$[0].incomeFen").value(token.equals(operator) ? 2945 : 2356))
                     .andExpect(jsonPath("$[0].paymentCount").value(1))
                     .andExpect(jsonPath("$[1].incomeFen").value(0))
-                    .andExpect(jsonPath("$[1].refundedFen").value(320));
+                    .andExpect(jsonPath("$[1].refundedFen").value(token.equals(operator) ? 320 : 256));
         }
         http.perform(get(report).header("Authorization", another)).andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].incomeFen").value(0)).andExpect(jsonPath("$[1].refundCount").value(0));

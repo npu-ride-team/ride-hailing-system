@@ -2,22 +2,17 @@ package com.rh.dispatch.config;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
-import java.util.List;
-
 /** 调度服务自身参数（前缀 {@code rh.dispatch}）。所有阈值都必须可配置，禁止硬编码。 */
 @ConfigurationProperties(prefix = "rh.dispatch")
 public class DispatchProperties {
 
-    /** 未指定半径表时沿用原有首轮半径配置。 */
+    /** 仅用于 Redis GEO 近邻预查，同城派单不设距离上限。 */
     private int searchRadiusMeters = 3000;
-
-    /** 每轮搜索半径，默认 3、5、8 公里。 */
-    private List<Integer> radiusScheduleMeters = List.of();
 
     /** 单次派单任务有效期（秒）。 */
     private int taskTtlSeconds = 30;
 
-    /** 最多重派轮次。 */
+    /** 每次匹配最多实际发出的邀请数，含首轮。 */
     private int maxRounds = 3;
 
     /** 位置过期阈值（秒），超过即丢弃。 */
@@ -54,7 +49,7 @@ public class DispatchProperties {
     /** 今日统计聚合依赖的超时（毫秒）。 */
     private int statisticsDependencyTimeoutMs = 2000;
 
-    /** 候选人上限（防止单城市司机过多导致一次算太久）。 */
+    /** 每批复核的合格候选人数，整批被占用时继续查下一批。 */
     private int candidateLimit = 20;
 
     public int getSearchRadiusMeters() {
@@ -63,27 +58,6 @@ public class DispatchProperties {
 
     public void setSearchRadiusMeters(int searchRadiusMeters) {
         this.searchRadiusMeters = searchRadiusMeters;
-    }
-
-    public List<Integer> getRadiusScheduleMeters() {
-        if (!radiusScheduleMeters.isEmpty()) return radiusScheduleMeters;
-        return List.of(searchRadiusMeters, Math.max(searchRadiusMeters, 5000), Math.max(searchRadiusMeters, 8000));
-    }
-
-    public void setRadiusScheduleMeters(List<Integer> radii) {
-        int previous = 0;
-        for (Integer radius : radii) {
-            if (radius == null || radius <= 0 || radius < previous) {
-                throw new IllegalArgumentException("派单半径须为正数且不能逐轮缩小");
-            }
-            previous = radius;
-        }
-        radiusScheduleMeters = List.copyOf(radii);
-    }
-
-    public int radiusForRound(int round) {
-        var radii = getRadiusScheduleMeters();
-        return radii.get(Math.min(Math.max(1, round), radii.size()) - 1);
     }
 
     public int getTaskTtlSeconds() {
@@ -139,6 +113,6 @@ public class DispatchProperties {
     }
 
     public void setCandidateLimit(int candidateLimit) {
-        this.candidateLimit = candidateLimit;
+        this.candidateLimit = Math.max(1, candidateLimit);
     }
 }

@@ -58,15 +58,20 @@ desk.start(async user=>{
         const rows=await api(base+'/chat?after='+after);
         const log=byId('conversation');
         for(const row of rows) {
-          log.append(el('p',(row.sender===user.id?'我':'对方')+' · '+date(row.created_at)+'\n'+row.content,
-            'prose'+(row.sender===user.id?' mine':'')));
+          const mine=row.sender===user.id;
+          const message=el('div',null,mine?'message mine':'message');
+          const meta=el('div',null,'message-meta');
+          meta.append(el('span',mine?'我':'对方'),el('time',date(row.created_at)));
+          message.append(meta,el('p',row.content,'prose'));
+          log.append(message);
           after=row.id;
         }
         if(rows.length)log.scrollTop=log.scrollHeight;
       }
       if(order.status==='IN_PROGRESS' && order.quote_id) {
         const m=await api('/orders/'+id+'/meter');
-        byId('meter').replaceChildren(el('p','计费中　'+money(m.amount)+' · '+m.distanceKm+' 公里 · '+m.durationMinutes+' 分钟'));
+        byId('meter').replaceChildren(el('span','计费中'),el('strong',money(m.amount)),
+          el('span',m.distanceKm+' 公里'),el('span',m.durationMinutes+' 分钟'));
       }
     } catch(e) {
       if(e.status===403) {
@@ -79,18 +84,18 @@ desk.start(async user=>{
   byId('refresh').onclick=()=>location.reload();
   const data=await api(base);
   order=data.order;
-  byId('title').textContent='行程 #'+id+' · '+states[order.status];
+  byId('title').textContent='行程 #'+id+'　'+states[order.status];
   const summary=byId('summary');
-  summary.append(el('h2',order.origin_name+' → '+order.destination_name),
+  summary.append(el('h2',ui.displayStop(order.origin_name)+' → '+ui.displayStop(order.destination_name)),
     el('p',[order.city,date(order.created_at),order.bill_id?'账单 '+money(order.amount):'预估 '+money(order.amount)].join('　'),'muted'));
   const calc=data.calculation;
-  if(calc) summary.append(el('p','规则 V'+calc.ruleVersion+' · '+calc.distance+' 公里 / '+calc.minutes+' 分钟 · 起步 '+money(calc.base)+
+  if(calc) summary.append(el('p','规则 V'+calc.ruleVersion+'　'+calc.distance+' 公里 / '+calc.minutes+' 分钟　起步 '+money(calc.base)+
     ' + 里程 '+money(calc.mileage)+' + 时长 '+money(calc.time)+' = '+money(calc.total)+
     (Number(calc.total)!==Number(order.amount)?'　核对后应付 '+money(order.amount):'')));
-  if(data.cancellation.length)summary.append(el('p','取消费用 ¥0.00 · '+(data.cancellation[0].reason||'未填写原因')));
+  if(data.cancellation.length)summary.append(el('p','取消费用 ¥0.00　'+(data.cancellation[0].reason||'未填写原因')));
   for(const p of data.parties) {
-    const row=desk.entry(labels[p.role]+' · '+p.display_name,
-      [p.username,p.real_name,p.phone,p.plate_no,p.vehicle_info,types[p.vehicle_type]].filter(Boolean).join(' · '));
+    const row=desk.entry(labels[p.role]+'　'+p.display_name,
+      [p.username,p.real_name,p.phone,p.plate_no,p.vehicle_info,types[p.vehicle_type]].filter(Boolean).join('　'));
     byId('parties').append(row);
     void avatar(p,row).catch(()=>{});
   }
@@ -127,7 +132,7 @@ desk.start(async user=>{
   }
   for(const item of data.cases) {
     const row=el('section');
-    row.append(el('strong',desk.cases[item.category]+' #'+item.id+' · '+results[item.state]),
+    row.append(el('strong',desk.cases[item.category]+' #'+item.id+'　'+results[item.state]),
       el('p',date(item.created_at)+'　'+item.note,'prose'));
     if(item.resolution)row.append(el('p','回复　'+item.resolution,'prose'));
     if(item.revised_amount!=null)row.append(el('p',money(item.previous_amount)+' → '+money(item.revised_amount)));
@@ -148,7 +153,11 @@ desk.start(async user=>{
     item.append(el('time',date(event.created_at)),el('strong',actions[event.action]||event.action));
     const actor=[labels[event.actor_role],event.actor_name].filter(Boolean).join(' ');
     const transition=[states[event.previous_state],states[event.current_state]].filter(Boolean).join(' → ');
-    item.append(el('p',[actor,transition,event.note].filter(Boolean).join(' · '),'muted'));
+    const detail=el('p',null,'event-detail muted');
+    if(actor) detail.append(el('span',actor));
+    if(transition) detail.append(el('span',transition));
+    item.append(detail);
+    if(event.note) item.append(el('p',event.note,'prose'));
     byId('events').append(item);
   }
   if(data.canChat || order.status==='IN_PROGRESS') {

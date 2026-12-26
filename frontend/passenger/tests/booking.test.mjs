@@ -191,7 +191,7 @@ test('乘客登录、路线报价、确认叫车、恢复、取消及待付账�
   await Promise.all([page.orderAction('book'), page.orderAction('book')]);
   assert.deepEqual(calls.filter(c => c.url === '/api/order/add').map(c => c.body), [{
     quoteId: 'fare-first', routeId: 'planned', carType: 'ECONOMY',
-    originAddress: '测试起点 · 西门', destAddress: '测试终点 · 北门',
+    originAddress: '测试起点　西门', destAddress: '测试终点　北门',
   }]);
   assert.deepEqual(page.waitingPlan.value, plan);
   assert.match(page.dispatchHint.value, /暂无可用司机/);

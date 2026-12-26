@@ -95,8 +95,8 @@ async function save() {
     <header class="cities__head">
       <h2 class="title">运营城市</h2>
       <p v-if="driver?.eligible" class="muted">
-        {{ driver.plateNo }} · {{ serviceTypeLabels[driver.vehicleType || ''] }}
-        <span v-if="vehicleCity"> · 登记城市{{ vehicleCity.name }}</span>
+        {{ driver.plateNo }}　{{ serviceTypeLabels[driver.vehicleType || ''] }}
+        <span v-if="vehicleCity">　登记城市{{ vehicleCity.name }}</span>
       </p>
       <p v-else-if="driver" class="cities__note">请先完成司机资质审核并绑定可运营的车辆。</p>
     </header>
@@ -129,7 +129,7 @@ async function save() {
             :aria-pressed="validSelection.includes(city.cityCode)" @click="toggle(city.cityCode)">
             <div>
               <p class="city-list__name">{{ city.name }}</p>
-              <p class="muted">{{ city.cityCode }} · {{ city.reason }}</p>
+              <p class="muted">{{ city.cityCode }}　{{ city.reason }}</p>
             </div>
             <i class="city-list__check" />
           </button>

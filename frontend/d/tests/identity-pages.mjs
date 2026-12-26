@@ -31,8 +31,55 @@ export async function exerciseIdentityPages({ admin, rider, password, plate }) {
   await rider.fill('#zoom','1.5')
   await rider.click('#upload')
   await rider.waitForSelector('#avatar')
+  const avatarReady = () => document.querySelector('#navAvatar')?.naturalWidth === 384 &&
+    document.querySelector('#navAvatar').src === document.querySelector('#avatar').src
+  await rider.waitForFunction(avatarReady)
+  await rider.click('#identity')
+  await rider.waitForSelector('#profilePanel:popover-open')
+  const originalSize = rider.viewportSize()
+  for (const width of [1280,390]) {
+    await rider.setViewportSize({ width, height: 840 })
+    await rider.waitForFunction(() => {
+      const panel = document.querySelector('#profilePanel').getBoundingClientRect()
+      return panel.left >= 0 && panel.right <= innerWidth &&
+        document.querySelector('#appHeader').scrollWidth <= innerWidth
+    })
+    if (process.env.RIDE_NAV_SCREENSHOTS) {
+      await rider.screenshot({ path: process.env.RIDE_NAV_SCREENSHOTS + '/profile-' + width + '.png',
+        animations: 'disabled', clip: { x:0, y:0, width, height:350 } })
+    }
+  }
+  await rider.setViewportSize(originalSize)
+  await rider.keyboard.press('Escape')
+  await rider.waitForSelector('#profilePanel', {state:'hidden'})
   await rider.reload()
+  await rider.waitForFunction(avatarReady)
+  console.log('PASS 顶栏与个人中心头像上传同步、刷新恢复及账号菜单开关')
   await rider.waitForFunction(()=>document.querySelector('#avatar')?.naturalWidth===384)
+  await rider.click('#messageBadge')
+  await rider.waitForFunction(()=>document.querySelector('#navAvatar')?.naturalWidth===384)
+  await rider.locator('#unreadMail').click()
+  await rider.waitForSelector('#unreadMail[aria-pressed=true]')
+  const message = rider.locator('#letters li').filter({hasText:'头像已更新'}).first()
+  await message.waitFor()
+  assert.equal(await message.locator('a').getAttribute('href'), '/account.html')
+  for (const width of [1280,390]) {
+    await rider.setViewportSize({width,height:800})
+    assert.ok(await rider.locator('.mailbox').evaluate(node => node.scrollWidth <= node.clientWidth))
+    if (process.env.RIDE_NAV_SCREENSHOTS) {
+      await rider.screenshot({path:process.env.RIDE_NAV_SCREENSHOTS+'/inbox-'+width+'.png',animations:'disabled'})
+    }
+  }
+  await rider.setViewportSize(originalSize)
+  await button(message,'标为已读').click()
+  await message.waitFor({state:'hidden'})
+  await rider.click('#allMail')
+  await message.waitFor()
+  assert.equal(await message.locator('button').count(),0)
+  await button(rider,'刷新').click()
+  await rider.waitForSelector('#letters[aria-busy=false]')
+  assert.equal(await message.locator('button').count(),0)
+  console.log('PASS 消息筛选、单条已读、刷新保持及桌面和手机布局')
   await open(admin,'/passengers.html')
   const row=admin.locator('#records tr').filter({hasText:'identity_rider'})
   await button(row,'详情').click()

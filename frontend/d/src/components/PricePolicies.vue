@@ -85,7 +85,7 @@ async function change(item, action) {
     <p class="meta">采用「价格规则」表单的城市、车型和单价。附加费按报价时刻一次收取，可叠加。以下均为北京时间。</p>
     <p v-if="!ready" class="meta">请先选择城市并填写车型。</p>
     <template v-else>
-      <h3>{{ rate.cityCode }} · {{ rate.vehicleType }} · 起步 {{ money(rate.baseFen) }}</h3>
+      <h3>{{ rate.cityCode }}　{{ rate.vehicleType }}　起步 {{ money(rate.baseFen) }}</h3>
       <form @submit.prevent="run(save, '草稿已保存，等待审核')">
         <div class="fields">
           <label>夜间开始小时（含）<input v-model.number="schedule.nightStart" type="number" min="0" max="23" required /></label>
@@ -109,7 +109,7 @@ async function change(item, action) {
         <label>试算时刻（默认现在）<input v-model="at" type="datetime-local" /></label>
         <button class="secondary" :disabled="busy">比较调价前后</button>
         <dl v-if="trial" class="details">
-          <dt>原方案 · 版本 {{ trial.currentVersion }}</dt><dd>{{ money(trial.current.amountFen) }}</dd>
+          <dt>原方案　版本 {{ trial.currentVersion }}</dt><dd>{{ money(trial.current.amountFen) }}</dd>
           <dt>拟定方案</dt><dd>{{ money(trial.proposed.amountFen) }}</dd>
           <dt>其中夜间 / 节假日</dt><dd>{{ money(trial.supplements.nightFen) }} / {{ money(trial.supplements.holidayFen) }}</dd>
           <dt class="total">价差</dt><dd class="total">{{ money(trial.changeFen) }}</dd>
@@ -118,15 +118,15 @@ async function change(item, action) {
       <p v-if="rows?.length === 0" class="meta">本页无调价方案</p>
       <ul v-if="rows">
         <li v-for="item in rows" :key="item.id">
-          <b>{{ statuses[item.state] }} · {{ item.ruleVersion ? '版本 ' + item.ruleVersion : '草稿 ' + item.id.slice(0, 8) }}</b>
+          <b>{{ statuses[item.state] }}　{{ item.ruleVersion ? '版本 ' + item.ruleVersion : '草稿 ' + item.id.slice(0, 8) }}</b>
           <small>拟生效 {{ item.draft.effectiveAt ? time(item.draft.effectiveAt) : '发布时' }}</small>
           <small>起步 {{ money(item.draft.rate.baseFen) }} 含 {{ item.draft.rate.includedMeters }} 米，超出每公里 {{ money(item.draft.rate.perKmFen) }}，每分钟 {{ money(item.draft.rate.perMinuteFen) }}</small>
           <small>夜间 {{ item.draft.schedule.nightStart }} 时至 {{ item.draft.schedule.nightEnd }} 时加收 {{ money(item.draft.schedule.nightFen) }}，节假日加收 {{ money(item.draft.schedule.holidayFen) }}</small>
           <small v-if="item.draft.schedule.holidayDates.length">{{ item.draft.schedule.holidayDates.join('、') }}</small>
-          <small>提交人 {{ item.createdBy }} · {{ time(item.createdAt) }}</small>
-          <small v-if="item.approvedBy">审核人 {{ item.approvedBy }} · {{ time(item.approvedAt) }}</small>
-          <small v-if="item.publishedBy">发布人 {{ item.publishedBy }} · {{ time(item.publishedAt) }}</small>
-          <small v-if="item.withdrawnBy">撤回人 {{ item.withdrawnBy }} · {{ time(item.withdrawnAt) }}</small>
+          <small>提交人 {{ item.createdBy }}　{{ time(item.createdAt) }}</small>
+          <small v-if="item.approvedBy">审核人 {{ item.approvedBy }}　{{ time(item.approvedAt) }}</small>
+          <small v-if="item.publishedBy">发布人 {{ item.publishedBy }}　{{ time(item.publishedAt) }}</small>
+          <small v-if="item.withdrawnBy">撤回人 {{ item.withdrawnBy }}　{{ time(item.withdrawnAt) }}</small>
           <div v-if="item.state !== 'WITHDRAWN'" class="actions">
             <button v-if="item.state === 'DRAFT'" :disabled="busy" @click="run(() => change(item, 'APPROVE'))">审核通过</button>
             <button v-if="item.state === 'APPROVED'" :disabled="busy" @click="run(() => change(item, 'PUBLISH'))">发布方案</button>

@@ -31,7 +31,7 @@ function setMode(create) {
   password.autocomplete = create ? 'new-password' : 'current-password';
   password.placeholder = create ? '设置登录密码' : '请输入密码';
   get('title').textContent = create ? '注册账号' : '账号登录';
-  document.title = get('title').textContent + ' · 行间';
+  document.title = get('title').textContent + ' - 行间';
   get('login').textContent = create ? '注册并登录' : '登录';
   get('modeHint').textContent = create ? '已有账号？' : '还没有账号？';
   get('register').textContent = create ? '返回登录' : '注册账号';

@@ -42,7 +42,7 @@ const router = createRouter({
 });
 
 router.beforeEach(async (to) => {
-  document.title = to.meta.title ? `${to.meta.title} · 司机端` : '司机端';
+  document.title = to.meta.title ? `${to.meta.title} - 司机端` : '司机端';
   const session = useSession();
   if (!session.identity) {
     try {

@@ -142,7 +142,7 @@ async function save(reject=false) {
     else if(mode.value==='disable'||mode.value==='restore')
       await http.put(path+'/disabled',{disabled:mode.value==='disable',reason:message.value});
     else return;
-    success.value=row.username+' · '+(mode.value==='review'?(reject?'已驳回':'已通过审核并绑定车辆'):labels[mode.value]+'成功');
+    success.value=row.username+'　'+(mode.value==='review'?(reject?'已驳回':'已通过审核并绑定车辆'):labels[mode.value]+'成功');
     dialog.value?.close();
     saved=true;
   } catch (e) { formError.value=e instanceof Error && e.name==='Error'?e.message:humanize(e); }
@@ -187,11 +187,12 @@ onBeforeUnmount(()=>{cleanup();document.removeEventListener('visibilitychange',r
       <table v-if="drivers.length" aria-label="司机账号" :aria-busy="busy">
         <thead><tr><th>司机账号</th><th>审核状态</th><th>车辆</th><th>运营状态</th><th>操作</th></tr></thead>
         <tbody><tr v-for="driver in drivers" :key="driver.id" :data-driver-id="driver.id">
-          <th scope="row">{{ driver.username }}<small>#{{ driver.id }} · {{ date(driver.registeredAt) }}</small></th>
-          <td :class="driver.approved?'approved':'waiting'">{{ names[driver.reviewState] }}</td>
+          <th scope="row">{{ driver.username }}<small>#{{ driver.id }}　{{ date(driver.registeredAt) }}</small></th>
+          <td><span class="review-state" :class="driver.approved?'approved':'waiting'"
+            :data-state="driver.reviewState">{{ names[driver.reviewState] }}</span></td>
           <td>{{ driver.plateNo || '未绑定' }}
             <small v-if="driver.vehicleType">{{ types[driver.vehicleType] }} {{ areas[driver.cityCode || ''] || driver.cityCode }}</small>
-            <small v-if="driver.vehicleProblem==='MISSING'" class="danger">缺少车辆档案 · <a :href="'/vehicles.html?driverId='+driver.id">补建档案</a></small>
+            <small v-if="driver.vehicleProblem==='MISSING'" class="danger">缺少车辆档案　<a :href="'/vehicles.html?driverId='+driver.id">补建档案</a></small>
             <small v-else-if="driver.vehicleProblem" class="danger">{{ driver.vehicleProblem==='ARCHIVED'?'车辆已归档':'请核对车牌和车型' }}</small>
           </td>
           <td><span v-if="driver.disabled" class="danger">禁止运营</span><small>{{ driver.busy ? '行程中' : driver.online ? '在线空闲' : '已收车' }}</small></td>
@@ -204,34 +205,34 @@ onBeforeUnmount(()=>{cleanup();document.removeEventListener('visibilitychange',r
           </div></td>
         </tr></tbody>
       </table>
-      <p class="empty" v-else>{{ busy?'读取中…':'暂无匹配的司机' }}</p>
+      <p class="empty" v-else :aria-busy="busy" role="status">{{ busy?'读取中…':'暂无匹配的司机' }}</p>
       <footer class="paging">
-        共 {{ total }} 人 · 第 {{ page }} 页
+        共 {{ total }} 人　第 {{ page }} 页
         <button :disabled="busy||page===1" @click="load(page-1)">上一页</button>
         <button :disabled="busy||page*12>=total" @click="load(page+1)">下一页</button>
       </footer>
     </section>
     <dialog ref="dialog" @close="cleanup">
       <form v-if="selected" @submit.prevent="save()">
-        <h2>{{ labels[mode] }} · {{ selected.username }}</h2>
-        <p>{{ selected.phone || '未绑定手机' }} · {{ names[selected.reviewState] }} · {{ date(selected.registeredAt) }}</p>
+        <h2>{{ labels[mode] }}　{{ selected.username }}</h2>
+        <p>{{ selected.phone || '未绑定手机' }}　{{ names[selected.reviewState] }}　{{ date(selected.registeredAt) }}</p>
         <template v-if="mode==='details'||mode==='review'">
           <a :href="'/history.html?participant='+selected.id">查看关联订单 →</a>
-          <p v-if="selected.plateNo">当前车辆 {{ selected.plateNo }} · {{ selected.brand }} {{ selected.model }} {{ selected.color }}</p>
-          <p v-if="selected.disabledReason">禁止原因 · {{ selected.disabledReason }}</p>
+          <p v-if="selected.plateNo">当前车辆 {{ selected.plateNo }}　{{ selected.brand }} {{ selected.model }} {{ selected.color }}</p>
+          <p v-if="selected.disabledReason">禁止原因　{{ selected.disabledReason }}</p>
           <template v-if="app?.vehicle">
-            <p>{{ app.realName }} · {{ date(app.submittedAt) }} 提交</p>
-            <p>身份证 {{ app.identityNumber }} · 有效期至 {{ app.identityExpiry }}<br>
-              驾驶证 {{ app.licenceNumber }} · 有效期至 {{ app.licenceExpiry }}<br>
-              行驶证 {{ app.registrationNumber }} · 有效期至 {{ app.registrationExpiry }}</p>
-            <p>{{ app.vehicle.plateNo }} · {{ areas[app.vehicle.cityCode] || app.vehicle.cityCode }} · {{ types[app.vehicle.vehicleType] }}
-            · {{ app.vehicle.brand }} {{ app.vehicle.model }} {{ app.vehicle.color }}</p>
+            <p>{{ app.realName }}　{{ date(app.submittedAt) }} 提交</p>
+            <p>身份证 {{ app.identityNumber }}　有效期至 {{ app.identityExpiry }}<br>
+              驾驶证 {{ app.licenceNumber }}　有效期至 {{ app.licenceExpiry }}<br>
+              行驶证 {{ app.registrationNumber }}　有效期至 {{ app.registrationExpiry }}</p>
+            <p>{{ app.vehicle.plateNo }}　{{ areas[app.vehicle.cityCode] || app.vehicle.cityCode }}　{{ types[app.vehicle.vehicleType] }}
+           　{{ app.vehicle.brand }} {{ app.vehicle.model }} {{ app.vehicle.color }}</p>
             <div class="photos">
               <a v-for="(src,key) in photos" :key="key" :href="src" target="_blank" rel="noopener">
                 <img :src="src" :alt="pages[key]"/>{{ pages[key] }}
               </a>
             </div>
-            <p v-for="item in app.reviews" :key="item.created_at">{{ date(item.created_at) }} · {{ names[item.state] }} · {{ item.feedback || '无附加意见' }}</p>
+            <p v-for="item in app.reviews" :key="item.created_at">{{ date(item.created_at) }}　{{ names[item.state] }}　{{ item.feedback || '无附加意见' }}</p>
           </template>
           <p v-else>暂无电子证件记录。</p>
           <template v-if="mode==='review'">
@@ -247,7 +248,7 @@ onBeforeUnmount(()=>{cleanup();document.removeEventListener('visibilitychange',r
           </div>
           <select name="plateNo" v-model="plate" required aria-label="可绑定车辆">
             <option value="">请选择已建档的车辆</option>
-            <option v-for="v in vehicles" :key="v.plateNo" :value="v.plateNo">{{ v.plateNo }} · {{ types[v.vehicleType] }} · {{ v.brand }} {{ v.model }} · {{ areas[v.cityCode] }}</option>
+            <option v-for="v in vehicles" :key="v.plateNo" :value="v.plateNo">{{ v.plateNo }}　{{ types[v.vehicleType] }}　{{ v.brand }} {{ v.model }}　{{ areas[v.cityCode] }}</option>
           </select>
         </template>
         <p v-else-if="mode==='unbind'">解绑 {{ selected.plateNo }} 后，司机需重新绑定车辆才能上线。</p>
@@ -314,6 +315,9 @@ td:last-child, th:last-child { text-align: right; }
 .actions button { white-space: nowrap; padding-inline: 10px; }
 .actions + small { margin-top: 5px; }
 .waiting { color: var(--rh-warning); }
+.review-state {display:inline-flex;align-items:center;padding:4px 10px;border-radius:8px;background:#fff1dc;font-size:13px;font-weight:550}
+.review-state.approved {background:#e6f5ef}
+.review-state[data-state="REJECTED"] {background:#fcebed;color:var(--rh-danger)}
 .approved, .success { color: var(--rh-success); }
 .success, .error { margin: 0; padding: 12px; font-size: 14px; background: #e8f6f1; border-radius: 8px; }
 .danger, .error { color: var(--rh-danger); }

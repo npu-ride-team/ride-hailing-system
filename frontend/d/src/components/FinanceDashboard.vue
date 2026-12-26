@@ -2,14 +2,20 @@
 import { computed, defineAsyncComponent, onMounted, ref } from 'vue'
 import { money } from '../api.js'
 import { useAction } from '../action.js'
-import { financeRows, refundRate, saveCsv, saveWorkbook } from '../financeFiles.js'
+import { financeRows, refundRate, reportDays, reportLabels, saveCsv, saveWorkbook } from '../financeFiles.js'
 
 const Trend = defineAsyncComponent(() => import('./FinanceTrend.vue'))
-const props = defineProps({ client: Object })
+const props = defineProps({ client: Object, role: String })
 const { busy, message, run } = useAction()
 const end = ref(''),
   period = ref(7),
-  days = ref([])
+  raw = ref([])
+const selected = ref('platform')
+const hasShares = computed(() => props.role && raw.value[0]?.platformFen != null)
+const mode = computed(() => !hasShares.value ? 'legacy' : props.role === 'ADMIN' ? selected.value : 'driver')
+const labels = computed(() => reportLabels[mode.value])
+const days = computed(() => reportDays(raw.value, mode.value))
+const caption = computed(() => mode.value === 'legacy' ? '行程收入' : labels.value[0])
 function summarize(rows) {
   return rows.reduce(
     (sum, row) => ({
@@ -23,21 +29,21 @@ function summarize(rows) {
 }
 const totals = computed(() => summarize(days.value))
 const filename = computed(
-  () => '行程收入-' + days.value[0].date + '-' + days.value.at(-1).date,
+  () => caption.value + '-' + days.value[0].date + '-' + days.value.at(-1).date,
 )
 async function load() {
-  days.value = []
+  raw.value = []
   const query = new URLSearchParams({ days: period.value })
   if (end.value) query.set('end', end.value)
   const data = await props.client.finance('/reports/daily?' + query)
   if (!data.length) throw new Error('该范围暂无统计数据')
-  if (
-    [...data, summarize(data)].some(
-      (day) => ![day.incomeFen, day.refundedFen].every(Number.isSafeInteger),
-    )
-  )
-    throw new Error('金额超出精度范围，请缩小查询范围')
-  days.value = data
+  const modes = props.role && data[0].platformFen != null ? ['platform', 'driver', 'passenger'] : ['legacy']
+  for (const name of modes) {
+    const rows = reportDays(data, name)
+    if ([...rows, summarize(rows)].some(day => ![day.incomeFen, day.refundedFen].every(Number.isSafeInteger)))
+      throw new Error('金额超出精度范围，请缩小查询范围')
+  }
+  raw.value = data
   end.value = data.at(-1).date
 }
 onMounted(() => run(load))
@@ -45,10 +51,10 @@ onMounted(() => run(load))
 <template>
   <form class="toolbar" @submit.prevent="run(load)">
     <label
-      >截止日期<input type="date" v-model="end" :disabled="busy" @input="days = []"
+      >截止日期<input type="date" v-model="end" :disabled="busy" @input="raw = []"
     /></label>
     <label
-      >统计周期<select v-model="period" :disabled="busy" @change="days = []">
+      >统计周期<select v-model="period" :disabled="busy" @change="raw = []">
         <option v-for="n in [7, 14, 30, 31]" :key="n" :value="n">近 {{ n }} 天</option>
       </select></label
     >
@@ -58,7 +64,7 @@ onMounted(() => run(load))
         type="button"
         class="secondary"
         :disabled="busy"
-        @click="run(() => saveWorkbook(days, filename))"
+        @click="run(() => saveWorkbook(days, filename, mode))"
       >
         导出 Excel
       </button>
@@ -66,7 +72,7 @@ onMounted(() => run(load))
         type="button"
         class="secondary"
         :disabled="busy"
-        @click="run(() => saveCsv(financeRows(days), filename))"
+        @click="run(() => saveCsv(financeRows(days, mode), filename))"
       >
         导出 CSV
       </button>
@@ -76,39 +82,42 @@ onMounted(() => run(load))
     {{ busy ? '正在处理…' : message }}
   </p>
   <template v-if="days.length">
+    <div v-if="hasShares && role === 'ADMIN'" class="report-mode" role="group" aria-label="报表口径">
+      <button v-for="key in ['platform','driver','passenger']" :key="key" class="secondary" type="button"
+              :aria-pressed="mode === key" :disabled="busy" @click="selected = key">
+        {{ reportLabels[key][key === 'passenger' ? 0 : 2] }}
+      </button>
+    </div>
     <div class="stats">
       <div>
-        <small>行程收入 · {{ totals.paymentCount }} 笔</small
+        <small>{{ caption }}　{{ totals.paymentCount }} 笔</small
         ><strong>{{ money(totals.incomeFen) }}</strong>
       </div>
       <div>
-        <small>成功退款 · {{ totals.refundCount }} 笔</small
+        <small>{{ labels[1] }}　{{ totals.refundCount }} 笔</small
         ><strong>{{ money(totals.refundedFen) }}</strong>
       </div>
       <div>
-        <small>净收入</small
+        <small>{{ labels[2] }}</small
         ><strong>{{ money(totals.incomeFen - totals.refundedFen) }}</strong>
       </div>
       <div>
-        <small>退款金额占比</small><strong>{{ refundRate(totals) }}</strong>
+        <small>{{ labels[3] }}</small><strong>{{ refundRate(totals) }}</strong>
       </div>
     </div>
     <section class="card">
-      <h2>行程收入趋势</h2>
-      <Trend :days="days" />
+      <h2>{{ caption }}趋势</h2>
+      <Trend :days="days" :labels="labels" />
       <p class="meta">
-        上海自然日，收入按到账日、退款按成功日计入。退款金额占比为同期成功退款金额除以收入，跨日退款可能超过
-        100%。无收入时不计算。
+        按北京时间统计，{{ labels[0] }}按入账日、{{ labels[1] }}按退款成功日计入。
+        {{ labels[3] }}为同期{{ labels[1] }}金额除以{{ labels[0] }}，跨日退款时可能超过 100%。
       </p>
       <div class="scroll">
-        <table aria-label="行程收入日报">
+        <table :aria-label="caption + '日报'">
           <thead>
             <tr>
               <th>日期</th>
-              <th>收入</th>
-              <th>退款</th>
-              <th>净收入</th>
-              <th>退款金额占比</th>
+              <th v-for="label in labels" :key="label">{{ label }}</th>
             </tr>
           </thead>
           <tbody>
@@ -128,6 +137,26 @@ onMounted(() => run(load))
 <style scoped>
 .toolbar {
   align-items: end;
+}
+.report-mode {
+  display: inline-flex;
+  gap: 3px;
+  padding: 4px;
+  margin: 14px 0 4px;
+  border-radius: 12px;
+  background: var(--rh-bg-page);
+}
+.report-mode button.secondary {
+  min-height: 36px;
+  padding: 5px 14px;
+  background: transparent;
+  color: var(--rh-text-2);
+  border: none;
+}
+.report-mode button.secondary[aria-pressed="true"] {
+  background: white;
+  color: var(--rh-primary-press);
+  box-shadow: 0 1px 4px #192e3b20;
 }
 .stats > div {
   min-width: 0;

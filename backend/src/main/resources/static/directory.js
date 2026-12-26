@@ -70,7 +70,7 @@ function directoryPages(path, render) {
     const forward = action('下一页', () => load(page + 1));
     back.disabled = page <= 1;
     forward.disabled = data.total <= page * data.size;
-    el('pages').replaceChildren(node('span', data.total ? '共 ' + data.total + ' 条 · 第 ' + page + ' 页' : '没有匹配的记录'), back, forward);
+    el('pages').replaceChildren(node('span', data.total ? '共 ' + data.total + ' 条　第 ' + page + ' 页' : '没有匹配的记录'), back, forward);
   }
   el('filters').onsubmit = event => {
     event.preventDefault();

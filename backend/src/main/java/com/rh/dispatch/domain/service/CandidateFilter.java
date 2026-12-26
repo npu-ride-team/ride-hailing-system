@@ -15,7 +15,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
-import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -25,10 +24,9 @@ import java.util.Set;
  * 候选司机筛选（IF-07 的候选集定义）。
  *
  * <p>条件：{@code workStatus=ONLINE} ∧ 无进行中订单 ∧ 运营城市包含该单城市 ∧ 位置新鲜
- * ∧ B 资格 {@code APPROVED} 且未禁用 ∧ 距离在阈值内。按距离升序，取前若干名作为候选。</p>
+ * ∧ B 资格 {@code APPROVED} 且未禁用 ∧ 服务车型匹配。接驾距离仅用于排序和展示。</p>
  *
- * <p>Redis GEO 只做加速：命中后<b>必须回 MySQL 复核</b>，GEO 缺失时退化为全表按城市+位置新鲜度查询，
- * 保证"Redis 挂了也能派单，但绝不派给不该派的司机"。</p>
+ * <p>Redis GEO 预查结果必须回数据库复核。候选不足一批时按运营城市和位置新鲜度查全并重排。</p>
  */
 @Service
 public class CandidateFilter {
@@ -57,14 +55,11 @@ public class CandidateFilter {
     }
 
     // 不同乘客可能同时命中同一位司机。先锁定该司机再复核可用性及尚未处理的派单。
-    boolean lockCandidate(String driverId, String cityCode, double pickupLng, double pickupLat, String vehicleType,
-                          int radiusMeters) {
+    boolean lockCandidate(String driverId, String cityCode, String vehicleType) {
         var status = workStatusRepository.tryLockForDispatch(driverId);
         return status != null && eligible(status, cityCode, Instant.now().minusSeconds(properties.getLocationMaxAgeSeconds()))
                 && offered(cityCode, vehicleType)
-                && qualified(qualificationPort.get(driverId).orElse(null), vehicleType, cityCode)
-                && GeoMath.distanceMetersRounded(pickupLng, pickupLat, status.lastLng(), status.lastLat())
-                    <= radiusMeters;
+                && qualified(qualificationPort.get(driverId).orElse(null), vehicleType, cityCode);
     }
 
     private boolean qualified(QualificationView qualification, String vehicleType, String cityCode) {
@@ -86,29 +81,30 @@ public class CandidateFilter {
     }
 
     public List<Candidate> find(String cityCode, double pickupLng, double pickupLat, String vehicleType) {
-        return find(cityCode, pickupLng, pickupLat, vehicleType, properties.radiusForRound(1), Set.of());
+        return find(cityCode, pickupLng, pickupLat, vehicleType, Set.of());
     }
 
     public List<Candidate> find(String cityCode, double pickupLng, double pickupLat, String vehicleType,
-                                int radiusMeters, Set<String> excluded) {
+                                Set<String> excluded) {
         if (!offered(cityCode, vehicleType)) return List.of();
-        Instant freshSince = Instant.now().minus(properties.getLocationMaxAgeSeconds(), ChronoUnit.SECONDS);
+        Instant freshSince = Instant.now().minusSeconds(properties.getLocationMaxAgeSeconds());
+        int limit = properties.getCandidateLimit();
         List<String> geoIds = geoIndex.nearby(cityCode, pickupLng, pickupLat,
-                radiusMeters, properties.getCandidateLimit() + excluded.size());
+                properties.getSearchRadiusMeters(), limit + excluded.size());
 
-        if (!geoIds.isEmpty()) {
+        if (geoIds.size() >= limit) {
             var candidates = rank(workStatusRepository.findByDriverIds(geoIds), cityCode, freshSince,
-                    pickupLng, pickupLat, vehicleType, radiusMeters, excluded);
-            if (!candidates.isEmpty()) {
+                    pickupLng, pickupLat, vehicleType, excluded);
+            if (candidates.size() == limit) {
                 count("geo");
                 return candidates;
             }
         }
 
-        // 缓存可能只命中已拒司机或错误车型，继续用数据库中的可用司机补查。
+        // 预查范围外、未写入缓存的司机也参与同一排序。
         var online = workStatusRepository.findOnlineByCity(cityCode, freshSince);
         var candidates = rank(online, cityCode, freshSince,
-                pickupLng, pickupLat, vehicleType, radiusMeters, excluded);
+                pickupLng, pickupLat, vehicleType, excluded);
         if (!candidates.isEmpty()) {
             var ids = new java.util.HashSet<String>();
             candidates.forEach(candidate -> ids.add(candidate.driverId()));
@@ -123,16 +119,13 @@ public class CandidateFilter {
     }
 
     private List<Candidate> rank(List<DriverWorkStatus> statuses, String cityCode, Instant freshSince,
-                                 double pickupLng, double pickupLat, String vehicleType, int radiusMeters,
+                                 double pickupLng, double pickupLat, String vehicleType,
                                  Set<String> excluded) {
         List<Candidate> ranked = new ArrayList<>();
         for (DriverWorkStatus status : statuses) {
             if (excluded.contains(status.driverId()) || !eligible(status, cityCode, freshSince)) continue;
             int distance = GeoMath.distanceMetersRounded(
                     pickupLng, pickupLat, status.lastLng(), status.lastLat());
-            if (distance > radiusMeters) {
-                continue;
-            }
             ranked.add(new Candidate(status.driverId(), distance, null));
         }
         ranked.sort(Comparator.comparingInt(Candidate::distanceMeters).thenComparing(Candidate::driverId));

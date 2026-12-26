@@ -133,6 +133,6 @@ public class DriverDocuments {
         }
         db.update("UPDATE ride_users SET approved=? WHERE id=?",approve,id);
         db.update("INSERT INTO driver_reviews(driver_id,reviewer,state,feedback) VALUES (?,?,?,?)",id,reviewer,state,note);
-        inbox.send(id,"资质审核",(approve?"审核已通过":"审核已驳回")+(note.isEmpty()?"":" · "+note),null);
+        inbox.send(id,"资质审核",(approve?"审核已通过":"审核已驳回")+(note.isEmpty()?"":"，"+note),null);
     }
 }

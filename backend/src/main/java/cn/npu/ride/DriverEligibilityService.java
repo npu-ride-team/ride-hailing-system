@@ -281,7 +281,7 @@ public class DriverEligibilityService {
         if (disabled) presence.getObject().disconnect(driverId);
         String note = !disabled || reason == null || reason.isBlank() ? null : reason.strip();
         require(note == null || note.length() <= 120, 400, "禁止原因不能超过120字");
-        inbox.send(driverId,"运营资格",disabled?"已暂停运营"+(note==null?"":" · "+note):"已恢复运营资格",null);
+        inbox.send(driverId,"运营资格",disabled?"已暂停运营"+(note==null?"":"，"+note):"已恢复运营资格",null);
         ensureRecord(driverId);
         db.update("""
                 UPDATE driver_eligibility SET disabled=?,disabled_reason=?,updated_at=CURRENT_TIMESTAMP

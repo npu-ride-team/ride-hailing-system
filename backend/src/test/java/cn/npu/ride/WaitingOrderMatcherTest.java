@@ -171,6 +171,27 @@ class WaitingOrderMatcherTest extends CachedRouteTestSupport {
     }
 
     @Test
+    void distantDriverCanSeeAndAcceptTheFirstOffer() throws Exception {
+        String city = city("FAR");
+        String driver = driver("far_driver", city, "ECONOMY");
+        online(driver);
+        call(driver, post("/api/point/upload"),
+                Map.of("lng", 109.4, "lat", LAT, "seq", 1, "accuracyM", 10), 200);
+        var order = placeOrder(register("far_rider", "PASSENGER"), city, LNG, LAT);
+        String id = order.get("orderId").asText();
+        assertEquals("PUSHED", order.path("dispatchStatus").asText());
+        var offer = call(driver, get("/api/dispatch/tasks/current"), null, 200).path("data");
+        assertEquals(id, offer.path("orderId").asText());
+        assertEquals(1, offer.path("round").asInt());
+        String push = db.queryForObject("""
+                SELECT payload FROM t_event_outbox WHERE event_type='ORDER_PUSH' AND aggregate_id=?
+                """, String.class, "order:" + id);
+        assertTrue(json.readTree(push).at("/payload/pickupDistanceMeters").asInt() > 40000);
+        accept(driver, id);
+        assertEquals("BUSY", call(driver, get("/api/work-status"), null, 200).at("/data/workStatus").asText());
+    }
+
+    @Test
     void competingDispatchSkipsLockedDriverWithoutAbandoningOtherReadyCandidates() throws Exception {
         String city = city("CONTEND");
         String passenger = register("contend_passenger", "PASSENGER");
@@ -180,8 +201,8 @@ class WaitingOrderMatcherTest extends CachedRouteTestSupport {
         online(next);
         upload(nearest, 1, 10, true);
         call(next, post("/api/point/upload"),
-                Map.of("lng", LNG + 0.001, "lat", LAT, "seq", 1, "accuracyM", 10), 200);
-        // 另一个乘客正在占用最近司机的工作行。当前订单仍有同一搜索半径内的第二位司机可选。
+                Map.of("lng", LNG + 0.15, "lat", LAT, "seq", 1, "accuracyM", 10), 200);
+        // 最近司机的工作行被占用，首轮应继续尝试十多公里外的合格司机。
         try (var connection = db.getDataSource().getConnection();
              var hold = connection.prepareStatement(
                      "SELECT driver_id FROM t_driver_work_status WHERE driver_id=? FOR UPDATE")) {
@@ -270,16 +291,15 @@ class WaitingOrderMatcherTest extends CachedRouteTestSupport {
         String driver = driver("local_driver", city, "ECONOMY");
         online(driver);
         String elsewhere = book(register("other_passenger", "PASSENGER"), otherCity);
-        upload(driver, 1, 10, true);
-        assertTrue(tasks.findActiveByOrderId(elsewhere).isEmpty());
-        call(driver, post("/api/point/upload"), Map.of("lng", 109.4, "lat", LAT, "seq", 2), 200);
         String id = book(pax, city);
         String wrong = driver("other_vehicle", city, "PREMIUM");
         online(wrong);
         upload(wrong, 1, 10, true);
         assertTrue(tasks.findActiveByOrderId(id).isEmpty());
-        upload(driver, 3, 10, true);
+        // 唯一匹配车型的司机后上报位置，距上车点约 42 公里，仍应立即补派。
+        call(driver, post("/api/point/upload"), Map.of("lng", 109.4, "lat", LAT, "seq", 1), 200);
         assertEquals(uid(driver), active(id).driverId());
+        assertEquals(1, active(id).round());
         assertTrue(tasks.findActiveByOrderId(elsewhere).isEmpty());
         assertEquals("WAITING", db.queryForObject("SELECT status FROM ride_orders WHERE id=?", String.class, id));
         upload(driver, 4, 10, true);

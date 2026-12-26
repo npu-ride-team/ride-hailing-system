@@ -157,7 +157,7 @@ function nextTopup() {
             <li v-for="c in cities" :key="c.code">
               <button
                 :disabled="busy"
-                :aria-label="[c.name, c.code, cityLabel(c)].join(' · ')"
+                :aria-label="[c.name, c.code, cityLabel(c)].join('　')"
                 :aria-pressed="city.code === c.code"
                 @click="editCity(c)"
               >
@@ -312,7 +312,7 @@ function nextTopup() {
           </div>
           <h3>提现审核</h3>
           <p v-if="reviewed" role="status">
-            上次审核结果 · {{ money(reviewed.amountFen) }} · {{ withdrawalStatus(reviewed.status) }}
+            上次审核结果　{{ money(reviewed.amountFen) }}　{{ withdrawalStatus(reviewed.status) }}
             <small>{{ reviewed.id }}</small>
           </p>
           <WithdrawalList
@@ -338,7 +338,7 @@ function nextTopup() {
           <p v-if="differences?.length === 0">本次核对无差额</p>
           <ul v-if="differences?.length">
             <li v-for="r in differences" :key="r.ownerId">
-              账户 {{ r.ownerId }} · 差额 {{ money(r.differenceFen) }}
+              账户 {{ r.ownerId }}　差额 {{ money(r.differenceFen) }}
             </li>
           </ul>
         </section>

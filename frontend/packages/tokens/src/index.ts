@@ -1,5 +1,10 @@
 /** 金额与状态展示的统一口径：前端只做"分 → 元"的展示换算，绝不参与金额计算。 */
 
+// 只调整历史站名与地址之间的留白，保留地名本身。
+export function displayStop(value?: string | null): string {
+  return (value ?? '').replace(/ \u00b7 /g, '　');
+}
+
 export function fenToYuan(fen?: number | null): string {
   if (fen === null || fen === undefined) return '—';
   return (fen / 100).toFixed(2);

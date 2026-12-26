@@ -56,9 +56,9 @@ test('司机区分可提现、冻结、其中提现以及打款失败返还', as
   expect(view.text()).toContain('冻结金额¥9.00')
   expect(view.text()).toContain('其中提现中 ¥6.00')
   expect(view.text()).toContain('钱包总额¥20.00')
-  expect(view.text()).toContain('¥7.00 · 打款失败，金额已退回')
-  expect(view.text()).toContain('¥6.00 · 打款中')
-  expect(view.text()).toContain('¥7.00 · 提现退回')
+  expect(view.text()).toContain('¥7.00　打款失败，金额已退回')
+  expect(view.text()).toContain('¥6.00　打款中')
+  expect(view.text()).toContain('¥7.00　提现退回')
 })
 
 test('金额互相抵消的两笔差异都能定位到单据、借贷分录及操作来源', async () => {
@@ -88,7 +88,7 @@ test('金额互相抵消的两笔差异都能定位到单据、借贷分录及�
   expect(view.get('input').element.value).toBe('pay-1')
   expect(finance).toHaveBeenCalledWith('/audit?referenceId=pay-1')
   expect(finance).toHaveBeenCalledWith('/journal?referenceId=pay-1')
-  expect(view.text()).toContain('借方 清算账户 · 贷方 可用余额')
+  expect(view.text()).toContain('借方 清算账户　贷方 可用余额')
   expect(view.text()).toContain('渠道回调')
   expect(view.text()).toContain('结果待核实 → 成功')
 })

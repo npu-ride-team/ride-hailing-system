@@ -33,8 +33,19 @@
 .desk .track p {margin:3px 0}
 .desk .prose {white-space:pre-wrap; line-height:1.85}
 .desk .avatar {border-radius:50%;object-fit:cover;width:50px;height:50px}
-.desk #conversation {max-height:320px;overflow-y:auto;background:#f6f7f9;padding:0 16px;border-radius:8px}
-.desk .mine {text-align:right;color:#963d2b}
+.desk #meter:not(:empty) {display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 16px;margin-top:12px;font-variant-numeric:tabular-nums}
+.desk #meter span {font-size:14px;color:var(--muted)}
+.desk #meter strong {font-size:21px}
+.desk .event-detail {display:flex;flex-wrap:wrap;gap:2px 12px}
+.desk #conversation {max-height:320px;overflow-y:auto;background:#f6f7f9;padding:14px;border-radius:8px}
+.desk #conversation:empty {display:none}
+.desk #conversation .message {display:flex;flex-direction:column;align-items:flex-start;gap:4px}
+.desk #conversation .message + .message {margin-top:14px}
+.desk #conversation .mine {align-items:flex-end}
+.desk .message-meta {display:flex;flex-wrap:wrap;gap:2px 10px;align-items:baseline;font-size:13px}
+.desk .message-meta time {color:var(--muted);font-size:12px}
+.desk #conversation .prose {margin:0;max-width:90%;overflow-wrap:anywhere;line-height:1.55;padding:8px 12px;background:white;border-radius:3px 12px 12px}
+.desk #conversation .mine .prose {background:#fce6de;border-radius:12px 3px 12px 12px}
 main.container:has(.desk) #notice {position:static}
 .desk #rule .fields {grid-template-columns:repeat(auto-fit,minmax(min(168px,100%),1fr))}
 .desk .split {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:start}

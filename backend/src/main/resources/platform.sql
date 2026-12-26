@@ -52,3 +52,13 @@ CREATE TABLE IF NOT EXISTS ride_chat (
  content VARCHAR(300) NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
  FOREIGN KEY(order_id) REFERENCES ride_orders(id) ON DELETE CASCADE, INDEX idx_chat_order(order_id,id)
 );
+CREATE TABLE IF NOT EXISTS ride_support_ticket (
+ id BIGINT AUTO_INCREMENT PRIMARY KEY, owner_id BIGINT NOT NULL, owner_role VARCHAR(16) NOT NULL,
+ order_id BIGINT, subject VARCHAR(120) NOT NULL, state VARCHAR(16) NOT NULL, updated_ms BIGINT NOT NULL,
+ rating INT, INDEX idx_ticket_owner(owner_id,updated_ms), INDEX idx_ticket_queue(state,updated_ms)
+);
+CREATE TABLE IF NOT EXISTS ride_support_message (
+ id BIGINT AUTO_INCREMENT PRIMARY KEY, ticket_id BIGINT NOT NULL, sender_id BIGINT NOT NULL,
+ sender_role VARCHAR(16) NOT NULL, content VARCHAR(600) NOT NULL, sent_ms BIGINT NOT NULL,
+ FOREIGN KEY(ticket_id) REFERENCES ride_support_ticket(id) ON DELETE CASCADE, INDEX idx_support_message(ticket_id,id)
+);

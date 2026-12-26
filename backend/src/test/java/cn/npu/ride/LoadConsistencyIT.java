@@ -252,7 +252,8 @@ class LoadConsistencyIT extends CachedRouteFixture {
         for (int i = 0; i < width; i++) {
             refunds.add(post(admin, base + "/refunds", Map.of("amount", 5, "reason", "可退额竞争",
                     "password", password, "requestKey", "extra-" + i)));
-            withdrawals.add(post(driver, "finance/withdrawals", Map.of("amount", 3, "accountLabel", "load-test",
+            // 车费 10 元，累计退款 7 元，司机扣除平台 20% 后剩 2.40 元。
+            withdrawals.add(post(driver, "finance/withdrawals", Map.of("amount", new BigDecimal("2.40"), "accountLabel", "load-test",
                     "password", password, "requestKey", "withdraw-" + order + "-" + i)));
         }
         probe.race("refundLimit", round, refunds, 1,
@@ -262,7 +263,7 @@ class LoadConsistencyIT extends CachedRouteFixture {
         probe.race("withdrawLimit", round, withdrawals, 1,
                 r -> r.status() == 409 && r.message().contains("可提现金额不足"));
         assertEquals(0, count("money_wallets w JOIN ride_users u ON u.id=w.owner_id WHERE u.role='DRIVER' AND w.balance<>0"));
-        assertEquals(round + 1, count("money_withdrawals WHERE status='PENDING' AND amount=3"));
+        assertEquals(round + 1, count("money_withdrawals WHERE status='PENDING' AND amount=2.40"));
     }
 
     private void audit(int trips) {
@@ -273,6 +274,9 @@ class LoadConsistencyIT extends CachedRouteFixture {
         assertEquals(trips, count("money_payments"));
         assertEquals(0, count("money_payments p JOIN ride_orders o ON p.order_id=o.id WHERE o.status<>'PAID'"));
         assertEquals(trips * 2, count("money_refunds"));
+        assertEquals(trips, count("money_payment_splits WHERE platform_amount=2 AND driver_amount=8"));
+        assertEquals(trips, count("money_refund_splits WHERE platform_amount=0.40 AND driver_amount=1.60"));
+        assertEquals(trips, count("money_refund_splits WHERE platform_amount=1 AND driver_amount=4"));
         assertEquals(trips, count("money_withdrawals"));
         for (var kind : List.of("PAYMENT", "INCOME", "WITHDRAW_HOLD"))
             assertEquals(trips, count("money_ledger WHERE kind=?", kind));

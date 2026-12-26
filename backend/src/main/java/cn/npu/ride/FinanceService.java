@@ -25,9 +25,11 @@ public class FinanceService {
     private final PaymentUpdates updates;
     private final Inbox inbox;
     private final Clock clock;
+    private final SplitService splits;
 
     public FinanceService(JdbcTemplate db, OrderService orders, AuthService auth, PaymentUpdates updates,
-                          Inbox inbox, Clock clock) {
+                          Inbox inbox, Clock clock, SplitService splits) {
+        this.splits = splits;
         this.inbox = inbox;
         this.clock = clock;
         this.db = db;
@@ -58,8 +60,10 @@ public class FinanceService {
 
     private void move(long owner, BigDecimal delta, String kind, String reference) {
         lockWallet(owner);
-        require(db.update("UPDATE money_wallets SET balance=balance+? WHERE owner_id=? AND balance+?>=0",
-                delta, owner, delta) == 1, 409, "钱包可用余额不足");
+        // 平台占比 100% 或分币舍入时，司机仍有一条零额凭证供对账。
+        if (delta.signum() != 0)
+            require(db.update("UPDATE money_wallets SET balance=balance+? WHERE owner_id=? AND balance+?>=0",
+                    delta, owner, delta) == 1, 409, "钱包可用余额不足");
         db.update("INSERT INTO money_ledger(owner_id,delta,kind,reference_id) VALUES (?,?,?,?)",
                 owner, delta, kind, reference);
     }
@@ -69,7 +73,7 @@ public class FinanceService {
         lockWallet(user.id());
         var wallet = db.queryForMap("SELECT * FROM money_wallets WHERE owner_id=?", user.id());
         if ("DRIVER".equals(user.role())) {
-            var reserved = reserved(user.id());
+            var reserved = splits.reserved(user.id());
             wallet.put("pending_refunds", reserved);
             wallet.put("withdrawable", ((BigDecimal)wallet.get("balance")).subtract(reserved).max(BigDecimal.ZERO));
             var today = FundsIncome.today(db, user.id(), clock.instant());
@@ -220,10 +224,13 @@ public class FinanceService {
         lockWallet(Math.max(passenger, driver));
         BigDecimal value = (BigDecimal)payment.get("amount");
         if ("BALANCE".equals(payment.get("channel"))) move(passenger, value.negate(), "PAYMENT", id);
-        move(driver, value, "INCOME", id);
+        var shares = splits.recordPayment(id, number(payment, "order_id"), value);
+        move(driver, shares.driver(), "INCOME", id);
         db.update("UPDATE money_payments SET status='SUCCESS' WHERE id=?", id);
         orders.confirmPayment(number(payment, "order_id"));
-        inbox.parties(number(payment, "order_id"), "支付成功", "教学支付 " + value + " 元已入账。");
+        inbox.send(passenger, "支付成功", "教学支付 " + value + " 元已完成。", number(payment, "order_id"));
+        inbox.send(driver, "支付成功", "车费 " + value + " 元，平台分成 " + shares.platform()
+                + " 元，司机收入 " + shares.driver() + " 元已入账。", number(payment, "order_id"));
     }
 
     private boolean overdue(Map<String,Object> row, Duration duration) {
@@ -255,14 +262,16 @@ public class FinanceService {
                 SELECT owner_id,kind,delta FROM money_ledger
                 WHERE reference_id=? AND kind IN ('PAYMENT','INCOME')
                 """, payment.get("id"));
-        if (rows.isEmpty()) return Evidence.NONE;
+        var proof = splits.paymentProof((String)payment.get("id"));
+        if (rows.isEmpty()) return proof.recorded() ? Evidence.CONFLICT : Evidence.NONE;
+        if (!proof.valid()) return Evidence.CONFLICT;
         BigDecimal amount = (BigDecimal)payment.get("amount");
         boolean debit = false, income = false;
         for (var row : rows) {
             if ("PAYMENT".equals(row.get("kind")) && number(row, "owner_id") == number(payment, "passenger_id")
                     && amount.negate().compareTo((BigDecimal)row.get("delta")) == 0) debit = true;
             else if ("INCOME".equals(row.get("kind")) && number(row, "owner_id") == number(payment, "driver_id")
-                    && amount.compareTo((BigDecimal)row.get("delta")) == 0) income = true;
+                    && proof.driver().compareTo((BigDecimal)row.get("delta")) == 0) income = true;
             else return Evidence.CONFLICT;
         }
         return income && debit == "BALANCE".equals(payment.get("channel")) ? Evidence.COMPLETE : Evidence.CONFLICT;
@@ -277,7 +286,7 @@ public class FinanceService {
                 """, id, now, reviewer, resolved ? now : null, note, now, reviewer, resolved ? now : null, note);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void recheckPayment(String id) {
         var payment = lockedPayment(id);
         long orderId = number(payment, "order_id");
@@ -379,7 +388,7 @@ public class FinanceService {
                 String.class, driver.id());
         require(!labels.isEmpty(), 409, "请先绑定模拟收款账户");
         require(labels.getFirst().equals(account), 409, "收款账户已变化，请刷新后确认");
-        require(available(driver.id()).subtract(reserved(driver.id())).compareTo(value) >= 0, 409,
+        require(available(driver.id()).subtract(splits.reserved(driver.id())).compareTo(value) >= 0, 409,
                 "可提现金额不足，请核对余额和待处理退款");
         String id = UUID.randomUUID().toString();
         move(driver.id(), value.negate(), "WITHDRAW_HOLD", id);
@@ -402,14 +411,6 @@ public class FinanceService {
         return db.queryForObject("SELECT balance FROM money_wallets WHERE owner_id=? FOR UPDATE", BigDecimal.class, owner);
     }
 
-    private BigDecimal reserved(long owner) {
-        return db.queryForObject("""
-                SELECT COALESCE(SUM(r.amount),0) FROM money_refunds r
-                JOIN money_payments p ON p.id=r.payment_id
-                WHERE p.driver_id=? AND r.status='PENDING'
-                """, BigDecimal.class, owner);
-    }
-
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Object reviewWithdrawal(AuthService.User admin, String id, boolean approve, String password, String reason) {
         role(admin, "ADMIN");
@@ -424,7 +425,7 @@ public class FinanceService {
         long owner = number(w, "owner_id");
         lockWallet(owner);
         if (!approve) move(owner, (BigDecimal) w.get("amount"), "WITHDRAW_RELEASE", id);
-        else require(available(owner).compareTo(reserved(owner)) >= 0, 409, "待退款金额不足，请先处理冲突或驳回提现解冻");
+        else require(available(owner).compareTo(splits.reserved(owner)) >= 0, 409, "待退款金额不足，请先处理冲突或驳回提现解冻");
         db.update("UPDATE money_withdrawals SET status=?,reviewer_id=? WHERE id=?", status, admin.id(), id);
         // 首次审核老数据时也补齐时效和审核记录。
         db.update("""
@@ -498,7 +499,8 @@ public class FinanceService {
         return retryRefund(id, admin.id(), approve, reviewNote(approve, note, "核对后退回原支付渠道"));
     }
 
-    @Transactional
+    // 补查先读订单号再等行锁，锁到手后要看到前一笔并发退款刚提交的累计金额。
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void recheckRefund(String id) {
         retryRefund(id, null, true, "资金恢复，自动退回原支付渠道");
     }
@@ -546,7 +548,8 @@ public class FinanceService {
         long orderId = number(payment, "order_id");
         lockWallet(Math.min(passenger, driver));
         lockWallet(Math.max(passenger, driver));
-        if (available(driver).compareTo(value) < 0) {
+        var shares = splits.refundShares((String)payment.get("id"), value);
+        if (available(driver).compareTo(shares.driver()) < 0) {
             String message = "司机余额不足，请核对提现冻结及后续入账";
             db.update("""
                     UPDATE money_refund_reviews SET last_checked=CURRENT_TIMESTAMP,attempts=attempts+1,
@@ -563,7 +566,8 @@ public class FinanceService {
             }
             return;
         }
-        move(driver, value.negate(), "REFUND_DEBIT", id);
+        splits.recordRefund(id, shares);
+        move(driver, shares.driver().negate(), "REFUND_DEBIT", id);
         if ("BALANCE".equals(payment.get("channel"))) move(passenger, value, "REFUND_CREDIT", id);
         finishRefund(id, "SUCCESS", reviewer, note);
         orders.recordRefund(orderId, id);

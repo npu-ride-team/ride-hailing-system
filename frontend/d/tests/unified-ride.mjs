@@ -5,9 +5,10 @@ import { verifyDesk, verifyAftercare } from './workspace-pages.mjs'
 
 import { planRoute, setTestDevice } from './unified-amap.mjs'
 import { moneyFlow } from './ride-flow.mjs'
+import { driveTestRoute, driveManualTrip, payTestFare } from './ride-demo.mjs'
 
 // 同一浏览器的三个独立标签页。所有业务操作均经过统一入口和实际页面，不注入会话或派单数据。
-export async function unifiedRide({ rider, driver, admin, password, adminPassword, url, shot, checkMap, checkServices, afterAcceptance, afterBoarding }) {
+export async function unifiedRide({ rider, driver, admin, password, adminPassword, url, shot, checkMap, checkServices, afterAcceptance, afterBoarding, demo = false, manualTrip = false }) {
   const at = (p, path) => p.waitForURL(new URL(path, url).href)
   const button = (root, name) => root.getByRole('button', { name, exact: true })
   async function goOffline() {
@@ -46,7 +47,7 @@ export async function unifiedRide({ rider, driver, admin, password, adminPasswor
     assert.deepEqual(await p.locator('#appHeader nav a').allTextContents(), expected)
     assert.equal(await p.locator('#appHeader nav [aria-current]').count(), 1)
   }
-  await verifyDesk({admin,rider,url,shot})
+  if (!demo) await verifyDesk({admin,rider,driver,url,shot})
   await rider.click('#appHeader a[href="/finance.html"]')
   await rider.waitForSelector('#balance dt')
   assert.equal(await rider.locator('#checkout:visible, #queryForm').count(), 0)
@@ -74,6 +75,7 @@ export async function unifiedRide({ rider, driver, admin, password, adminPasswor
   await rider.waitForSelector('#map-origin')
   assert.equal(await rider.locator('.monitor').count(), 0)
 
+  if (demo) await driver.bringToFront()
   await driver.click('.summary .city')
   await at(driver, '/driver/cities')
   const xian = driver.locator('.city-list__item button').filter({ hasText: 'XIAN' })
@@ -103,24 +105,34 @@ export async function unifiedRide({ rider, driver, admin, password, adminPasswor
   }
   assert.equal(await rider.inputValue('#fare-city'), 'XIAN')
   assert.equal(await rider.inputValue('#fare-vehicle'), 'ECONOMY')
+  if (demo) await rider.bringToFront()
   const { origin, destination, expectedQuote, quote } = await planRoute(rider, shot)
   if (checkServices) await compareFares(rider,shot,quote)
-  await setTestDevice(driver.context(), origin)
+  // 离线演示从上车点正北约 13.3 公里出车，接驾距离不计入乘客里程。
+  if (demo) await driver.bringToFront()
+  await setTestDevice(driver.context(), demo ? { lng: origin.lng, lat: Number(origin.lat) + 0.12 } : origin)
   await driver.click('#use-gps')
   await waitText(driver, '.location [role=status]', '已上报设备位置')
   await shot(driver, 'unified-driver-ready')
   // 在钱包页也必须收到提醒，回工作台仍可接这笔订单。
   await driver.click('#appHeader a[href="/finance.html"]')
   await driver.waitForSelector('#balance dt')
+  if (demo) await rider.bringToFront()
   const [sent] = await Promise.all([
     rider.waitForRequest(req => new URL(req.url()).pathname==='/api/order/add'),
     rider.click('#book-trip'),
   ])
   assert.equal(sent.postDataJSON().quoteId,quote.quoteId)
   assert.equal(sent.postDataJSON().carType,'ECONOMY')
+  if (demo) await driver.bringToFront()
   await driver.waitForSelector('#driverOffer')
   await shot(driver, 'driver-wallet-offer')
   await driver.click('#driverOffer')
+  if (demo) {
+    await waitText(driver, '.push-head__eyebrow', '第 1 轮')
+    await shot(driver, 'demo-offer')
+    console.log('PASS 距上车点约 13.3 公里的司机在首轮收到邀请')
+  }
   if (checkServices) await driver.getByText(/按经济型计费/).first().waitFor()
   await button(driver, '立即接单').click()
   await button(driver, '出发接乘客').waitFor()
@@ -131,6 +143,10 @@ export async function unifiedRide({ rider, driver, admin, password, adminPasswor
   assert.match(path.pathname, /^\/passenger\/track\/[1-9]\d*$/)
   const id = path.pathname.split('/').at(-1)
   await waitText(driver, '.dock__order', '订单 #' + id)
+  if (demo) {
+    await shot(driver, 'demo-accepted')
+    await setTestDevice(driver.context(), origin)
+  }
   await afterAcceptance?.({driver, rider, id})
   await driver.click('a[href="/driver/trip/pickup"]')
   await at(driver, '/driver/trip/pickup')
@@ -143,14 +159,26 @@ export async function unifiedRide({ rider, driver, admin, password, adminPasswor
   await at(driver, '/driver/trip/onboard')
   await waitText(driver, '.meter', '累计 ¥')
   await afterBoarding?.({ driver, id, origin })
-  await setTestDevice(driver.context(), destination)
-  await driver.click('#use-gps')
+  if (manualTrip) {
+    // 测试设备留在上车点，行程中和送达时均由司机端的模拟功能上报位置。
+    await driveManualTrip(driver, shot)
+  } else {
+    if (demo) await driveTestRoute(driver, origin, destination, shot)
+    await setTestDevice(driver.context(), destination)
+    await driver.click('#use-gps')
+  }
   await waitText(rider, '#track-status', '行程中')
-  await waitText(driver, '.near-target', '目的地附近')
+  if (!manualTrip) await waitText(driver, '.near-target', '目的地附近')
+  if (demo && !manualTrip) {
+    await driver.bringToFront()
+    // 钟楼至大雁塔的测试轨迹约 5.04 公里，等待页面轮询到终点读数。
+    await waitText(driver, '.meter', '已行驶 5.04 公里')
+  }
   assert.equal(await driver.locator('.route-error').count(), 0)
   await shot(rider, 'unified-passenger-track')
   await shot(driver, 'unified-driver-navigation')
-  await button(driver, '到达目的地').click()
+  if (manualTrip) await driver.click('#driver-primary')
+  else await button(driver, '到达目的地').click()
   await at(driver, '/driver/workbench')
   const order = driver.locator('.background-list [data-order-id="' + id + '"]')
   const [settlement] = await Promise.all([
@@ -161,6 +189,14 @@ export async function unifiedRide({ rider, driver, admin, password, adminPasswor
   assert.equal(await order.locator('[name=distanceKm], [name=durationMinutes]').count(), 0)
   const actualFare = await order.locator('[data-actual-fare]').innerText()
   assert.match(actualFare, /^¥\d+\.\d{2}$/)
+  if (demo) {
+    if (manualTrip) {
+      const { actual_km } = await settlement.json()
+      assert.ok(actual_km >= 5 && actual_km <= 6, '只计钟楼至大雁塔的乘车里程，排除接驾距离')
+      assert.equal(actualFare, '¥' + (10 + (actual_km - 3) * 2).toFixed(2))
+    } else assert.equal(actualFare, '¥14.08', '只计上车后的 5.04 公里')
+    await shot(driver, 'demo-settlement')
+  }
   if (checkServices) {
     const bill = await settlement.json()
     assert.equal(bill.vehicle_type, 'ECONOMY')
@@ -177,7 +213,15 @@ export async function unifiedRide({ rider, driver, admin, password, adminPasswor
   await at(rider, '/finance.html?orderId=' + id)
   await waitText(rider, '#billAmount', actualFare)
   assert.equal(await rider.inputValue('#paymentForm [name=orderId]'), id)
-  await moneyFlow({ rider, driver, admin, password, adminPassword, shot,
+  if (demo) {
+    await payTestFare({ rider, driver, admin, id, actualFare, shot })
+    if (manualTrip && process.argv.includes('--tang')) {
+      const { checkTang } = await import('./tang-assistant.mjs')
+      await checkTang({ rider, driver, admin, id, actualFare, shot })
+    }
+    return
+  }
+  await moneyFlow({ rider, driver, admin, password, adminPassword, shot, id,
     card: '[data-order-id="' + id + '"]', expectedQuote, actualFare })
   console.log('PASS unified dispatch, driver navigation, reload, tracking, settlement and payment')
   await rider.click('#historyList [data-order-id="' + id + '"]')
@@ -204,7 +248,7 @@ export async function unifiedRide({ rider, driver, admin, password, adminPasswor
   await verifyAftercare({admin,rider,driver,url,shot,id})
   for (const p of [driver, admin]) {
     await p.click('#appHeader a[href="/finance.html"]')
-    await p.click('#walletAction')
+    await p.click(p === driver ? '#walletAction' : '#moneyReport')
     await p.getByText('导出 Excel').first().waitFor()
     await shot(p, p === driver ? 'driver-report' : 'admin-report')
   }

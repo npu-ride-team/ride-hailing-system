@@ -3,21 +3,33 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>消息中心 · 行间</title>
+  <title>消息中心 - 行间</title>
   <link rel="stylesheet" href="/app.css?v=20261221b">
   <link rel="stylesheet" href="/desk.css?v=20261221b">
+  <link rel="stylesheet" href="/inbox.css?v=1">
 </head>
 <body>
 <header id="appHeader" hidden></header>
 <main class="container">
   <div id="notice" role="status"></div>
-  <section id="workspace" class="desk" hidden>
-
-    <div class="strip"><h1>消息中心</h1><div id="tools" class="actions"></div></div>
-    <article><div id="letters"></div><div id="more" class="actions"></div></article>
+  <section id="workspace" class="desk inbox" hidden>
+    <h1>消息中心</h1>
+    <div class="mailbox">
+      <div id="tools">
+        <div class="filters" role="group" aria-label="筛选消息">
+          <button id="allMail" aria-pressed="true">全部消息</button>
+          <button id="unreadMail" aria-pressed="false">未读 <span id="mailCount"></span></button>
+        </div>
+        <button id="readAll" disabled>全部已读</button>
+        <button id="refreshMail" aria-label="刷新" title="刷新"></button>
+      </div>
+      <ul id="letters" aria-label="消息列表"></ul>
+      <div id="mailStatus" role="status"></div>
+      <button id="more" hidden>加载更多</button>
+    </div>
   </section>
 </main>
 <script src="/ui.js?v=20261221b"></script>
 <script src="/desk.js?v=20261221b"></script>
-<script src="/inbox.js?v=20261221b"></script>
+<script src="/inbox.js?v=1"></script>
 </body></html>

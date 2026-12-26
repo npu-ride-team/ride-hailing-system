@@ -97,13 +97,13 @@ class BookingFlowTest extends CachedRouteTestSupport {
         var pay=Map.of("requestKey","pay-1","channel","ALIPAY","outcome","SUCCESS");
         for (int i=0;i<2;i++) call(p,post("/api/finance/orders/"+id+"/payments"),pay,200);
         assertTrue(call(p,get("/api/order/current"),null,200).isNull());
-        assertEquals(1000,call(d,get("/api/bill/statistics"),null,200).path("todayIncomeFen").asInt());
+        assertEquals(800,call(d,get("/api/bill/statistics"),null,200).path("todayIncomeFen").asInt());
         call(admin,post("/api/finance/orders/"+id+"/refunds"),Map.of("amount",2,"reason","测试退款",
                 "password",PASSWORD,"requestKey","refund-1"),200);
         var detail=call(admin,get("/dev-api/order/detail?orderId="+id),null,200);
         var stats=call(d,get("/api/bill/statistics"),null,200);
-        assertEquals(200,stats.path("todayRefundFen").asInt());
-        assertEquals(800,stats.path("todayNetFen").asInt());
+        assertEquals(160,stats.path("todayRefundFen").asInt());
+        assertEquals(640,stats.path("todayNetFen").asInt());
         assertEquals(8,detail.path("status").asInt());
         assertEquals(8,detail.path("version").asInt());
         assertEquals(1,detail.path("payments").size());

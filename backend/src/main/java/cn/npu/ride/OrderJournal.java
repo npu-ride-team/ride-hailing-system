@@ -47,7 +47,7 @@ public class OrderJournal {
                 SELECT ?,?,o.status,?,u.username,u.role FROM ride_users u JOIN ride_orders o ON o.id=? WHERE u.id=?
                 """,Objects.requireNonNull(key.getKey()).longValue(),prior,reason,id,actor);
         if (LABELS.containsKey(action))
-            inbox.parties(id,action.equals("request-payment") ? "账单" : "订单","行程 #"+id+" · "+LABELS.get(action));
+            inbox.parties(id,action.equals("request-payment") ? "账单" : "订单","行程 #"+id+"，"+LABELS.get(action));
     }
 
     public void recoveredPayment(long id) {

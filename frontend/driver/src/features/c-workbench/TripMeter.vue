@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { http } from '@rh/api';
+import { usePosition } from '../../stores/position';
 
 const props = defineProps<{ orderId: string }>();
+const position = usePosition();
 const reading = ref<{ distanceKm: number; durationSeconds: number; amount: number; ruleVersion: number }>();
 let timer: number | undefined;
 let pending = false;
@@ -21,6 +23,9 @@ async function refresh() {
     pending = false;
   }
 }
+watch(() => position.simulation?.stage, stage => {
+  if (stage === 'paused' || stage === 'arrived') void refresh();
+});
 onMounted(() => {
   void refresh();
   timer = window.setInterval(refresh, 5000);
@@ -35,7 +40,7 @@ onBeforeUnmount(() => {
 <template>
   <section class="meter" aria-label="实时计费">
     <template v-if="reading">
-      <span>已行驶 {{ reading.distanceKm.toFixed(2) }} 公里 · {{ Math.floor(reading.durationSeconds / 60) }} 分 {{ reading.durationSeconds % 60 }} 秒</span>
+      <span>已行驶 {{ reading.distanceKm.toFixed(2) }} 公里　{{ Math.floor(reading.durationSeconds / 60) }} 分 {{ reading.durationSeconds % 60 }} 秒</span>
       <b>累计 ¥{{ reading.amount.toFixed(2) }}</b>
     </template>
     <span v-if="failed">计费数据更新失败，正在重试</span>

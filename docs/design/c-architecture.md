@@ -45,7 +45,7 @@
   │◀── 200 {workStatus:ONLINE,version} ─┤
   │                                         │
 A 建单 ── POST /internal/v1/dispatch/tasks ─▶│
-  │                                         ├─ 候选 = GEO(3km) ∧ MySQL 复核 ∧ 资格 ∧ 城市
+  │                                         ├─ 同城合格司机按距上车点由近到远排序
   │                                         ├─ INSERT task (UNIQUE order_id+active_flag)
   │                                         └─ outbox ORDER_PUSH ──▶ notify ──SSE──▶ 司机端
   │                                         
@@ -56,7 +56,9 @@ A 回调 ── DELETE /internal/...?reason=ACCEPTED ──▶ dispatch：任务
 要点：
 - **接单成功与否由 A 决定**，C 只在收到回调后改 `BUSY`；C 不提供"接单"端点，避免两处改订单。
 - 建单与推送分离（outbox），推送失败不影响订单创建。
-- 30s 未响应 → `DispatchTimeoutJob` 置 `EXPIRED`，触发下一轮重派（2026-12-19 已启用，半径 3km→5km→8km、≤3 轮、排除已拒/已超时司机）。
+- 当前单体按 [IF-07](../api/contracts/IF-07.md) 筛选在线空闲、位置有效且符合城市、资格与车型要求的司机。初次派单、重派和司机上线或更新定位触发的补派均无接驾距离上限。
+- Redis GEO 默认预查上车点周围 3 公里。数据库复核后不足一批（默认 20 人）或 Redis 不可用时，查询全城并重新排序。整批司机都被占用时继续查下一批。
+- 每次匹配默认最多发出 3 次邀请，跳过被占用的候选不占轮次。拒单后排除该司机，30 秒未响应则任务转为 `EXPIRED`，冷却期内跳过该司机。两种情况均按距离顺序尝试下一位。
 
 ### 3.2 位置 → 轨迹 → 行程事实
 
@@ -141,5 +143,5 @@ frontend/
 ## 9. 后续阶段
 
 - **Phase 2**：~~乘客端地图选点/路线确认/车辆跟踪~~（2026-12-19 已实现，见 `docs/testing/c-acceptance.md` §8）、轨迹越权用例（已补 `DispatchReassignTest`）、route 缓存命中验证（V8-4）。
-- **Phase 3**：~~拒单重派（3km→5km→8km，≤3 轮）~~、~~30s 过期重派~~、~~`NO_DRIVER_AVAILABLE` 回写~~、~~今日统计聚合~~（2026-12-19 已实现 `/api/bill/statistics`，见 `c-acceptance.md` §8）。
+- **Phase 3**：~~拒单重派~~、~~30s 过期重派~~、~~`NO_DRIVER_AVAILABLE` 回写~~、~~今日统计聚合~~（2026-12-19 已实现 `/api/bill/statistics`，历史验收见 `c-acceptance.md` §8，现行派单规则见 §3.1）。
 - **Phase 4**：网关与真实服务联调、nginx SSE 代理、镜像与 compose、OpenAPI 定稿、T02/T04/T05/T10 自动化。

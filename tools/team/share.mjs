@@ -176,7 +176,7 @@ async function run() {
   const identity = await createIdentity(network.host)
   const passcode = randomBytes(10).toString('hex')
   const share = await startShare({ ...network, port, backendPort, passcode, ...identity })
-  console.log('行间 · 组员地址 ' + share.origin + '/')
+  console.log('行间　组员地址 ' + share.origin + '/')
   const fingerprint = new X509Certificate(identity.certificate).fingerprint256
   console.log('组员在仓库目录运行以下命令（包含证书 SHA-256 指纹）')
   console.log('node tools/team/connect.mjs ' + share.origin + ' ' + fingerprint)

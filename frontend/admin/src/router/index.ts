@@ -36,7 +36,7 @@ const routes: RouteRecordRaw[] = [
 const router = createRouter({ history: createWebHistory(import.meta.env.BASE_URL), routes });
 
 router.beforeEach(async (to) => {
-  document.title = to.meta.title ? `${to.meta.title} · 管理端` : '管理端';
+  document.title = to.meta.title ? `${to.meta.title} - 管理端` : '管理端';
   const session = useSession();
   if (to.meta.public && !integrated) return session.identity ? '/' : true;
   if (!session.identity) {

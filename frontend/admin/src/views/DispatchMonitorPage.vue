@@ -100,25 +100,25 @@ onBeforeUnmount(() => {
     </header>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
 
-    <dl class="summary">
+    <dl class="summary" :aria-busy="loading && !monitor">
       <div>
         <dt>在线司机</dt>
-        <dd>{{ monitor?.onlineDrivers ?? '—' }}</dd>
+        <dd :key="monitor?.onlineDrivers">{{ monitor?.onlineDrivers ?? '—' }}</dd>
         <small>含接单中的司机</small>
       </div>
       <div>
         <dt>待响应任务</dt>
-        <dd>{{ monitor?.tasks.PUSHED ?? '—' }}</dd>
+        <dd :key="monitor?.tasks.PUSHED">{{ monitor?.tasks.PUSHED ?? '—' }}</dd>
         <small>30 秒无响应后超时</small>
       </div>
       <div>
         <dt>在线用户</dt>
-        <dd>{{ notify?.onlineUsers ?? '—' }}</dd>
+        <dd :key="notify?.onlineUsers">{{ notify?.onlineUsers ?? '—' }}</dd>
         <small>{{ notify ? '按用户去重' : '暂无推送数据' }}</small>
       </div>
       <div>
         <dt>实时连接</dt>
-        <dd>{{ notify?.connections ?? '—' }}</dd>
+        <dd :key="notify?.connections">{{ notify?.connections ?? '—' }}</dd>
         <small>SSE 连接数</small>
       </div>
     </dl>

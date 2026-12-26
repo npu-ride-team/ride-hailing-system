@@ -168,7 +168,7 @@ function clearIntent() {
     </p>
     <ul v-if="records?.length">
       <li v-for="r in records" :key="r.id">
-        <b>{{ statusLabel(r.status) }} · {{ money(r.amountFen) }}</b
+        <b>{{ statusLabel(r.status) }}　{{ money(r.amountFen) }}</b
         ><small>支付单 {{ r.id }}</small>
         <PaymentReceipt
           v-if="r.status === 'SUCCESS'"

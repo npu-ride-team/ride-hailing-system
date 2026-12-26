@@ -1,4 +1,4 @@
-// node frontend/d/tests/browser-accounts.mjs <backend.jar> [output]
+// node frontend/d/tests/browser-accounts.mjs <backend.jar> [output] [--ride-demo --manual-trip]
 // 始终启动独立进程和内存库，不接收外部 URL，不接触正在运行的联调库。
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -11,13 +11,21 @@ import { chromium } from 'playwright-core'
 import { unifiedRide } from './unified-ride.mjs'
 import { teamRide } from './team-ride.mjs'
 import { contractFixture } from './map-contract.mjs'
+import { writeDemoReport } from './ride-demo.mjs'
 
-const [jar, output] = process.argv.slice(2)
+const [jar, output] = process.argv.slice(2).filter(arg => !arg.startsWith('--'))
 if (!jar) throw Error('请指定刚构建的后端 JAR 文件')
 const password = randomUUID()
 const adminPassword = randomUUID()
+const manualTrip = process.argv.includes('--manual-trip')
+// planRoute 同样通过命令行选项识别离线地图。手动行程演示始终使用隔离契约。
+if (manualTrip && !process.argv.includes('--map-contract')) process.argv.push('--map-contract')
 const offline = process.argv.includes('--map-contract')
 const throughTeam = process.argv.includes('--team')
+const demo = process.argv.includes('--ride-demo')
+const show = demo && process.argv.includes('--show')
+if (manualTrip && !demo) throw Error('--manual-trip 需与 --ride-demo 一起使用')
+if (demo && (!offline || throughTeam)) throw Error('行程演示仅支持本机 --map-contract 模式')
 if (throughTeam && !offline) throw Error('--team 需要同时指定 --map-contract，仅测试本机隔离服务')
 if (offline && process.argv.includes('--amap')) throw Error('请选择高德实测或隔离契约测试之一')
 const fixture = offline ? await contractFixture() : null
@@ -40,6 +48,7 @@ const backend = spawn(
 )
 
 let browser
+let preview
 const errors = []
 async function restrictFixtureNetwork(context, url) {
   if (!offline) return
@@ -55,6 +64,10 @@ async function page(url, width = 1280, height = 800) {
   return p
 }
 async function shot(p, name) {
+  if (show) {
+    await p.bringToFront()
+    await p.waitForTimeout(1100)
+  }
   assert.equal(
     await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
     true,
@@ -62,6 +75,7 @@ async function shot(p, name) {
   )
   if (output)
     await p.screenshot({
+      animations: 'disabled',
       path: join(output, name + '.png'),
       fullPage: true,
       mask: [p.locator('input[type=password]:not(:placeholder-shown)')],
@@ -115,14 +129,34 @@ try {
     })
   })
   await waitForReady(url)
+  if (manualTrip) {
+    const { startPreview } = await import('../../driver/preview-trip.mjs')
+    preview = await startPreview({ backendPort: Number(new URL(url).port), port: 0 })
+  }
   browser = await chromium.launch({
-    headless: true,
+    headless: !show,
+    slowMo: show ? 95 : 0,
     ...(process.env.D_BROWSER_EXE
       ? { executablePath: process.env.D_BROWSER_EXE }
       : { channel: 'msedge' }),
   })
   const { integrated } = await (await fetch(url + '/api/ui/manifest')).json()
-  if (throughTeam || process.argv.includes('--require-unified')) assert.equal(integrated, true, '缺少一体化前端')
+  if (demo || throughTeam || process.argv.includes('--require-unified')) assert.equal(integrated, true, '缺少一体化前端')
+  if (!demo) await checkAccounts(url, integrated)
+  await checkRide(preview?.origin ?? url, integrated)
+  assert.deepEqual(errors, [])
+  if (demo && !manualTrip && output) await writeDemoReport(output)
+} finally {
+  backend.kill()
+  fixture?.close()
+  try {
+    await browser?.close()
+  } finally {
+    await preview?.close()
+  }
+}
+
+async function checkAccounts(url, integrated) {
   const rider = await page(url)
   await rider.goto(url + '/orders.html')
   await anonymous(rider)
@@ -148,7 +182,7 @@ try {
   await register(rider, 'rider_a')
   await rider.waitForSelector('#historyList', { state: 'attached' })
   await rider.waitForSelector('#identity')
-  assert.match(await rider.innerText('#identity'), /小秦.*乘客/)
+  assert.match(await rider.innerText('#identity'), /小秦\s*乘客/)
   if (integrated) {
     assert.equal(new URL(rider.url()).pathname, '/history.html')
     assert.equal(await rider.locator('#create, #estimate').count(), 0)
@@ -206,7 +240,7 @@ try {
   await anonymous(rider)
   await login(rider, 'rider_a', next)
   await rider.waitForSelector('#balance dt')
-  assert.equal(await rider.locator('[name=orderId]').first().inputValue(), '82')
+  assert.equal(await rider.inputValue('#paymentForm [name=orderId]'), '82')
   await rider.click('#logout')
   await anonymous(rider)
   await rider.goto(url + '/pricing.html')
@@ -214,6 +248,9 @@ try {
   await login(rider, 'admin', adminPassword)
   await rider.waitForSelector('#admin')
   console.log('PASS nickname, password, logout, back, deep links, role change')
+}
+
+async function checkRide(url, integrated) {
   if (throughTeam) {
     await teamRide({browser, backendPort: Number(new URL(url).port), password, adminPassword, shot})
   } else if (integrated) {
@@ -226,13 +263,13 @@ try {
     async function tab(width = 1280, height = 860) {
       const p = await context.newPage()
       await p.setViewportSize({ width, height })
-      p.setDefaultTimeout(16000)
+      p.setDefaultTimeout(demo ? 30000 : 16000)
       p.on('pageerror', (e) => errors.push(e.message))
       return p
     }
-    const clients = { rider: await tab(), driver: await tab(390, 844), admin: await tab() }
+    const clients = { rider: await tab(), driver: demo ? await tab() : await tab(390, 844), admin: await tab() }
     try {
-      await unifiedRide({ ...clients, password, adminPassword, url, shot,
+      await unifiedRide({ ...clients, password, adminPassword, url, shot, demo, manualTrip,
         checkMap: offline || process.argv.includes('--amap'),
       })
     } catch (error) {
@@ -244,9 +281,4 @@ try {
     }
     await context.close()
   }
-  assert.deepEqual(errors, [])
-} finally {
-  backend.kill()
-  fixture?.close()
-  await browser?.close()
 }

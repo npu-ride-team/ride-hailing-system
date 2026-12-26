@@ -42,24 +42,28 @@ class FinanceTest extends CachedRouteFixture {
     }
     BigDecimal balance(AuthService.User u){return (BigDecimal)((Map<?,?>)money.wallet(u)).get("balance");}
     @Test void paymentCreditsOnceAndOrderUpdates(){
-        var first=money.pay(passenger,id,"p1","ALIPAY","SUCCESS");assertEquals(first,money.pay(passenger,id,"p1","ALIPAY","SUCCESS"));assertEquals(n("18.00"),balance(driver));
+        var first=money.pay(passenger,id,"p1","ALIPAY","SUCCESS");assertEquals(first,money.pay(passenger,id,"p1","ALIPAY","SUCCESS"));assertEquals(n("14.40"),balance(driver));
         assertEquals("PAID",orders.detail(passenger,id).get("status"));assertThrows(ApiError.Failure.class,()->money.pay(passenger,id,"p2","ALIPAY","SUCCESS"));
         assertEquals(1,db.queryForObject("SELECT COUNT(*) FROM money_ledger WHERE kind='INCOME'",Integer.class));
-        assertEquals(n("18.00"),((Map<?,?>)money.summary(driver)).get("ledger_balance"));
+        assertEquals(1,db.queryForObject("""
+                SELECT COUNT(*) FROM money_payment_splits
+                WHERE platform_rate=20 AND platform_amount=3.60 AND driver_amount=14.40
+                """,Integer.class));
+        assertEquals(n("14.40"),((Map<?,?>)money.summary(driver)).get("ledger_balance"));
         assertThrows(ApiError.Failure.class,()->orders.action(passenger,id,"pay"));
     }
     @Test void unknownPaymentBlocksNewAttemptAndCanResolveIdempotently(){
         @SuppressWarnings("unchecked") var p=(Map<String,Object>)money.pay(passenger,id,"unknown","WECHAT","UNKNOWN");assertEquals(n("0.00"),balance(driver));
         assertThrows(ApiError.Failure.class,()->money.pay(passenger,id,"new","ALIPAY","SUCCESS"));
-        money.resolve(admin,p.get("id").toString(),true,password);money.resolve(admin,p.get("id").toString(),true,password);assertEquals(n("18.00"),balance(driver));
+        money.resolve(admin,p.get("id").toString(),true,password);money.resolve(admin,p.get("id").toString(),true,password);assertEquals(n("14.40"),balance(driver));
     }
     @Test void failedAttemptCanRetryAndBalancePaymentChecksFunds(){
         money.pay(passenger,id,"failed","ALIPAY","FAILURE");assertThrows(ApiError.Failure.class,()->money.pay(passenger,id,"empty","BALANCE","SUCCESS"));
         money.topup(admin,passenger.id(),n("30"),"seed",password);money.topup(admin,passenger.id(),n("30"),"seed",password);
-        money.pay(passenger,id,"balance","BALANCE","SUCCESS");assertEquals(n("12.00"),balance(passenger));assertEquals(n("18.00"),balance(driver));
+        money.pay(passenger,id,"balance","BALANCE","SUCCESS");assertEquals(n("12.00"),balance(passenger));assertEquals(n("14.40"),balance(driver));
     }
     @Test void partialRefundIsIdempotentAndCannotOverRefund(){
-        money.pay(passenger,id,"paid","ALIPAY","SUCCESS");var r=money.refund(admin,id,n("5"),"refund1","演示退款",password);assertEquals(r,money.refund(admin,id,n("5"),"refund1","演示退款",password));assertEquals(n("13.00"),balance(driver));
+        money.pay(passenger,id,"paid","ALIPAY","SUCCESS");var r=money.refund(admin,id,n("5"),"refund1","演示退款",password);assertEquals(r,money.refund(admin,id,n("5"),"refund1","演示退款",password));assertEquals(n("10.40"),balance(driver));
         assertThrows(ApiError.Failure.class,()->money.refund(admin,id,n("14"),"refund2","超额",password));
         assertThrows(ApiError.Failure.class,()->money.refund(passenger,id,n("1"),"refund3","越权",password));
         assertEquals(1,db.queryForObject("SELECT COUNT(*) FROM money_refunds",Integer.class));
@@ -68,36 +72,36 @@ class FinanceTest extends CachedRouteFixture {
         money.bindPayoutAccount(driver, "DEMO-ACCOUNT", password);
         money.pay(passenger,id,"paid","ALIPAY","SUCCESS");
         @SuppressWarnings("unchecked") var w=(Map<String,Object>)money.withdraw(driver,n("10"),"DEMO-ACCOUNT","w1",password);
-        assertEquals(w,money.withdraw(driver,n("10"),"DEMO-ACCOUNT","w1",password));assertEquals(n("8.00"),balance(driver));
-        money.reviewWithdrawal(admin,w.get("id").toString(),false,password,"资料不完整");money.reviewWithdrawal(admin,w.get("id").toString(),false,password,"资料不完整");assertEquals(n("18.00"),balance(driver));
+        assertEquals(w,money.withdraw(driver,n("10"),"DEMO-ACCOUNT","w1",password));assertEquals(n("4.40"),balance(driver));
+        money.reviewWithdrawal(admin,w.get("id").toString(),false,password,"资料不完整");money.reviewWithdrawal(admin,w.get("id").toString(),false,password,"资料不完整");assertEquals(n("14.40"),balance(driver));
         assertThrows(ApiError.Failure.class,()->money.withdraw(driver,n("1"),"DEMO","w2","wrong-password"));
     }
     @Test void concurrentWithdrawalsNeverOverdraw() throws Exception {
         money.bindPayoutAccount(driver, "DEMO", password);
         money.pay(passenger,id,"paid","ALIPAY","SUCCESS");var start=new CountDownLatch(1);var pool=Executors.newFixedThreadPool(2);
-        try{List<Future<Boolean>> futures=new ArrayList<>();for(int i=0;i<2;i++){String key="race"+i;futures.add(pool.submit(()->{start.await();try{money.withdraw(driver,n("12"),"DEMO",key,password);return true;}catch(ApiError.Failure e){return false;}}));}start.countDown();int successes=0;for(var f:futures)if(f.get(15,TimeUnit.SECONDS))successes++;assertEquals(1,successes);assertEquals(n("6.00"),balance(driver));}finally{pool.shutdownNow();}
+        try{List<Future<Boolean>> futures=new ArrayList<>();for(int i=0;i<2;i++){String key="race"+i;futures.add(pool.submit(()->{start.await();try{money.withdraw(driver,n("12"),"DEMO",key,password);return true;}catch(ApiError.Failure e){return false;}}));}start.countDown();int successes=0;for(var f:futures)if(f.get(15,TimeUnit.SECONDS))successes++;assertEquals(1,successes);assertEquals(n("2.40"),balance(driver));}finally{pool.shutdownNow();}
     }
     @Test void balanceRefundAndApprovedWithdrawalAreConsistent(){
         money.bindPayoutAccount(driver, "DEMO", password);
         money.topup(admin,passenger.id(),n("30"),"seed",password);money.pay(passenger,id,"paid","BALANCE","SUCCESS");
-        money.refund(admin,id,n("3"),"r1","部分退款",password);assertEquals(n("15.00"),balance(passenger));assertEquals(n("15.00"),balance(driver));
+        money.refund(admin,id,n("3"),"r1","部分退款",password);assertEquals(n("15.00"),balance(passenger));assertEquals(n("12.00"),balance(driver));
         @SuppressWarnings("unchecked") var w=(Map<String,Object>)money.withdraw(driver,n("10"),"DEMO","w1",password);
         money.reviewWithdrawal(admin,w.get("id").toString(),true,password,null);money.reviewWithdrawal(admin,w.get("id").toString(),true,password,null);
-        assertEquals(n("5.00"),balance(driver));assertThrows(ApiError.Failure.class,()->money.reviewWithdrawal(admin,w.get("id").toString(),false,password,"资料不完整"));
+        assertEquals(n("2.00"),balance(driver));assertThrows(ApiError.Failure.class,()->money.reviewWithdrawal(admin,w.get("id").toString(),false,password,"资料不完整"));
         var pending = (Map<?,?>) money.refund(admin,id,n("6"),"r2","余额不足",password);
         assertEquals("PENDING", pending.get("status"));
-        assertEquals(n("5.00"), balance(driver));
+        assertEquals(n("2.00"), balance(driver));
         assertEquals(n("15.00"), balance(passenger));
         assertEquals(n("3.00"), db.queryForObject("SELECT SUM(amount) FROM money_refunds WHERE status='SUCCESS'",BigDecimal.class));
         assertEquals(n("9.00"), money.checkout(passenger,id).refundable());
         assertThrows(ApiError.Failure.class, () -> money.reviewRefund(admin, pending.get("id").toString(), false, password, " "));
         money.reviewRefund(admin,pending.get("id").toString(),false,password,"核对后改由原渠道重新处理");
         assertEquals(n("15.00"), money.checkout(passenger,id).refundable());
-        assertEquals(n("5.00"), balance(driver));
+        assertEquals(n("2.00"), balance(driver));
     }
     @Test void concurrentPaymentsOnlyCreditOnce() throws Exception {
         var pool=Executors.newFixedThreadPool(2);var start=new CountDownLatch(1);
-        try{List<Future<Object>> fs=new ArrayList<>();for(int i=0;i<2;i++)fs.add(pool.submit(()->{start.await();return money.pay(passenger,id,"same-key","ALIPAY","SUCCESS");}));start.countDown();assertEquals(fs.get(0).get(15,TimeUnit.SECONDS),fs.get(1).get(15,TimeUnit.SECONDS));assertEquals(n("18.00"),balance(driver));}finally{pool.shutdownNow();}
+        try{List<Future<Object>> fs=new ArrayList<>();for(int i=0;i<2;i++)fs.add(pool.submit(()->{start.await();return money.pay(passenger,id,"same-key","ALIPAY","SUCCESS");}));start.countDown();assertEquals(fs.get(0).get(15,TimeUnit.SECONDS),fs.get(1).get(15,TimeUnit.SECONDS));assertEquals(n("14.40"),balance(driver));}finally{pool.shutdownNow();}
     }
     @Test void httpRejectsUnauthorizedInvalidAndForeignRequests() throws Exception {
         http.perform(get("/api/finance/wallet")).andExpect(status().isUnauthorized());
@@ -111,7 +115,7 @@ class FinanceTest extends CachedRouteFixture {
         money.bindPayoutAccount(driver, "DEMO", password);
         money.topup(admin, passenger.id(), n("18"), "funds", password);
         money.pay(passenger, id, "paid", "BALANCE", "SUCCESS");
-        var withdrawal = (Map<?,?>)money.withdraw(driver, n("18"), "DEMO", "freeze", password);
+        var withdrawal = (Map<?,?>)money.withdraw(driver, n("14.40"), "DEMO", "freeze", password);
         var ref = (Map<?,?>)money.refund(admin, id, n("3"), "r", "核对行程", password, "DRIVER");
         assertEquals("PENDING", ref.get("status"));
         assertEquals("DRIVER", ref.get("responsibility"));
@@ -130,7 +134,7 @@ class FinanceTest extends CachedRouteFixture {
         assertEquals("先处理退款", review.get("reason"));
         assertNotNull(review.get("expected_at"));
         assertNotNull(review.get("reviewed_at"));
-        assertThrows(ApiError.Failure.class, () -> money.withdraw(driver, n("18"), "DEMO", "retry", password));
+        assertThrows(ApiError.Failure.class, () -> money.withdraw(driver, n("14.40"), "DEMO", "retry", password));
 
         String refundId = (String)ref.get("id");
         var pool = Executors.newFixedThreadPool(2);
@@ -143,16 +147,17 @@ class FinanceTest extends CachedRouteFixture {
             pool.shutdownNow();
         }
         recovery.recover();
-        assertEquals(n("15.00"), balance(driver));
+        assertEquals(n("12.00"), balance(driver));
         assertEquals(n("3.00"), balance(passenger));
         assertEquals("PARTIAL", money.checkout(passenger,id).refundStatus());
         assertEquals(1, db.queryForObject("SELECT COUNT(*) FROM money_ledger WHERE kind='REFUND_DEBIT'", Integer.class));
         assertEquals(2, db.queryForObject("SELECT COUNT(*) FROM ride_messages WHERE order_id=? AND topic='退款成功'", Integer.class, id));
         var wallet = (Map<?,?>)money.wallet(driver);
-        assertEquals(n("15.00"), wallet.get("today_net"));
+        assertEquals(n("12.00"), wallet.get("today_net"));
         money.refund(admin,id,n("15"),"final","全额退回",password);
         assertEquals("FULL", money.checkout(driver,id).refundStatus());
         assertEquals(n("0.00"), money.checkout(driver,id).refundable());
+        assertEquals(n("0.00"), balance(driver));
         assertEquals(n("18.00"), balance(passenger));
     }
 
@@ -176,7 +181,7 @@ class FinanceTest extends CachedRouteFixture {
                             """.formatted(secret)))
                     .andExpect(status().isForbidden());
         }
-        assertEquals(n("14.00"),balance(driver));
+        assertEquals(n("10.40"),balance(driver));
         assertEquals("PENDING",db.queryForObject("SELECT status FROM money_withdrawals WHERE id=?",String.class,hold.get("id")));
         assertEquals(0,db.queryForObject("SELECT COUNT(*) FROM money_refunds WHERE order_id=?",Integer.class,id));
     }
@@ -185,7 +190,7 @@ class FinanceTest extends CachedRouteFixture {
         money.bindPayoutAccount(driver, "DEMO", password);
         money.topup(admin,passenger.id(),n("18"),"seed",password);
         var paid=(Map<?,?>)money.pay(passenger,id,"pay","BALANCE","SUCCESS");
-        var hold=(Map<?,?>)money.withdraw(driver,n("18"),"DEMO","hold",password);
+        var hold=(Map<?,?>)money.withdraw(driver,n("14.40"),"DEMO","hold",password);
         var queued=(Map<?,?>)money.refund(admin,id,n("4"),"r1","延迟退款",password);
         assertEquals("PENDING",queued.get("status"));
         money.reviewWithdrawal(admin,hold.get("id").toString(),false,password,"释放额度");
@@ -204,12 +209,12 @@ class FinanceTest extends CachedRouteFixture {
                 """, Integer.class,refundId));
         assertEquals("PENDING",money.checkout(passenger,id).refundStatus());
         assertEquals(n("0.00"),balance(passenger));
-        assertEquals(n("18.00"),balance(driver));
+        assertEquals(n("14.40"),balance(driver));
         assertEquals(1,db.update(change,n("-18"),paid.get("id")));
         recovery.recover();
         recovery.recover();
         assertEquals(n("4.00"),balance(passenger));
-        assertEquals(n("14.00"),balance(driver));
+        assertEquals(n("11.20"),balance(driver));
         assertEquals(1,db.queryForObject("SELECT COUNT(*) FROM money_refunds WHERE order_id=?",Integer.class,id));
     }
 
@@ -219,7 +224,7 @@ class FinanceTest extends CachedRouteFixture {
         recovery.recover();
         recovery.recover();
         assertEquals("PAID",orders.detail(passenger,id).get("status"));
-        assertEquals(n("18.00"),balance(driver));
+        assertEquals(n("14.40"),balance(driver));
         assertEquals(1,db.queryForObject("SELECT COUNT(*) FROM ride_events WHERE order_id=? AND action='PAYMENT_CONFIRMED'",Integer.class,id));
         assertEquals(1,db.queryForObject("""
                 SELECT COUNT(*) FROM ride_events e JOIN ride_audit a ON a.event_id=e.id
@@ -240,8 +245,15 @@ class FinanceTest extends CachedRouteFixture {
         assertThrows(ApiError.Failure.class,()->money.pay(passenger,id,"other","WECHAT","SUCCESS"));
         // 已入账但支付确认丢失，补查只恢复原记录。
         money.wallet(driver);
-        db.update("UPDATE money_wallets SET balance=18 WHERE owner_id=?",driver.id());
-        db.update("INSERT INTO money_ledger(owner_id,delta,kind,reference_id) VALUES (?,18,'INCOME',?)",driver.id(),payment);
+        db.update("UPDATE money_wallets SET balance=14.40 WHERE owner_id=?",driver.id());
+        db.update("INSERT INTO money_ledger(owner_id,delta,kind,reference_id) VALUES (?,14.40,'INCOME',?)",driver.id(),payment);
+        // 新订单缺少分账凭据时，即使司机净额正确也不能直接确认支付。
+        recovery.recover();
+        assertEquals("UNKNOWN",money.checkout(driver,id).status());
+        db.update("""
+                INSERT INTO money_payment_splits(payment_id,platform_rate,platform_amount,driver_amount)
+                VALUES (?,20,3.60,14.40)
+                """,payment);
         db.update("UPDATE ride_orders SET amount=17 WHERE id=?",id);
         recovery.recover();
         assertEquals("UNKNOWN",db.queryForObject("SELECT status FROM money_payments WHERE id=?",String.class,payment));
@@ -251,7 +263,7 @@ class FinanceTest extends CachedRouteFixture {
         recovery.recover();
         assertEquals("SUCCESS",money.checkout(passenger,id).status());
         assertEquals("PAID",orders.detail(driver,id).get("status"));
-        assertEquals(n("18.00"),balance(driver));
+        assertEquals(n("14.40"),balance(driver));
         assertEquals(1,db.queryForObject("SELECT COUNT(*) FROM money_ledger WHERE reference_id=?",Integer.class,payment));
     }
 
@@ -262,7 +274,7 @@ class FinanceTest extends CachedRouteFixture {
         String path="/api/finance/reconciliation";
         http.perform(get(path).header("Authorization",driverToken)).andExpect(status().isForbidden());
         http.perform(get(path).header("Authorization",adminToken)).andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0));
-        db.update("UPDATE money_wallets SET balance=19 WHERE owner_id=?",driver.id());
+        db.update("UPDATE money_wallets SET balance=15.40 WHERE owner_id=?",driver.id());
         http.perform(get(path).header("Authorization",adminToken)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[0].issue").value("钱包与流水不符"));
         http.perform(get(path+"?issuesOnly=false&kind=PAYMENT").header("Authorization",adminToken)).andExpect(status().isOk())

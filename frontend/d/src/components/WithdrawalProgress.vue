@@ -28,7 +28,7 @@ async function refresh() {
   </div>
   <ol v-if="steps?.length" aria-label="提现进度">
     <li v-for="step in steps" :key="step.toStatus">
-      <b>{{ source[step.source] || step.source }} · {{ withdrawalStatus(step.toStatus) }}</b>
+      <b>{{ source[step.source] || step.source }}　{{ withdrawalStatus(step.toStatus) }}</b>
       <small>{{ time.format(new Date(step.createdAt)) }}（北京时间）</small>
     </li>
   </ol>

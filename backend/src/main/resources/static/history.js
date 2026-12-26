@@ -50,7 +50,7 @@ function node(tag, text, className) {
 }
 
 function refund(order) {
-  if (order.pendingRefund) return '退款处理中' + (order.refundedAmount ? ' · 已退 ' + money(order.refundedAmount) : '');
+  if (order.pendingRefund) return '退款处理中' + (order.refundedAmount ? '　已退 ' + money(order.refundedAmount) : '');
   if (order.refundedAmount > 0) {
     return (
       (order.refundedAmount === order.paidAmount ? '全额退款 ' : '部分退款 ') +
@@ -80,8 +80,8 @@ function renderRow(order) {
   const row = document.createElement('section');
   const trip = document.createElement('div');
   trip.append(
-    node('p', '#' + order.id + ' · ' + date(order.createdAt) + ' · ' + order.city, 'muted'),
-    node('strong', order.origin + ' → ' + order.destination),
+    node('p', '#' + order.id + '　' + date(order.createdAt) + '　' + order.city, 'muted'),
+    node('strong', ui.displayStop(order.origin) + ' → ' + ui.displayStop(order.destination)),
     node('p', '乘客 ' + order.passenger + '　司机 ' + (order.driver ?? '未接单'), 'muted'),
   );
   const cost = document.createElement('div');
@@ -127,10 +127,10 @@ function prepareShare(order, version) {
   function update() {
     ++revision;
     result.textContent = '';
-    const lines = ['行间出行 · ' + order.city + ' · ' + orderStates[order.status], '下单时间 ' + date(order.createdAt)];
-    if (stops.checked) lines.push(order.origin + ' → ' + order.destination);
+    const lines = ['行间出行　' + order.city + '　' + orderStates[order.status], '下单时间 ' + date(order.createdAt)];
+    if (stops.checked) lines.push(ui.displayStop(order.origin) + ' → ' + ui.displayStop(order.destination));
     if (order.status === 'CANCELLED') lines.push('未收费');
-    else if (order.billId) lines.push('账单 ' + money(order.billAmount) + ' · ' + order.actualKm + ' 公里');
+    else if (order.billId) lines.push('账单 ' + money(order.billAmount) + '　' + order.actualKm + ' 公里');
     else if (order.quoteAmount != null) lines.push('预估车费 ' + money(order.quoteAmount));
     if (refund(order)) lines.push(refund(order));
     preview.value = lines.join('\n');
@@ -221,13 +221,13 @@ async function openDetail(id) {
     current?.closest('section').replaceWith(renderRow(order));
     $('detailStatus').textContent = orderStates[order.status] || order.status;
     fact('下单时间', date(order.createdAt));
-    fact('行程', order.city + ' · ' + order.origin + ' → ' + order.destination);
+    fact('行程', order.city + '　' + ui.displayStop(order.origin) + ' → ' + ui.displayStop(order.destination));
     if (order.serviceType) fact('下单车型', vehicles[order.serviceType] ?? order.serviceType);
     fact('乘客', order.passenger);
     fact('司机', order.driver ?? '未接单');
     if (order.plate) {
       const type = vehicles[order.vehicleType] ?? order.vehicleType;
-      fact('接单车辆', [order.plate, order.vehicleInfo, type].filter(Boolean).join(' · '));
+      fact('接单车辆', [order.plate, order.vehicleInfo, type].filter(Boolean).join('　'));
     }
     $('journeyLink').href='/journey.html?id='+id;
     $('journeyLink').hidden=false;
@@ -243,9 +243,9 @@ async function openDetail(id) {
     if (canCancel) prepareCancellation(order, version);
     prepareShare(order, version);
     if (order.quoteAmount != null)
-      fact('报价', order.distanceKm + ' 公里 · ' + money(order.quoteAmount));
+      fact('报价', order.distanceKm + ' 公里　' + money(order.quoteAmount));
     if (order.billId) {
-      fact('实际行程', order.actualKm + ' 公里 · ' + order.actualMinutes + ' 分钟');
+      fact('实际行程', order.actualKm + ' 公里　' + order.actualMinutes + ' 分钟');
       fact('最终账单', money(order.billAmount));
       fact('账单编号', order.billId);
     } else if (order.quoteAmount == null && order.status !== 'CANCELLED') {
@@ -316,7 +316,7 @@ async function load() {
     list.append(...result.items.map(renderRow));
     next = result.nextBeforeId;
     $('historyInfo').textContent = list.childElementCount
-      ? '已显示 ' + list.childElementCount + ' 条' + (next ? '' : ' · 已全部加载')
+      ? '已显示 ' + list.childElementCount + ' 条' + (next ? '' : '，已全部加载')
       : '没有符合条件的订单';
     if (next) {
       more.textContent = '加载更多';
@@ -381,13 +381,13 @@ async function setup() {
   await ui.identity(user);
   const title = { ADMIN: '订单管理', DRIVER: '行程记录', PASSENGER: '我的订单' }[role];
   $('historyTitle').textContent = title;
-  document.title = title + ' · 行间';
+  document.title = title + ' - 行间';
   $('historyRefresh').onclick = search;
   $('driverToday').hidden = user.role !== 'DRIVER';
   if (user.role === 'ADMIN') {
     $('passengerFilter').hidden = false;
     $('historyPassenger').disabled = false;
-    $('historyRange').textContent='全部历史订单 · 按下单时间倒序 · 北京时间';
+    $('historyRange').textContent='全部历史订单，按下单时间从新到旧排列（北京时间）';
     for (const name of ['contactFilter','partyFilter']) {
       $(name).hidden=false;
       $(name).querySelector('input').disabled=false;

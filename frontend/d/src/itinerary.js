@@ -75,7 +75,7 @@ export async function itinerary(explanation) {
     )
   })
   text('本单列示结算车费。支付和退款以交易记录为准。', 40, 739, 11, muted)
-  text('课程演示 · 不作为发票或收款凭证', 40, 763, 11, muted)
+  text('仅供课程演示，不能作为发票或收款凭证', 40, 763, 11, muted)
   const image = await pdf.embedPng(sheet.toDataURL('image/png'))
   page.drawImage(image, { x: 0, y: 0, width, height })
   pdf.setTitle('网约车电子行程单')

@@ -4,6 +4,8 @@ import { resolve } from 'node:path'
 
 // 一体化入口使用 Spring 静态财务页。此处只替换网络和公共表格，使用真实模板、表单与交互。
 const html = readFileSync(resolve('../../backend/src/main/resources/static/finance.html'), 'utf8')
+const scripts = ['finance-admin.js','finance.js'].map(name =>
+  readFileSync(resolve('../../backend/src/main/resources/static',name),'utf8')).join('\n')
 const get = (id) => document.getElementById(id)
 
 function table(id, columns, rows) {
@@ -16,13 +18,22 @@ function table(id, columns, rows) {
 }
 
 async function open(role, handler) {
+  history.replaceState(null,'','/finance.html')
   document.documentElement.innerHTML = html
+  vi.stubGlobal('scrollTo',vi.fn())
+  const dialog = get('moneyDialog')
+  dialog.showModal = () => { dialog.open = true }
+  dialog.close = () => { dialog.open = false; dialog.onclose?.() }
   const api = vi.fn(async (path, method, data) => {
     if (path === '/auth/me') return { role }
     if (path === '/finance/summary') return { income: 18, refunded: 0 }
     if (path.startsWith('/finance/ledger?')) return { items: [], total: 0, page: 1, size: 12 }
-    if (path.startsWith('/finance/reports/daily?'))
-      return [{ incomeFen: 1800, refundedFen: 300, paymentCount: 1 }]
+    if (path.startsWith('/finance/splits?')) return { items: [], total: 0, page: 1, size: 6 }
+    if (path === '/finance/overview') {
+      const today = { paid:18, refunded:3, platform_net:3, driver_net:12, payment_count:1, refund_count:1 }
+      return { today, total:today, daily:[{...today,date:'2026-12-20'}], cities:[], orders:[],
+        pending:{payments:{total:0},refunds:{total:1},withdrawals:{total:1}} }
+    }
     return handler(path, method, data)
   })
   const notice = vi.fn()
@@ -30,8 +41,10 @@ async function open(role, handler) {
     api, notice, requestKey: () => 'req', token: 'test', mode: Promise.resolve(true),
     identity: vi.fn(), date: (s) => String(s), table, money: (n) => '¥' + Number(n).toFixed(2),
   })
-  await import('../../../backend/src/main/resources/static/finance.js')
-  await vi.waitFor(() => expect(get('withdrawalPages').textContent).toContain('共'))
+  // 两份经典脚本共享同一个页面作用域，测试时仅执行仓库中的脚本。
+  new Function(scripts)()
+  await vi.waitFor(() => expect(get('balance').children.length).toBeGreaterThan(0))
+  if (role === 'DRIVER') await vi.waitFor(() => expect(get('withdrawalPages').textContent).toContain('共'))
   return { api, notice }
 }
 
@@ -57,21 +70,30 @@ test('管理员在待处理对账行核对退款，提现驳回要求填写意�
     throw Error(path)
   })
   expect(get('ledgerPanel').hidden).toBe(true)
-  expect(get('balance').textContent).toContain('¥15.00')
-  expect(get('reconcileRows').textContent).toContain('退款待处理')
-  expect(api.mock.calls.some(([url]) => url.includes('withdrawals?status=PENDING'))).toBe(true)
-  for (const [id, source, expected] of [
-    ['reviewForm', 'withdrawalList', 'withdrawal-1'],
-    ['refundReview', 'reconcileRows', 'refund-5'],
+  expect(get('balance').textContent).toContain('平台净收入¥3.00')
+  expect(get('balance').textContent).toContain('司机净收入¥12.00')
+  expect(get('taskCount').textContent).toBe('2')
+  expect(get('moneyAdmin').querySelector('input[type=password]')).toBeNull()
+  for (const [id, source, expected, tab] of [
+    ['reviewForm', 'withdrawalList', 'withdrawal-1','withdrawalPanel'],
+    ['refundReview', 'reconcileRows', 'refund-5','reconciliation'],
   ]) {
-    const form = get(id)
-    form.scrollIntoView = vi.fn()
+    get('moneyNav').querySelector('[href="#' + tab + '"]').click()
+    await vi.waitFor(() => expect(get(source).querySelector('button')).toBeTruthy())
     get(source).querySelector('button').click()
+    const form = get(id)
+    expect(get('moneyDialog').open).toBe(true)
+    expect(form.elements.id.readOnly).toBe(true)
     expect(form.elements.id.value).toBe(expected)
+    expect(form.elements.approved.value).toBe('')
     form.elements.approved.value = '拒绝'
     form.elements.approved.dispatchEvent(new Event('change'))
     expect(form.elements.reason.required).toBe(true)
+    get('closeMoney').click()
+    expect(get(id)).toBeNull()
   }
+  expect(get('reconcileRows').textContent).toContain('退款待处理')
+  expect(api.mock.calls.some(([url]) => url.includes('withdrawals?status=PENDING'))).toBe(true)
 })
 
 test('司机页预留待退款余额，能翻页查看驳回时间与原因', async () => {

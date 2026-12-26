@@ -1,7 +1,37 @@
 import assert from 'node:assert/strict'
 
 // 使用 browser-accounts 的内存库和分离的角色会话，避免将联调资料写入共享数据库。
-export async function verifyDesk({admin,rider,url,shot}) {
+export async function verifyDesk({admin,rider,driver,url,shot}) {
+  if(process.argv.includes('--guide-tour')){
+    for(const [p,role,count] of [[rider,'乘客',5],[driver,'司机',5],[admin,'管理员',6]]){
+      const origin=p.url()
+      await p.goto(url+'/guides.html')
+      await p.locator('#handbook h2').filter({hasText:role}).waitFor()
+      assert.equal(await p.locator('#lessons summary').count(),18)
+      assert.equal(await p.locator('.walk-nav button').count(),count)
+      await p.locator('#topics button').nth(1).click()
+      await p.waitForFunction(()=>document.querySelector('#resultNote').textContent==='')
+      assert.ok(await p.locator('#lessons summary').count()<18)
+      await p.click('#resetGuide')
+      await p.waitForSelector('#resetGuide',{state:'hidden'})
+      assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+      await shot(p,'guide-'+role)
+      await p.click('.walk-detail a')
+      for(let i=1;i<=count;i++){
+        await p.locator('#rideTour strong').filter({hasText:i+' / '+count}).waitFor()
+        await p.locator('.tour-target').waitFor({timeout:9000})
+        if(i===1)await shot(p,'guide-step-'+role)
+        await p.click('#rideTour button:last-child')
+      }
+      await p.getByText('已看完全部步骤',{exact:true}).waitFor()
+      await p.click('.walk-detail a')
+      await p.click('#rideTour button:first-child')
+      assert.equal(await p.locator('#rideTour,.tour-target').count(),0)
+      await p.goto(origin)
+      await p.waitForSelector('#appHeader #logout')
+      console.log('PASS '+role+'指南、分类、逐步引导、完成及退出')
+    }
+  }
   const wait = (p,selector,hasText) => p.locator(selector).filter({hasText}).first().waitFor()
   await admin.goto(url+'/operations.html')
   await admin.waitForSelector('#metrics .metric')

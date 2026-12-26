@@ -55,6 +55,6 @@ export function stopLabel(place: PlaceItem) {
   const name = place.name.trim();
   const address = place.address?.trim();
   if (!address || name.includes(address)) return name;
-  const full = address.includes(name) ? address : name + ' · ' + address;
+  const full = address.includes(name) ? address : name + '　' + address;
   return Array.from(full).slice(0, 120).join('');
 }

@@ -71,10 +71,10 @@ function dates({ schedule }) {
     <p v-else-if="baseline" class="meta">以版本 {{ baseline.rate.ruleVersion }} 为基准，可跨页选择对比版本。</p>
     <ul>
       <li v-for="item in result.items" :key="item.rate.id">
-        <strong>版本 {{ item.rate.ruleVersion }} · {{ states[item.state] }}</strong>
+        <strong>版本 {{ item.rate.ruleVersion }}　{{ states[item.state] }}</strong>
         <small v-if="item.effectiveAt">设定生效时间 {{ new Date(item.effectiveAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }) }}</small>
-        <small>起步 {{ money(item.rate.baseFen) }} · 含 {{ item.rate.includedMeters }} 米 · 每公里
-          {{ money(item.rate.perKmFen) }} · 每分钟 {{ money(item.rate.perMinuteFen) }}</small>
+        <small>起步 {{ money(item.rate.baseFen) }}　含 {{ item.rate.includedMeters }} 米　每公里
+          {{ money(item.rate.perKmFen) }}　每分钟 {{ money(item.rate.perMinuteFen) }}</small>
         <div class="actions">
           <button class="text" :disabled="loading || baseline?.rate.id === item.rate.id"
             @click="baseline = item; target = null">设为基准</button>

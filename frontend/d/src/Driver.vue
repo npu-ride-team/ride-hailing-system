@@ -142,7 +142,7 @@ function newWithdrawal() {
         </section>
         <section v-show="panel === 'withdraw'">
           <h3>提现</h3>
-          <p>收款账户 · {{ wallet?.accountLabel || '请先绑定' }}</p>
+          <p>收款账户　{{ wallet?.accountLabel || '请先绑定' }}</p>
           <form @submit.prevent="run(withdraw, '提现申请已受理，请查看审核状态')">
             <label>金额（元）<input v-model="amount" inputmode="decimal" placeholder="0.00" required /></label>
             <label>二次验证密码<input type="password" v-model="paymentPassword" autocomplete="current-password" required /></label>
@@ -154,7 +154,7 @@ function newWithdrawal() {
         </section>
         <section class="withdrawals">
           <h2><LineIcon name="clock" />提现记录</h2>
-          <small>全部日期 · 按申请时间倒序</small>
+          <small>全部日期，按申请时间倒序</small>
           <WithdrawalList v-if="wallet" ref="history" :client="client" :busy="busy" @loaded="hasWithdrawals = $event" />
         </section>
       </div>
@@ -185,8 +185,8 @@ function newWithdrawal() {
         <li v-for="row in ledger.items" :key="row.kind + row.referenceId">
           <span class="flow-icon" :class="entryIcon(row.kind)"><LineIcon :name="entryIcon(row.kind)" /></span>
           <div>
-            <b><span>{{ money(row.deltaFen) }}</span> · {{ ledgerLabel(row.kind) }}</b>
-            <small>{{ row.createdAt ? clock.format(new Date(row.createdAt)) : '' }} · {{ row.referenceId }}</small>
+            <b><span>{{ money(row.deltaFen) }}</span>　{{ ledgerLabel(row.kind) }}</b>
+            <small>{{ row.createdAt ? clock.format(new Date(row.createdAt)) : '' }}　{{ row.referenceId }}</small>
           </div>
         </li>
       </ul>

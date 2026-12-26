@@ -3,9 +3,14 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { buildHorse } from './assistant/build.mjs'
 
+import { checkSeparators } from '../tools/quality/check-separators.mjs'
+
+checkSeparators()
 const frontend = dirname(fileURLToPath(import.meta.url))
 const target = resolve(frontend, '../backend/target')
+await buildHorse(true)
 const apps = { passenger: 'passenger', driver: 'driver', admin: 'admin', funds: 'd' }
 for (const [name, folder] of Object.entries(apps)) {
   const cwd = join(frontend, folder)

@@ -5,7 +5,10 @@ import { LineChart, BarChart } from 'echarts/charts'
 import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
 import { SVGRenderer } from 'echarts/renderers'
 
-const props = defineProps({ days: { type: Array, required: true } })
+const props = defineProps({
+  days: { type: Array, required: true },
+  labels: { type: Array, default: () => ['收入','退款','净收入'] },
+})
 const host = ref()
 let chart, observer
 function render() {
@@ -15,7 +18,7 @@ function render() {
     color: ['#c94c36', '#d89d50', '#28695e'],
     tooltip: { trigger: 'axis', renderMode: 'richText', confine: true },
     grid: { left: 55, right: 20, top: 50, bottom: 40 },
-    legend: { top: 0, itemGap: 22, data: ['收入', '退款', '净收入'] },
+    legend: { top: 0, itemGap: 10, itemWidth: 14, data: props.labels.slice(0, 3) },
     xAxis: {
       type: 'category',
       data: days.map((d) => d.date.slice(5)),
@@ -30,21 +33,21 @@ function render() {
     },
     series: [
       {
-        name: '收入',
+        name: props.labels[0],
         type: 'bar',
         barMaxWidth: 30,
         itemStyle: { borderRadius: [4, 4, 0, 0] },
         data: days.map((d) => d.incomeFen / 100),
       },
       {
-        name: '退款',
+        name: props.labels[1],
         type: 'bar',
         barMaxWidth: 30,
         itemStyle: { borderRadius: [4, 4, 0, 0] },
         data: days.map((d) => d.refundedFen / 100),
       },
       {
-        name: '净收入',
+        name: props.labels[2],
         type: 'line',
         symbolSize: 7,
         data: days.map((d) => (d.incomeFen - d.refundedFen) / 100),
@@ -66,7 +69,7 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <div ref="host" class="trend" role="img" aria-label="收入、退款和净收入趋势，数据见下表"></div>
+  <div ref="host" class="trend" role="img" :aria-label="labels[0]+'、'+labels[1]+'和'+labels[2]+'趋势，数据见下表'"></div>
 </template>
 <style scoped>
 .trend {

@@ -9,7 +9,7 @@ const ui = (() => {
   if (header) {
     const css = document.createElement('link');
     css.rel = 'stylesheet';
-    css.href = '/portal.css';
+    css.href = '/portal.css?v=nav-avatar1';
     document.head.append(css);
   }
   const destinations = {
@@ -260,7 +260,97 @@ const ui = (() => {
     }, { once: true });
     queueMicrotask(check);
   }
-  async function identity(user) {
+  // 头像接口要求登录。资料卡与导航共用同一份图片，旧请求不能覆盖新头像。
+  let avatarVersion = 0, avatarKey, avatarUrl;
+  async function refreshAvatar(profile) {
+    const version = ++avatarVersion;
+    const current = () => version === avatarVersion && token === sessionStorage.getItem('ride.token');
+    const info = profile || await api('/identity');
+    if (!current()) return;
+    const id = info.avatarId;
+    let next = avatarUrl;
+    if (!id) next = null;
+    else if (id !== avatarKey || !next) {
+      const response = await fetch('/api/identity/avatars/' + encodeURIComponent(id), {
+        headers: { Authorization: 'Bearer ' + token }, signal: AbortSignal.timeout(10000),
+      });
+      if (!response.ok) throw Error('无法加载头像');
+      const blob = await response.blob();
+      if (!current()) return;
+      next = URL.createObjectURL(blob);
+    }
+    for (const image of [get('navAvatar'), get('avatar')]) {
+      if (!image) continue;
+      if (next) image.src = next;
+      else image.removeAttribute('src');
+      image.hidden = !next;
+    }
+    if (avatarUrl && avatarUrl !== next) URL.revokeObjectURL(avatarUrl);
+    avatarKey = id;
+    avatarUrl = next;
+  }
+  window.addEventListener('pagehide', e => {
+    if (!e.persisted && avatarUrl) URL.revokeObjectURL(avatarUrl);
+  });
+
+  function icon(path) {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns,'svg');
+    svg.setAttribute('viewBox','0 0 24 24');
+    svg.setAttribute('aria-hidden','true');
+    const shape = document.createElementNS(ns,'path');
+    shape.setAttribute('d',path);
+    svg.append(shape);
+    return svg;
+  }
+  function accountControl() {
+    const button = create('button');
+    button.type = 'button';
+    button.id = 'identity';
+    const portrait = create('span');
+    portrait.className = 'portrait';
+    portrait.setAttribute('aria-hidden','true');
+    const photo = create('img');
+    photo.id = 'navAvatar';
+    photo.alt = '';
+    photo.hidden = true;
+    photo.onerror = () => { photo.hidden = true; avatarKey = null; };
+    portrait.append(photo);
+    const name = create('span');
+    name.id = 'navName';
+    const role = create('span');
+    role.id = 'navRole';
+    button.append(portrait, name, role, icon('M6 9l6 6 6-6'));
+    const panel = create('div');
+    panel.id = 'profilePanel';
+    panel.popover = 'auto';
+    button.popoverTargetElement = panel;
+    button.setAttribute('aria-controls', panel.id);
+    button.setAttribute('aria-expanded', 'false');
+    const title = create('strong');
+    title.id = 'profileTitle';
+    panel.append(title);
+    for (const [hash, label] of [['profileForm','编辑个人资料'],['passwordForm','修改密码'],['phoneForm','管理手机号']]) {
+      const link = create('a',label);
+      link.href = '/account.html#' + hash;
+      link.onclick = () => panel.hidePopover();
+      panel.append(link);
+    }
+    function position() {
+      const bounds = button.getBoundingClientRect();
+      panel.style.top = bounds.bottom + 8 + 'px';
+      panel.style.right = Math.max(12,innerWidth - bounds.right) + 'px';
+    }
+    panel.addEventListener('beforetoggle', e => {
+      const open = e.newState === 'open';
+      button.setAttribute('aria-expanded', String(open));
+      if (open) position();
+    });
+    window.addEventListener('resize', () => { if (panel.matches(':popover-open')) position(); });
+    window.addEventListener('scroll', () => panel.hidePopover(), {passive:true});
+    return [button,panel];
+  }
+  async function identity(user, profileData) {
     if (!user || !Object.hasOwn(roles, user.role)) {
       endSession('expired');
       return;
@@ -287,9 +377,7 @@ const ui = (() => {
       }
       const profile = create('div');
       profile.className = 'profile';
-      const name = create('span');
-      name.id = 'identity';
-      name.append(create('span'));
+      const [name,panel] = accountControl();
       const logout = create('button', '退出登录');
       logout.className = 'plain';
       logout.id = 'logout';
@@ -302,15 +390,22 @@ const ui = (() => {
           if (e.name !== 'AbortError') endSession('offline');
         }
       };
-      profile.append(name);
-      const mail = create('a','消息');
+      const mail = create('a');
+      const unread = create('span');
+      unread.className = 'unread';
+      unread.hidden = true;
+      mail.append(icon('M18 9a6 6 0 0 0-12 0c0 5-2 6-2 8h16c0-2-2-3-2-8M10 20q2 3 4 0M12 2v1'), create('span','消息'), unread);
+      mail.title = '消息中心';
       mail.href='/inbox.html';
       mail.className='settings';
       mail.id='messageBadge';
       mail.setAttribute('aria-live','polite');
       profile.append(mail);
       if (user.role !== 'ADMIN') {
-        const guide=create('a','指南');
+        const guide=create('a');
+        guide.title = '使用指南';
+        guide.setAttribute('aria-label','使用指南');
+        guide.append(icon('M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14'));
         guide.href='/guides.html';
         guide.className='settings';
         profile.append(guide);
@@ -321,7 +416,10 @@ const ui = (() => {
         polling=true;
         try {
           const data=await api('/inbox?unread=true&size=1');
-          mail.textContent=data.unread?'消息 '+data.unread:'消息';
+          const count = Number(data.unread) || 0;
+          unread.hidden = !count;
+          unread.textContent = count ? (count > 99 ? '99+' : String(count)) : '';
+          mail.setAttribute('aria-label', count ? '消息，未读 ' + count + ' 条' : '消息');
           const item=data.items[0];
           if (item && item.id!==last && !location.pathname.endsWith('inbox.html')) {
             const banner=get('mailAlert') || create('a');
@@ -358,9 +456,22 @@ const ui = (() => {
         settings.className = 'settings';
         profile.append(settings);
       }
-      profile.append(logout);
+      logout.title = '退出登录';
+      logout.setAttribute('aria-label','退出登录');
+      logout.replaceChildren(icon('M10 4H4v16h6M9 12h12m-5-5 5 5-5 5'));
+      profile.append(name, panel, logout);
       bar.append(brand, nav, profile);
       header.append(bar);
+      const help = bar.querySelector('a[href="/guides.html"]');
+      const seenGuide = 'ride.guide.seen.' + user.role + '.' + user.id;
+      try {
+        if (location.pathname === '/guides.html') localStorage.setItem(seenGuide,'1');
+        else if (help && !localStorage.getItem(seenGuide)) {
+          help.classList.add('guide-intro');
+          help.title = '第一次使用？点这里跟着步骤操作';
+        }
+      } catch { /* 浏览器未开放本地存储，仍保留入口 */ }
+      window.dispatchEvent(new Event('ride:header-ready'));
       if (integrated && user.role === 'DRIVER' && !location.pathname.startsWith('/driver/'))
         watchOffers();
       new ResizeObserver(() => {
@@ -371,11 +482,18 @@ const ui = (() => {
     }
     const name = get('identity');
     const label = user.nickname || user.username;
-    name.firstChild.textContent = label + ' · ' + roles[user.role];
-    name.title = user.username + ' · ' + roles[user.role];
-    name.dataset.initial = Array.from(label)[0]?.toUpperCase() || '';
+    get('navName').textContent = label;
+    get('navRole').textContent = roles[user.role];
+    get('profileTitle').textContent = user.username;
+    name.setAttribute('aria-label',label + '，' + roles[user.role] + '，账号菜单');
+    name.querySelector('.portrait').dataset.initial = Array.from(label)[0]?.toUpperCase() || '';
+    refreshAvatar(profileData).catch(() => { /* 头像暂不可用时仍可使用导航 */ });
     header.hidden = false;
     get('workspace').hidden = false;
+    const tourStep = new URLSearchParams(location.search).get('guideStep');
+    if (tourStep && !document.getElementById('rideTour')) {
+      import('/guide-walk.js').then(m => m.visit(user, tourStep)).catch(() => notice('引导加载失败，请返回指南重试。', true));
+    }
   }
   function notice(message, error = false) {
     const host = get('notice');
@@ -432,6 +550,7 @@ const ui = (() => {
     mode,
     token,
     identity,
+    refreshAvatar,
     enter,
     endSession,
     roles,
@@ -440,5 +559,10 @@ const ui = (() => {
     money,
     date,
     requestKey,
+    displayStop(value) { return (value ?? '').replace(/ \u00b7 /g, '　'); },
   };
 })();
+
+// 与业务路由独立，助手模块加载失败不会影响下单或支付。
+import('/tang/start.js').then(m => m.mount(ui, true))
+  .catch(() => console.warn('唐小天暂时无法加载。'));

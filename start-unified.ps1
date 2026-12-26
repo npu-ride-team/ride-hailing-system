@@ -67,6 +67,11 @@ try {
                 if ($LASTEXITCODE) { throw "npm ci failed in $folder" }
             }
         }
+        if (-not (Test-Path "$root/frontend/assistant/node_modules/three/package.json")) {
+            if ($Offline) { throw 'Install dependencies in frontend/assistant first.' }
+            & npm.cmd ci --prefix "$root/frontend/assistant" --ignore-scripts
+            if ($LASTEXITCODE) { throw 'Cannot install assistant dependencies.' }
+        }
         $env:DB_URL = 'jdbc:h2:mem:unified_tests;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1'
         $env:RIDE_ADMIN_USERNAME = 'admin'
         $env:RIDE_ADMIN_PASSWORD = [guid]::NewGuid().ToString('N')

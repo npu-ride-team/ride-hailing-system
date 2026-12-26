@@ -16,7 +16,7 @@ public class PortalController {
     @GetMapping("/api/ui/manifest")
     @ResponseBody
     public Map<String, Boolean> manifest() {
-        return Map.of("integrated", integrated);
+        return Map.of("integrated", integrated, "tangDesk", true);
     }
 
     @GetMapping({"/passenger", "/passenger/", "/passenger/track/{id:[0-9]+}"})

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { displayStop } from '@rh/tokens';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { amapConfigured, MapCanvas } from '@rh/map';
@@ -29,8 +30,8 @@ const routeLoading = ref(false);
 const driverNote = computed(() => {
   const d = workbench.eligibility;
   if (!d) return '';
-  if (d.disabled) return '运营已暂停' + (d.disabledReason ? ' · ' + d.disabledReason : '');
-  if (d.reviewState === 'REJECTED') return '审核未通过 · ' + (d.feedback || '请修改资料后重新提交');
+  if (d.disabled) return '运营已暂停' + (d.disabledReason ? '　' + d.disabledReason : '');
+  if (d.reviewState === 'REJECTED') return '审核未通过，' + (d.feedback || '请修改资料后重新提交');
   if (d.reviewState === 'EXPIRED') return '驾驶证已到期，请更新证件';
   if (d.reviewState === 'PENDING') return '证件已提交，等待管理员审核';
   if (!d.approved) return '请先提交驾驶资质与车辆资料';
@@ -38,7 +39,7 @@ const driverNote = computed(() => {
   if (d.vehicleProblem) return '车辆档案与绑定信息不符或已归档，请联系管理员核对';
   if (!d.eligible) return '审核已通过，请联系管理员绑定车辆';
   const extra = d.additionalServiceTypes?.map(t => serviceTypeLabels[t]).join('、');
-  return [d.plateNo, serviceTypeLabels[d.vehicleType || ''], extra && '兼接' + extra].filter(Boolean).join(' · ');
+  return [d.plateNo, serviceTypeLabels[d.vehicleType || ''], extra && '兼接' + extra].filter(Boolean).join('　');
 });
 const showBackground = ref(false);
 const cities = ref<CityView[]>([]);
@@ -59,7 +60,7 @@ const backgroundLabel = computed(() => {
   if (workbench.pendingCount) return [
     unsettled.value && `${unsettled.value} 单待发起收款`,
     waiting && `${waiting} 单待乘客支付`,
-  ].filter(Boolean).join(' · ');
+  ].filter(Boolean).join('　');
   const done = visibleBills.value.filter((o) => o.status === 8).length;
   return done > 0 ? `${done} 单已完成` : '';
 });
@@ -77,7 +78,7 @@ const markers = computed(() => {
       id: 'self',
       lng: position.current.lng,
       lat: position.current.lat,
-      label: '我的位置',
+      label: position.simulation?.active ? '模拟车辆' : '我的位置',
       kind: 'driver',
     },
   ] : [];
@@ -153,7 +154,7 @@ let routeVersion = 0;
 async function loadRoute() {
   const version = ++routeVersion;
   const target = targetPoint.value;
-  if (!target || !position.current || !amapConfigured()) {
+  if (position.simulation?.active || !target || !position.current || !amapConfigured()) {
     routeLoading.value = false;
     polyline.value = [];
     return;
@@ -202,7 +203,8 @@ async function onPrimary() {
       :center="position.current ? [position.current.lng, position.current.lat] : targetPoint ? [targetPoint.lng, targetPoint.lat] : undefined"
       :zoom="15"
       :markers="markers"
-      :polyline="polyline"
+      :polyline="position.simulation?.active ? position.simulation.line : polyline"
+      :overview="position.simulation?.active ? 'plan' : undefined"
       :fit-view="markers.length > 1"
     />
     <div v-else class="map inactive-map">
@@ -226,7 +228,7 @@ async function onPrimary() {
           <img src="../../../../d/src/brand/car.webp" alt="" width="110" />
         </div>
         <div v-if="workbench.statistics" class="row daily">
-          <span>接单 {{ workbench.statistics.todayOrderCount }} · 取消 {{ workbench.statistics.cancelledCount }}</span>
+          <span>接单 {{ workbench.statistics.todayOrderCount }}　取消 {{ workbench.statistics.cancelledCount }}</span>
           <span>今日收入 ¥{{ (workbench.statistics.todayIncomeFen / 100).toFixed(2) }}</span>
         </div>
         <div v-if="workbench.statistics" class="row daily">
@@ -264,7 +266,7 @@ async function onPrimary() {
       </p>
       <section class="dock" :class="{ 'dock--active': !!workbench.order }">
         <template v-if="workbench.phase === 'BOOT'">
-          <span role="status" class="muted">{{ workbench.lastError || '正在加载出车信息…' }}</span>
+          <span role="status" class="muted" :aria-busy="!workbench.lastError">{{ workbench.lastError || '正在加载出车信息…' }}</span>
           <RhButton v-if="workbench.lastError" :loading="workbench.loading" @click="workbench.refresh()">重新加载</RhButton>
         </template>
         <template v-else-if="workbench.phase === 'OFFLINE'">
@@ -302,8 +304,8 @@ async function onPrimary() {
             <a v-if="integrated" :href="'/journey.html?id=' + workbench.order.orderId">乘客资料与联系</a>
             <TripMeter v-if="workbench.order.status === 5" :key="workbench.order.orderId" :order-id="workbench.order.orderId" />
             <RhStops>
-              <template #origin>{{ workbench.order.originAddress || '上车点' }}</template>
-              <template #destination>{{ workbench.order.destAddress || '目的地' }}</template>
+              <template #origin>{{ displayStop(workbench.order.originAddress) || '上车点' }}</template>
+              <template #destination>{{ displayStop(workbench.order.destAddress) || '目的地' }}</template>
             </RhStops>
             <p v-if="workbench.order.status === 6 || workbench.order.status === 7" class="muted">已到达终点</p>
             <div v-else class="row">
@@ -324,7 +326,7 @@ async function onPrimary() {
               </li>
             </ol>
           </div>
-          <div class="order-tips">
+          <div v-if="!position.simulation || workbench.phase !== 'TRIP'" class="order-tips">
             <p class="block-title"><RhIcon name="shield" :size="15" /> {{ workbench.phase === 'TRIP' ? '行程提示' : '接驾提示' }}</p>
             <ul><li v-for="tip in orderTips" :key="tip">{{ tip }}</li></ul>
           </div>

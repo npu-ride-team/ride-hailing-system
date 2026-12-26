@@ -67,9 +67,30 @@ class WorkspaceFlowTest {
                 """,id,rider.id(),driver.id(),status);
     }
 
+    @Test void supportTicketsArePrivateAndOnlyAnAdministratorCanCloseThem() throws Exception {
+        order(89412,"PAID");
+        String url="/api/tang/tickets";
+        var question=Map.of("orderId","89412","text","请帮我核对账单");
+        call(other,post(url),question,404);
+        var id=call(rider,post(url),question,200).get("id").asLong();
+        String thread=url+"/"+id;
+        assertEquals(0,call(driver,get(url),null,200).size());
+        call(driver,get(thread),null,404);
+        call(other,post(thread),Map.of("text","越权"),404);
+        call(rider,post(thread),Map.of("text","已解决","close",true),403);
+        call(admin,post(thread),Map.of("text","已核对","close",true),200);
+        var result=call(rider,get(thread),null,200);
+        assertEquals("CLOSED",result.get("state").asText());
+        assertEquals(2,result.get("messages").size());
+        call(rider,post(thread),Map.of("rating",5),200);
+        call(rider,post(thread),Map.of("rating",4),409);
+        assertEquals(5,call(admin,get(thread),null,200).get("rating").asInt());
+        call(rider,post(url),Map.of("orderId","","text","咨询车型"),200);
+    }
+
     @Test void missingLoginReturnsUnauthorizedBeforeLookingUpPersonalOrAdminData() throws Exception {
         for (String path:List.of("/api/operations","/api/inbox","/api/places","/api/guides",
-                "/api/journeys/1","/api/orders/1/meter")) {
+                "/api/journeys/1","/api/orders/1/meter","/api/tang/tickets")) {
             mvc.perform(get(path)).andExpect(status().isUnauthorized())
                     .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
         }

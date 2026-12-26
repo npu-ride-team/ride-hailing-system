@@ -8,7 +8,7 @@
 | 24 [ArchUnit](https://www.archunit.org/userguide/html/000_Index.html) | [计价](../../services/pricing/src/quality/java/cn/npu/pricing/BoundariesTest.java)和[资金](../../services/payment/src/quality/java/cn/npu/payment/BoundariesTest.java)限制相互导入、跨域私有类依赖及核心计算层引用 HTTP 适配代码 |
 | 25 [jqwik](https://jqwik.net/docs/current/user-guide.html) | [属性测试](../../services/pricing/src/quality/java/cn/npu/pricing/FarePropertyTest.java)生成 1,500 组距离、时长和费率，检查总额、单调性及舍入 |
 | 26 [PIT](https://pitest.org/quickstart/maven/) | [单价边界用例](../../services/pricing/src/test/java/cn/npu/pricing/RoundingBoundaryTest.java)最初仅捕获 8/10 个变异。加入非 1 单价后检测出乘除替换，最终为 10/10。另测资金 `Ledger` 为 17/18，余下变异将正数判断改成非负判断，零金额已在同一条件中提前拒绝 |
-| 27 [CycloneDX](https://github.com/CycloneDX/cyclonedx-maven-plugin) · [OSV](https://google.github.io/osv.dev/post-v1-querybatch/) | 生成 `bom.json` 并[按公开组件坐标查询](../../deploy/d-services/check-osv.py)。计价从 17/51 降至 0/65，资金从 17/43 降至 0/58（匹配公告的组件数 / 本次扫描组件数）。结果在各自的 `osv.json` |
+| 27 [CycloneDX](https://github.com/CycloneDX/cyclonedx-maven-plugin)、[OSV](https://google.github.io/osv.dev/post-v1-querybatch/) | 生成 `bom.json` 并[按公开组件坐标查询](../../deploy/d-services/check-osv.py)。计价从 17/51 降至 0/65，资金从 17/43 降至 0/58（匹配公告的组件数 / 本次扫描组件数）。结果在各自的 `osv.json` |
 
 ## 复验
 

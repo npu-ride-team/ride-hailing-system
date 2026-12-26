@@ -3,6 +3,7 @@ package cn.npu.ride;
 import cn.npu.ride.AuthService.User;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.*;
@@ -16,10 +17,12 @@ import static cn.npu.ride.ApiError.require;
 public class FinanceQueries {
     private final JdbcTemplate db;
     private final AuthService auth;
+    private final FinanceRevenue revenue;
 
-    public FinanceQueries(JdbcTemplate db, AuthService auth) {
+    public FinanceQueries(JdbcTemplate db, AuthService auth, FinanceRevenue revenue) {
         this.db = db;
         this.auth = auth;
+        this.revenue = revenue;
     }
 
     static final String WITHDRAWAL = """
@@ -91,7 +94,130 @@ public class FinanceQueries {
         return page == null ? result.get("items") : result;
     }
 
-    // 不关联乘客余额以外的伪扣款。教学微信/支付宝只产生司机收入和退款扣回。
+    // 直接从待处理的业务单进入操作，避免前端拿一串 UUID 猜测对应的申请。
+    private static final Map<String,String> TASKS = Map.of(
+        "PAYMENT", """
+            SELECT p.id,p.order_id,p.passenger_id AS owner_id,p.amount,p.created_at,p.status,p.channel,
+                   COALESCE(t.display_name,u.nickname,CONCAT('乘客 #',p.passenger_id)) AS name,
+                   COALESCE(c.note,'请核实乘客是否已付款') AS note
+            FROM money_payments p LEFT JOIN money_payment_checks c ON c.payment_id=p.id
+            LEFT JOIN ride_parties t ON t.order_id=p.order_id AND t.party='PASSENGER'
+            LEFT JOIN ride_user_profiles u ON u.user_id=p.passenger_id
+            WHERE p.status IN ('PENDING','UNKNOWN')
+            """,
+        "REFUND", """
+            SELECT r.id,r.order_id,p.passenger_id AS owner_id,r.amount,r.created_at,r.status,
+                   COALESCE(t.display_name,u.nickname,CONCAT('乘客 #',p.passenger_id)) AS name,
+                   r.reason AS note,v.note AS review_note,p.driver_id
+            FROM money_refunds r JOIN money_payments p ON p.id=r.payment_id
+            LEFT JOIN money_refund_reviews v ON v.refund_id=r.id
+            LEFT JOIN ride_parties t ON t.order_id=r.order_id AND t.party='PASSENGER'
+            LEFT JOIN ride_user_profiles u ON u.user_id=p.passenger_id
+            WHERE r.status='PENDING'
+            """,
+        "WITHDRAWAL", """
+            SELECT w.id,w.owner_id,w.amount,w.created_at,w.status,
+                   COALESCE(u.nickname,CONCAT('司机 #',w.owner_id)) AS name,
+                   w.account_label AS note,v.expected_at
+            FROM money_withdrawals w LEFT JOIN money_withdrawal_reviews v ON v.withdrawal_id=w.id
+            LEFT JOIN ride_user_profiles u ON u.user_id=w.owner_id
+            WHERE w.status='PENDING'
+            """);
+
+    private Map<String,Object> tasks(String kind, int page, int size) {
+        require(TASKS.containsKey(kind),400,"请选择待办类型");
+        return page(TASKS.get(kind), "created_at,id", List.of(), page, size);
+    }
+
+    @GetMapping("/tasks")
+    public Object taskPage(@RequestHeader(value="Authorization",required=false) String bearer,
+                           @RequestParam String kind, @RequestParam(defaultValue="1") int page,
+                           @RequestParam(defaultValue="20") int size) {
+        AuthService.role(auth.user(bearer),"ADMIN");
+        return tasks(kind,page,size);
+    }
+
+    // 保留旧订单原有全额入账口径。已退款按实际完成的分账流水汇总，挂起申请单独显示。
+    private static final String SPLITS = """
+            SELECT p.order_id,o.city,f.vehicle_type,p.driver_id,
+                   COALESCE(t.display_name,u.nickname,CONCAT('司机 #',p.driver_id)) AS driver_name,
+                   i.created_at AS paid_at,p.amount,
+                   COALESCE(s.platform_rate,0) AS platform_rate,COALESCE(s.platform_amount,0) AS platform_amount,
+                   COALESCE(s.driver_amount,p.amount) AS driver_amount,
+                   COALESCE(r.refunded,0) AS refunded,COALESCE(r.pending_refund,0) AS pending_refund,
+                   COALESCE(r.platform_refund,0) AS platform_refund,COALESCE(r.driver_refund,0) AS driver_refund,
+                   COALESCE(s.platform_amount,0)-COALESCE(r.platform_refund,0) AS platform_net,
+                   COALESCE(s.driver_amount,p.amount)-COALESCE(r.driver_refund,0) AS driver_net
+                   %s
+            FROM money_payments p
+            JOIN ride_orders o ON o.id=p.order_id
+            JOIN fare_bills b ON b.id=p.bill_id
+            JOIN fare_rules f ON f.id=b.rule_id
+            JOIN money_ledger i ON i.owner_id=p.driver_id AND i.kind='INCOME' AND i.reference_id=p.id
+            LEFT JOIN ride_parties t ON t.order_id=p.order_id AND t.party='DRIVER'
+            LEFT JOIN ride_user_profiles u ON u.user_id=p.driver_id
+            LEFT JOIN money_payment_splits s ON s.payment_id=p.id
+            LEFT JOIN (
+                SELECT a.payment_id,
+                       SUM(CASE WHEN a.status='SUCCESS' THEN a.amount ELSE 0 END) AS refunded,
+                       SUM(CASE WHEN a.status='PENDING' THEN a.amount ELSE 0 END) AS pending_refund,
+                       SUM(CASE WHEN a.status='SUCCESS' THEN COALESCE(x.platform_amount,0) ELSE 0 END) AS platform_refund,
+                       SUM(CASE WHEN a.status='SUCCESS' THEN COALESCE(x.driver_amount,a.amount) ELSE 0 END) AS driver_refund
+                FROM money_refunds a LEFT JOIN money_refund_splits x ON x.refund_id=a.id
+                WHERE a.status IN ('PENDING','SUCCESS') GROUP BY a.payment_id
+            ) r ON r.payment_id=p.id
+            %s
+            WHERE p.status='SUCCESS'
+            """;
+
+    @GetMapping("/splits")
+    public Object splits(@RequestHeader(value="Authorization",required=false) String bearer,
+                         @RequestParam(required=false) Long orderId, @RequestParam(required=false) String city,
+                         @RequestParam(defaultValue="1") int page, @RequestParam(defaultValue="20") int size) {
+        return splitPage(auth.user(bearer),orderId,city,page,size);
+    }
+
+    private Map<String,Object> splitPage(User user, Long orderId, String city, int page, int size) {
+        boolean admin = "ADMIN".equals(user.role());
+        require(admin || "DRIVER".equals(user.role()),403,"无权查看订单分账");
+        String sql = admin ? SPLITS.formatted("""
+                ,p.id AS payment_id,p.passenger_id,p.channel,
+                COALESCE(a.display_name,h.nickname,CONCAT('乘客 #',p.passenger_id)) AS passenger_name
+                ""","""
+                LEFT JOIN ride_parties a ON a.order_id=p.order_id AND a.party='PASSENGER'
+                LEFT JOIN ride_user_profiles h ON h.user_id=p.passenger_id
+                """) : SPLITS.formatted("","");
+        var params = new ArrayList<>();
+        if (!admin) {
+            sql += " AND p.driver_id=?";
+            params.add(user.id());
+        }
+        if (orderId != null) {
+            require(orderId > 0,400,"订单号无效");
+            sql += " AND p.order_id=?";
+            params.add(orderId);
+        }
+        if (city != null && !city.isBlank()) {
+            require(city.length() <= 40,400,"城市名称过长");
+            sql += " AND o.city=?";
+            params.add(city.strip());
+        }
+        return page(sql,"i.created_at DESC,i.id DESC",params,page,size);
+    }
+
+    @GetMapping("/overview")
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public Object overview(@RequestHeader(value="Authorization",required=false) String bearer) {
+        User admin = auth.user(bearer);
+        AuthService.role(admin,"ADMIN");
+        var result = revenue.overview();
+        result.put("orders",splitPage(admin,null,null,1,8).get("items"));
+        result.put("pending", Map.of("payments",tasks("PAYMENT",1,8),
+                "refunds",tasks("REFUND",1,8),"withdrawals",tasks("WITHDRAWAL",1,8)));
+        return result;
+    }
+
+    // 乘客支付全款，司机只入账分成，各自按对应金额对账。
     private static final String PAYMENTS = """
             SELECT 'PAYMENT' AS kind, p.id AS ref_id,p.order_id,p.driver_id AS owner_id,
                 p.amount,p.status,p.created_at,c.attempts,c.last_checked,c.note,
@@ -101,15 +227,22 @@ public class FinanceQueries {
                   WHEN p.status='SUCCESS' AND (o.status<>'PAID' OR o.amount<>p.amount OR b.amount<>p.amount
                        OR b.order_id<>p.order_id OR o.driver_id<>p.driver_id OR o.passenger_id<>p.passenger_id)
                        THEN '订单、账单或支付不一致'
-                  WHEN p.status='SUCCESS' AND (i.id IS NULL OR i.delta<>p.amount) THEN '收入流水不符'
+                  WHEN p.status='SUCCESS' AND (
+                       (a.order_id IS NOT NULL AND s.payment_id IS NULL)
+                       OR s.platform_rate<>COALESCE(a.platform_rate,0)
+                       OR s.driver_amount+s.platform_amount<>p.amount
+                       OR s.platform_amount<>ROUND(p.amount*s.platform_rate/100,2)) THEN '支付分账不符'
+                  WHEN p.status='SUCCESS' AND (i.id IS NULL OR i.delta<>COALESCE(s.driver_amount,p.amount)) THEN '收入流水不符'
                   WHEN p.status='SUCCESS' AND p.channel='BALANCE' AND (d.id IS NULL OR d.delta<>-p.amount)
                        THEN '余额扣款不符'
                   WHEN p.status='SUCCESS' AND (SELECT COUNT(*) FROM money_payments m
                        WHERE m.order_id=p.order_id AND m.status='SUCCESS')>1 THEN '订单重复支付'
-                  WHEN p.status<>'SUCCESS' AND (i.id IS NOT NULL OR d.id IS NOT NULL) THEN '未成功却已入账'
+                  WHEN p.status<>'SUCCESS' AND (i.id IS NOT NULL OR d.id IS NOT NULL OR s.payment_id IS NOT NULL) THEN '未成功却已入账'
                   ELSE NULL END AS issue
             FROM money_payments p JOIN ride_orders o ON o.id=p.order_id JOIN fare_bills b ON b.id=p.bill_id
             LEFT JOIN money_payment_checks c ON c.payment_id=p.id
+            LEFT JOIN money_order_splits a ON a.order_id=p.order_id
+            LEFT JOIN money_payment_splits s ON s.payment_id=p.id
             LEFT JOIN money_ledger i ON i.owner_id=p.driver_id AND i.kind='INCOME' AND i.reference_id=p.id
             LEFT JOIN money_ledger d ON d.owner_id=p.passenger_id AND d.kind='PAYMENT' AND d.reference_id=p.id
             """;
@@ -118,17 +251,28 @@ public class FinanceQueries {
                 r.amount,r.status,r.created_at,v.attempts,v.last_checked,v.note,
                 CASE
                   WHEN r.status='PENDING' THEN CASE WHEN v.escalated=TRUE THEN '退款超时' ELSE '退款待处理' END
-                  WHEN r.status<>'SUCCESS' AND (d.id IS NOT NULL OR c.id IS NOT NULL) THEN '退款未成功却已记账'
+                  WHEN r.status<>'SUCCESS' AND (d.id IS NOT NULL OR c.id IS NOT NULL OR x.refund_id IS NOT NULL) THEN '退款未成功却已记账'
                   WHEN r.status='SUCCESS' AND (p.status<>'SUCCESS' OR p.order_id<>r.order_id OR a.refund_id IS NULL)
                        THEN '退款与订单不符'
-                  WHEN r.status='SUCCESS' AND (d.id IS NULL OR d.delta<>-r.amount) THEN '司机扣回不符'
+                  WHEN r.status='SUCCESS' AND ((s.payment_id IS NOT NULL AND x.refund_id IS NULL)
+                       OR x.driver_amount+x.platform_amount<>r.amount
+                       OR sums.reversed<>ROUND(sums.refunded*COALESCE(s.platform_rate,0)/100,2)) THEN '退款分账不符'
+                  WHEN r.status='SUCCESS' AND (d.id IS NULL OR d.delta<>-COALESCE(x.driver_amount,r.amount)) THEN '司机扣回不符'
                   WHEN r.status='SUCCESS' AND p.channel='BALANCE' AND (c.id IS NULL OR c.delta<>r.amount)
                        THEN '乘客退款到账不符'
-                  WHEN (SELECT SUM(x.amount) FROM money_refunds x WHERE x.payment_id=p.id
-                       AND x.status IN ('PENDING','SUCCESS')) > p.amount THEN '退款超额'
+                  WHEN sums.occupied>p.amount THEN '退款超额'
                   ELSE NULL END AS issue
             FROM money_refunds r JOIN money_payments p ON p.id=r.payment_id
             LEFT JOIN money_refund_reviews v ON v.refund_id=r.id
+            LEFT JOIN money_payment_splits s ON s.payment_id=p.id
+            LEFT JOIN money_refund_splits x ON x.refund_id=r.id
+            LEFT JOIN (
+                SELECT m.payment_id,SUM(m.amount) AS occupied,
+                       SUM(CASE WHEN m.status='SUCCESS' THEN m.amount ELSE 0 END) AS refunded,
+                       SUM(CASE WHEN m.status='SUCCESS' THEN COALESCE(n.platform_amount,0) ELSE 0 END) AS reversed
+                FROM money_refunds m LEFT JOIN money_refund_splits n ON n.refund_id=m.id
+                WHERE m.status IN ('PENDING','SUCCESS') GROUP BY m.payment_id
+            ) sums ON sums.payment_id=p.id
             LEFT JOIN ride_refund_receipt a ON a.refund_id=r.id AND a.order_id=r.order_id
             LEFT JOIN money_ledger d ON d.owner_id=p.driver_id AND d.kind='REFUND_DEBIT' AND d.reference_id=r.id
             LEFT JOIN money_ledger c ON c.owner_id=p.passenger_id AND c.kind='REFUND_CREDIT' AND c.reference_id=r.id

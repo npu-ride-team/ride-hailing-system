@@ -26,7 +26,8 @@ let reporting = false;
 async function updateLocation() {
   const orderId = workbench.order?.orderId;
   const active = () => !unmounted && navigator.onLine && !document.hidden && Boolean(session.identity) && workbench.isOnline
-    && position.tracking && !workbench.actionPending && !workbench.lastError && workbench.order?.orderId === orderId;
+    && position.tracking && !position.simulation?.active && !workbench.actionPending && !workbench.lastError
+    && workbench.order?.orderId === orderId;
   if (reporting || !active()) return;
   reporting = true;
   try {
@@ -158,7 +159,7 @@ async function acceptOffer() {
       </template>
       <router-link v-else-if="$route.path !== '/workbench'" class="back" to="/workbench">返回工作台</router-link>
       <span v-else-if="position.located" class="source">
-        设备定位
+        {{ position.simulation?.active ? '模拟定位' : '设备定位' }}
       </span>
       <span class="phase">{{ statusText }}</span>
       <button class="sse" :class="{ connected: realtime.state === 'open' }" @click="router.push('/realtime')">

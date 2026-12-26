@@ -45,7 +45,7 @@ openDirectory('ADMIN', async () => {
     const labels = { BIND:'绑定', UNBIND:'解绑', EDIT:'修改', CREATE:'建档', ARCHIVE:'归档' };
     el('changes').replaceChildren();
     for (const row of rows) {
-      const title = node('strong', ui.date(row.created_at) + ' · ' + labels[row.action_type] + ' · 操作人 #' + row.actor_id);
+      const title = node('strong', ui.date(row.created_at) + '　' + labels[row.action_type] + '　操作人 #' + row.actor_id);
       el('changes').append(title, node('p', row.details));
     }
     if (!rows.length) el('changes').textContent = '暂无变更记录';

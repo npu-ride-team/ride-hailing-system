@@ -33,7 +33,7 @@ public class VehicleArchive {
             model = clean(model,60,"型号");
             color = clean(color,30,"车身颜色");
         }
-        String description() { return String.join(" · ", cityCode, vehicleType, brand, model, color); }
+        String description() { return String.join("　", cityCode, vehicleType, brand, model, color); }
     }
 
     public record Row(Vehicle vehicle, Long driverId, String username) {}

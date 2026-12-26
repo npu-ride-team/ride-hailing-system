@@ -9,7 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.sql.Timestamp;
-import java.time.Instant;
+import java.time.Clock;
 import java.util.*;
 
 import static cn.npu.ride.ApiError.require;
@@ -22,8 +22,13 @@ public class WorkspaceController {
     private final AuthService auth;
     private final Inbox inbox;
     private final ServiceAreas areas;
-    public WorkspaceController(JdbcTemplate db,AuthService auth,Inbox inbox,ServiceAreas areas) {
+    private final FinanceRevenue revenue;
+    private final Clock clock;
+    public WorkspaceController(JdbcTemplate db,AuthService auth,Inbox inbox,ServiceAreas areas,
+                               FinanceRevenue revenue, Clock clock) {
         this.db=db;this.auth=auth;this.inbox=inbox;this.areas=areas;
+        this.revenue=revenue;
+        this.clock=clock;
     }
 
     @GetMapping("/inbox")
@@ -115,19 +120,20 @@ public class WorkspaceController {
                            @RequestParam(defaultValue="0") int issuePage) {
         role(auth.user(a),"ADMIN");
         require(page>=0 && issuePage>=0 && page<100000 && issuePage<100000,400,"无效页码");
-        Instant now=Instant.now();
-        var from=Timestamp.from(Times.startOfDay(now.atZone(Times.ZONE).toLocalDate()));
+        var now=clock.instant();
+        var today=now.atZone(Times.ZONE).toLocalDate();
+        var from=Timestamp.from(Times.startOfDay(today));
         var end=Timestamp.from(now);
         var stats=db.queryForMap("""
                 SELECT COUNT(*) AS total,COALESCE(SUM(CASE WHEN status='CANCELLED' THEN 1 ELSE 0 END),0) AS cancelled
                 FROM ride_orders WHERE created_at>=? AND created_at<=?
                 """,from,end);
         stats.put("online",db.queryForObject("SELECT COUNT(*) FROM ride_users WHERE role='DRIVER' AND online=TRUE",Long.class));
-        stats.putAll(db.queryForMap("""
-                SELECT COALESCE(SUM(CASE WHEN kind='INCOME' THEN delta ELSE 0 END),0) AS gross,
-                       COALESCE(SUM(CASE WHEN kind='REFUND_DEBIT' THEN -delta ELSE 0 END),0) AS refunded
-                FROM money_ledger WHERE kind IN ('INCOME','REFUND_DEBIT') AND created_at>=? AND created_at<=?
-                """,from,end));
+        // 与资金报表共用入账日和分账口径，成交额包含司机及平台两部分。
+        var amounts=revenue.days(null,1,today).get(today);
+        stats.put("gross",amounts.paid());
+        stats.put("refunded",amounts.refunded());
+        stats.put("platform_net",amounts.platform().subtract(amounts.platformRefund()));
         var alerts=db.queryForList("""
                 SELECT id,status,origin_name,destination_name,updated_at FROM ride_orders
                 WHERE (status='WAITING' AND created_at<=?) OR

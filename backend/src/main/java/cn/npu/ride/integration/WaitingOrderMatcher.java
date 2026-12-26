@@ -3,7 +3,6 @@ package cn.npu.ride.integration;
 import cn.npu.ride.ApiError;
 import cn.npu.ride.OrderService;
 import com.rh.common.error.BizException;
-import com.rh.common.geo.GeoMath;
 import com.rh.dispatch.config.DispatchProperties;
 import com.rh.dispatch.domain.event.DriverAvailable;
 import com.rh.dispatch.domain.model.DriverWorkStatus;
@@ -52,8 +51,6 @@ public class WaitingOrderMatcher {
         this.orders = orders;
         this.bridge = bridge;
     }
-
-    private record Waiting(long id, double lng, double lat) {}
 
     // 先单独提交重试时间，避免“暂无司机”导致事务回滚、热点订单占满全部批次。
     @org.springframework.scheduling.annotation.Scheduled(fixedDelayString = "${rh.dispatch.recovery-scan-ms:5000}")
@@ -106,8 +103,8 @@ public class WaitingOrderMatcher {
         if (qualification == null || !qualification.approved() || !qualification.hasVehicle()) return;
 
         // 仅补派真实乘客的坐标订单，排除有效任务、主动拒单和仍在冷却的司机。
-        var candidates = db.query("""
-                SELECT o.id,o.origin_lng,o.origin_lat FROM ride_orders o
+        var candidates = db.queryForList("""
+                SELECT o.id FROM ride_orders o
                 JOIN fare_order_quotes f ON f.order_id=o.id JOIN fare_quotes q ON q.id=f.quote_id
                 JOIN fare_rules r ON r.id=q.rule_id JOIN fare_cities c ON c.code=r.city_code AND c.enabled=TRUE
                 JOIN ride_users p ON p.id=o.passenger_id
@@ -121,17 +118,12 @@ public class WaitingOrderMatcher {
                         AND t.active_flag=1)
                 ORDER BY o.id
                 """, Map.of("cities", state.operatingCityCodes(), "vehicles", qualification.serviceTypes(),
-                        "now", Instant.now().toEpochMilli()),
-                (rs, i) -> new Waiting(rs.getLong("id"),
-                        rs.getDouble("origin_lng"), rs.getDouble("origin_lat")));
-        int maxRadius = properties.radiusForRound(properties.getMaxRounds());
-        for (var pickup : candidates) {
-            if (GeoMath.distanceMetersRounded(state.lastLng(), state.lastLat(), pickup.lng(), pickup.lat()) > maxRadius)
-                continue;
+                        "now", Instant.now().toEpochMilli()), Long.class);
+        for (long orderId : candidates) {
             // 与正常派单相同，先锁订单再锁司机。并发落选时复核先前的匹配结果。
-            var order = orders.locked(pickup.id());
+            var order = orders.locked(orderId);
             if (!"WAITING".equals(order.get("status")) || order.get("driver_id") != null) continue;
-            String id = Long.toString(pickup.id());
+            String id = Long.toString(orderId);
             if (tasks.findActiveByOrderId(id).isPresent() || tasks.triedDrivers(id).contains(driver)) continue;
             bridge.offer(order);
             return;

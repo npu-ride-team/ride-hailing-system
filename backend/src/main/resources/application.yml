@@ -81,8 +81,8 @@ rh:
   internal:
     token: ${RH_INTERNAL_TOKEN:}
   dispatch:
+    # 仅控制 Redis GEO 近邻预查范围，候选不足时继续查全城。
     search-radius-meters: ${RH_DISPATCH_RADIUS:3000}
-    radius-schedule-meters: ${RH_DISPATCH_RADIUS_SCHEDULE:3000,5000,8000}
     task-ttl-seconds: 30
     max-rounds: 3
     location-max-age-seconds: 60

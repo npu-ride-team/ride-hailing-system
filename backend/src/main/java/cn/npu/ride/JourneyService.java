@@ -140,7 +140,7 @@ public class JourneyService {
                 UPDATE ride_cases SET reviewer=?,resolution=?,state=?,previous_amount=?,revised_amount=?,
                 closed_at=CURRENT_TIMESTAMP WHERE id=?
                 """,admin.id(),note.strip(),result,previous,revised,caseId);
-        journal.record(id,admin.id(),"case-close",status,"工单 #"+caseId+" · "+result);
+        journal.record(id,admin.id(),"case-close",status,"工单 #"+caseId+"，"+result);
         inbox.send(((Number)issue.get("submitter")).longValue(),"售后回复","行程 #"+id+" 的问题已回复，请查看处理记录",id);
     }
 }

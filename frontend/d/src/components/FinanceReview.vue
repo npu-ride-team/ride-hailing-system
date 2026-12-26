@@ -76,14 +76,14 @@ onMounted(() => run(() => search('')))
       <p v-if="differences?.length === 100">仅展示前 100 条差异</p>
       <ul v-if="differences?.length" aria-label="逐笔差异">
         <li v-for="item in differences" :key="[item.ownerId, item.kind, item.referenceId].join('/')">
-          <b class="error">{{ item.issue }} · {{ ledgerLabel(item.kind) }}</b>
+          <b class="error">{{ item.issue }}　{{ ledgerLabel(item.kind) }}</b>
           <small>
             账户 {{ item.ownerId }}
-            <template v-if="item.orderId != null"> · 订单 {{ item.orderId }}</template>
+            <template v-if="item.orderId != null">　订单 {{ item.orderId }}</template>
           </small>
           <p>
-            应记 {{ money(item.expectedFen) }} · 实记 {{ money(item.actualFen) }}
-            · 差额 {{ item.differenceFen > 0 ? '+' : '' }}{{ money(item.differenceFen) }}
+            应记 {{ money(item.expectedFen) }}　实记 {{ money(item.actualFen) }}
+           　差额 {{ item.differenceFen > 0 ? '+' : '' }}{{ money(item.differenceFen) }}
           </p>
           <button class="text" :disabled="busy" @click="run(() => search(item.referenceId))">
             查看单据 {{ item.referenceId }}
@@ -110,9 +110,9 @@ onMounted(() => run(() => search('')))
         <p v-if="!journal.length">本单暂无分录</p>
         <ul v-else aria-label="借贷分录">
           <li v-for="row in journal" :key="[row.ownerId, row.kind, row.referenceId].join('/')">
-            <b>{{ ledgerLabel(row.kind) }} · {{ money(row.amountFen) }}</b>
-            <div>借方 {{ accounts[row.debitAccount] }} · 贷方 {{ accounts[row.creditAccount] }}</div>
-            <small>账户 {{ row.ownerId }} · {{ row.createdAt }}</small>
+            <b>{{ ledgerLabel(row.kind) }}　{{ money(row.amountFen) }}</b>
+            <div>借方 {{ accounts[row.debitAccount] }}　贷方 {{ accounts[row.creditAccount] }}</div>
+            <small>账户 {{ row.ownerId }}　{{ row.createdAt }}</small>
           </li>
         </ul>
       </template>
@@ -123,13 +123,13 @@ onMounted(() => run(() => search('')))
           <li v-for="row in audit" :key="row.id">
             <b>
               {{ operations[row.operation] || row.operation }}
-              <template v-if="row.amountFen != null"> · {{ money(row.amountFen) }}</template>
+              <template v-if="row.amountFen != null">　{{ money(row.amountFen) }}</template>
             </b>
             <div>{{ state(row.operation, row.fromStatus) }} → {{ state(row.operation, row.toStatus) }}</div>
             <small>
               {{ sources[row.source] || row.source }}
               <template v-if="row.actorId != null"> #{{ row.actorId }}</template>
-              · {{ row.createdAt }}
+             　{{ row.createdAt }}
             </small>
             <button v-if="!referenceId" class="text" :disabled="busy" @click="run(() => search(row.referenceId))">
               查看记录 {{ row.referenceId }}

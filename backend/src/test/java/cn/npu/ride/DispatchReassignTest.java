@@ -17,6 +17,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Map;
 
@@ -39,7 +40,9 @@ class DispatchReassignTest extends CachedRouteTestSupport {
     @Autowired JdbcTemplate db;
     @Autowired DispatchTaskRepository tasks;
     @Autowired DispatchTimeoutJob timeouts;
+    @Autowired PricingService pricing;
     private String admin;
+    private String city = "XIAN";
 
     @BeforeEach
     void setUp() {
@@ -48,12 +51,13 @@ class DispatchReassignTest extends CachedRouteTestSupport {
     }
 
     @Test
-    void expandAcrossThreeRadiiThenWaitForPassengerToRetryWithANewDriver() throws Exception {
+    void offersNearestFirstRegardlessOfDistanceThenAllowsRetryWithANewDriver() throws Exception {
         double lng = 108.94;
         String passenger = passenger("radius_rider");
-        Driver first = online("radius_near", lng);
-        Driver second = online("radius_mid", lng + 0.0435); // 约 4 km
-        Driver third = online("radius_far", lng + 0.0761);  // 约 7 km
+        // 最远司机先上线，按距离而非上线顺序或司机编号逐个邀请。
+        Driver third = online("radius_far", lng + 0.21);   // 约 19 km
+        Driver second = online("radius_mid", lng + 0.12); // 约 11 km
+        Driver first = online("radius_near", lng + 0.0435); // 约 4 km
         String id = order(passenger, lng);
 
         var one = active(id, first, 1);
@@ -78,20 +82,22 @@ class DispatchReassignTest extends CachedRouteTestSupport {
     }
 
     @Test
-    void timeoutSkipsEmptyBandThenCancelReleasesDriverAndKeepsAuthorizedTrack() throws Exception {
-        // 与另一用例相隔超过 8 km，不清空任何表或缓存。
+    void timeoutUsesNextRoundEvenForDistantDriverThenCancelReleasesDriverAndKeepsAuthorizedTrack() throws Exception {
+        city = "TRACK";
+        pricing.city(city, "西安轨迹测试", true);
+        pricing.rule(city, "ECONOMY", BigDecimal.TEN, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE);
         double lng = 108.71;
         String passenger = passenger("track_rider");
         String other = passenger("track_other");
         Driver first = online("track_near", lng);
-        Driver driver = online("track_far", lng + 0.0761);
+        Driver driver = online("track_far", lng + 0.15);
         String id = order(passenger, lng);
         var one = active(id, first, 1);
         db.update("UPDATE t_dispatch_task SET expires_at=? WHERE attempt_id=?",
                 Times.toDb(Instant.now().minusSeconds(1)), one.attemptId());
         timeouts.expireOverdueTasks();
         assertEquals(TaskStatus.EXPIRED, tasks.findByAttemptId(one.attemptId()).orElseThrow().status());
-        active(id, driver, 3);
+        active(id, driver, 2);
 
         var detail = call(driver.token(), get("/api/order/" + id), null, 200).path("data");
         var accepted = call(driver.token(), put("/api/order"), Map.of("orderId", id, "action", "ACCEPT",
@@ -140,16 +146,16 @@ class DispatchReassignTest extends CachedRouteTestSupport {
     }
 
     private String order(String passenger, double lng) throws Exception {
-        return placeOrder(passenger, "XIAN", lng, LAT).get("orderId").asText();
+        return placeOrder(passenger, city, lng, LAT).get("orderId").asText();
     }
 
     private Driver online(String name, double lng) throws Exception {
         long id = auth.register(name, PASSWORD, "DRIVER").id();
-        IdentityFixture.submit(db,id,"陕D" + String.format("%05d", id),"ECONOMY");
+        IdentityFixture.submit(db,id,"陕D" + String.format("%05d", id),"ECONOMY",city);
         call(admin, post("/api/admin/drivers/" + id + "/approve"),
                 Map.of("plateNo", "陕D" + String.format("%05d", id), "vehicleType", "ECONOMY"), 200);
         String token = login(name);
-        call(token, put("/api/city/setting"), Map.of("cityCodes", new String[]{"XIAN"}, "expectedVersion", 0), 200);
+        call(token, put("/api/city/setting"), Map.of("cityCodes", new String[]{city}, "expectedVersion", 0), 200);
         call(token, post("/api/point/upload"), Map.of("lng", lng, "lat", LAT, "accuracyM", 20, "seq", 1), 200);
         call(token, put("/api/driver-user-work-status"), Map.of("workStatus", "ONLINE", "expectedVersion", 1), 200);
         return new Driver(Long.toString(id), token);

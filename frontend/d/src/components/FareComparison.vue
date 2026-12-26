@@ -67,7 +67,7 @@ function trip(fare) {
         <dd>{{ explanation.bill.id }}</dd>
         <dt>计价规则</dt>
         <dd>
-          {{ explanation.bill.cityCode }} · {{ explanation.bill.vehicleType }} ·
+          {{ explanation.bill.cityCode }}　{{ explanation.bill.vehicleType }}
           版本 {{ explanation.bill.ruleVersion }}
         </dd>
         <dt>行程测量记录</dt>

@@ -4,9 +4,9 @@ openDirectory('ADMIN', async () => {
     if (avatar.src) URL.revokeObjectURL(avatar.src);
     avatar.hidden = !p.avatarId;
     if (p.avatarId) avatar.src = await picture('avatars/' + p.avatarId);
-    el('person').replaceChildren(node('p', '#' + p.id + ' · ' + p.username + ' · ' + (p.nickname || '未设置昵称')),
+    el('person').replaceChildren(node('p', '#' + p.id + '　' + p.username + '　' + (p.nickname || '未设置昵称')),
       node('p', '手机号 ' + (p.phone || '未绑定')), node('p', '注册时间 ' + (p.registeredAt ? ui.date(p.registeredAt) : '历史账号')),
-      node('p', (p.enabled ? '正常' : '已停用') + ' · 共 ' + p.trips + ' 单'));
+      node('p', (p.enabled ? '正常' : '已停用') + '　共 ' + p.trips + ' 单'));
     el('trips').href = '/history.html?participant=' + p.id;
     el('personDialog').showModal();
   }

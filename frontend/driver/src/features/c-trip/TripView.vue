@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { displayStop } from '@rh/tokens';
 import { computed, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { amapConfigured, MapCanvas } from '@rh/map';
@@ -78,13 +79,14 @@ const tips = computed(() => props.mode === 'onboard'
       '接到乘客后点击「接到乘客」开始行程，全程将记录行驶轨迹。',
     ]);
 
-const polyline = computed<[number, number][]>(() => route.value?.polyline ?? []);
+const simulation = position.simulation;
+const polyline = computed<[number, number][]>(() => simulation?.active ? simulation.line : route.value?.polyline ?? []);
 
 const markers = computed(() => {
   const list: { id: string; lng: number; lat: number; label?: string; kind?: string }[] = [];
   if (position.current) list.push({
     id: 'self', lng: position.current.lng, lat: position.current.lat,
-    label: '我的位置', kind: 'driver',
+    label: simulation?.active ? '模拟车辆' : '我的位置', kind: 'driver',
   });
   if (order.value?.originLng != null) {
     list.push({
@@ -130,7 +132,7 @@ const nearTarget = computed(() => Boolean(
 
 async function loadRoute(force = false) {
   const dest = target.value;
-  if (!dest || !position.current || nearTarget.value || !amapConfigured()) {
+  if (simulation?.active || !dest || !position.current || nearTarget.value || !amapConfigured()) {
     ++routeAttempt;
     routeLoading.value = false;
     route.value = null;
@@ -213,6 +215,7 @@ function onPrimary() {
       :center="position.current ? [position.current.lng, position.current.lat] : target ? [target.lng, target.lat] : undefined"
       :markers="markers"
       :polyline="polyline"
+      :overview="simulation?.active ? 'plan' : undefined"
       :zoom="15"
     />
     <div v-else class="map inactive-map">正在读取行程位置…</div>
@@ -229,6 +232,12 @@ function onPrimary() {
       <a v-if="integrated && order" :href="'/journey.html?id=' + order.orderId">乘客资料与联系</a>
       <TripMeter v-if="order && order.status === 5" :key="order.orderId" :order-id="order.orderId" />
       <div class="nav-card" aria-live="polite">
+        <div v-if="simulation?.active">
+          <span v-if="simulation.arrived" class="near-target">模拟车辆已到目的地，等待你确认送达。</span>
+          <span v-else-if="simulation.line.length">模拟行程　距目的地 {{ formatDistance(simulation.remaining) }}</span>
+          <span v-else>模拟行程　正在准备路线</span>
+        </div>
+        <template v-else>
         <div v-if="route" class="nav-stats">
           <div>
             <p class="muted">{{ props.mode === 'onboard' ? '距目的地' : '距上车点' }}</p>
@@ -247,11 +256,12 @@ function onPrimary() {
         <a v-if="navigationUrl" class="external" :href="navigationUrl" target="_blank" rel="noopener noreferrer">
           <RhIcon name="navigate" :size="15" /> 在高德地图中打开导航
         </a>
+        </template>
       </div>
 
       <RhStops>
-        <template #origin>{{ order?.originAddress || '上车点' }}</template>
-        <template #destination>{{ order?.destAddress || '目的地' }}</template>
+        <template #origin>{{ displayStop(order?.originAddress) || '上车点' }}</template>
+        <template #destination>{{ displayStop(order?.destAddress) || '目的地' }}</template>
       </RhStops>
 
       <div class="track">
@@ -271,7 +281,7 @@ function onPrimary() {
         </ol>
       </div>
 
-      <div class="guide">
+      <div v-if="!simulation || props.mode !== 'onboard'" class="guide">
         <p class="block-title"><RhIcon name="shield" :size="15" /> {{ props.mode === 'onboard' ? '行程提示' : '接驾提示' }}</p>
         <ul>
           <li v-for="tip in tips" :key="tip">{{ tip }}</li>

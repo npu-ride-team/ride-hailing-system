@@ -40,8 +40,8 @@ const drawing = computed(() => {
         <text text-anchor="middle" :y="m.kind === 'driver' ? 33 : -21" font-size="17" fill="#202b35">{{ m.label }}</text>
       </g>
     </svg>
-    <figcaption v-if="planned">{{ path.length > 1 ? '路线示意 · 按高德规划结果绘制' : '位置示意 · 按已选地点绘制' }}</figcaption>
-    <figcaption v-else>{{ path.length ? '轨迹示意 · 按司机上报位置绘制' : '起终点示意 · 尚无定位记录' }}</figcaption>
+    <figcaption v-if="planned">{{ path.length > 1 ? '路线根据高德规划结果绘制' : '已标出所选起终点' }}</figcaption>
+    <figcaption v-else>{{ path.length ? '轨迹根据司机上报的位置绘制' : '暂无定位记录，仅显示起终点' }}</figcaption>
   </figure>
 </template>
 

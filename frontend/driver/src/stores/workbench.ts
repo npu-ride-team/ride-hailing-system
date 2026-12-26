@@ -97,7 +97,8 @@ export const useWorkbench = defineStore('workbench', () => {
       case 4:
         return { action: 'BOARD', label: '接到乘客' };
       case 5:
-        return { action: 'ARRIVE_DEST', label: '到达目的地' };
+        return { action: 'ARRIVE_DEST', label: '到达目的地',
+          disabled: position.simulation?.active && !position.simulation.arrived };
       default:
         return null;
     }
@@ -117,6 +118,7 @@ export const useWorkbench = defineStore('workbench', () => {
       if (version !== refreshVersion) return;
       workStatus.value = status;
       order.value = currentOrder;
+      position.syncTrip(currentOrder);
       backgroundOrders.value = pending;
       // 有进行中的订单时不再展示派单弹窗，避免 A 的停派回调延迟造成重复提示
       task.value = !currentOrder && status.workStatus === 'ONLINE' && currentTask
@@ -279,7 +281,8 @@ export const useWorkbench = defineStore('workbench', () => {
 
   async function performAction(action: string) {
     const current = order.value;
-    if (!current || actionPending.value || position.sending || primaryAction.value?.action !== action) return;
+    if (!current || actionPending.value || position.sending || primaryAction.value?.action !== action
+        || primaryAction.value.disabled) return;
     actionPending.value = true;
     try {
       if (action === 'ARRIVE_PICKUP' || action === 'BOARD' || action === 'ARRIVE_DEST') {

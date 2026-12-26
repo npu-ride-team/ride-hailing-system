@@ -24,7 +24,7 @@ async function ask() {
       <p v-if="failed" role="alert">{{ message }}</p>
       <p v-if="reply">{{ reply.answer }}</p>
       <small v-if="reply?.citation">
-        {{ reply.citation.city }} · {{ reply.citation.vehicle }} · 规则第 {{ reply.citation.version }} 版
+        {{ reply.citation.city }}　{{ reply.citation.vehicle }}　规则第 {{ reply.citation.version }} 版
         <br />报价 {{ reply.citation.quoteId }}<br />账单 {{ reply.citation.billId }}
       </small>
     </div>

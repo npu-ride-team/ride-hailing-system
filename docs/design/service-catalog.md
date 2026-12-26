@@ -525,8 +525,8 @@
 
 1. 乘客选点：`GET /api/route`（C）→ `routeId`；`GET /api/forecast-price`（D）→ `quoteId`（10 分钟有效）。
 2. 乘客确认：`POST /api/order/add`（A），带 `Idempotency-Key`；A 校验 `quoteId` 未过期、城市已开城、无进行中订单 → 建单 `status=1`，写 outbox。
-3. A → `POST /internal/v1/dispatch/tasks`（C）：候选集 = C 工作状态 `ONLINE` ∧ B 资格 `APPROVED` ∧ 车辆可运营城市 ∩ 司机运营城市 ∧ 与上车点距离阈值内；按距离优先排序。
-4. C 通过 SSE（`ORDER_PUSH`→`ORDER_STATUS`）推送司机端；司机拒单 → `POST /api/dispatch/tasks/{attemptId}/reject` → 重派（最多 3 轮）；30s 无响应 → `EXPIRED` → 重派。
+3. A 调用 C 的 `POST /internal/v1/dispatch/tasks`。候选司机须在线空闲、定位有效、资格通过，且车辆与司机均可在订单城市提供所选服务。按距上车点由近到远派单，司机上线补派也不设接驾距离上限。
+4. C 通过 SSE 向司机推送 `ORDER_PUSH`。司机调用 `POST /api/dispatch/tasks/{attemptId}/reject` 主动拒单后，同一订单不再邀请该司机。30 秒未响应则任务转为 `EXPIRED`，冷却期内跳过该司机。两种情况均可重派，每次匹配默认最多实际邀请 3 次，详见 [IF-07](../api/contracts/IF-07.md)。
 5. 司机接单：`PUT /api/order`（action=ACCEPT，`expectedVersion`）；A 原子更新 `1→2` 并写归属；**C 收到成功响应后才显示"接单成功"**；失败（他人已接/资格失效）返回 409。
 6. A 发 `order.status.changed`（bizVersion+1）→ C 停派并通知乘客；乘客端刷新 `GET /api/order/current`。
 

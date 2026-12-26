@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { displayStop } from '@rh/tokens';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { MapCanvas, amapConfigured } from '@rh/map';
@@ -157,11 +158,11 @@ onBeforeUnmount(() => { ++epoch; stopPolling(); });
           </li>
         </ol>
         <RhStops>
-          <template #origin>{{ order.origin_name }}</template>
-          <template #destination>{{ order.destination_name }}</template>
+          <template #origin>{{ displayStop(order.origin_name) }}</template>
+          <template #destination>{{ displayStop(order.destination_name) }}</template>
         </RhStops>
         <div class="meta">
-          <a v-if="order.driver_id" :href="'/journey.html?id='+order.id">{{ order.driver_display || '司机 #'+order.driver_id }} {{ order.plate_no }} · 行程详情与联系</a>
+          <a v-if="order.driver_id" :href="'/journey.html?id='+order.id">{{ order.driver_display || '司机 #'+order.driver_id }} {{ order.plate_no }}　行程详情与联系</a>
           <span v-if="trackError" role="alert">{{ trackError }}</span>
           <span v-else-if="track">已记录 {{ track.totalPoints }} 个轨迹点{{ track.sampled ? '（已抽样）' : '' }}</span>
           <span v-if="driverPoint">上报于 {{ new Date(driverPoint.collectedAt).toLocaleString('zh-CN') }}</span>
