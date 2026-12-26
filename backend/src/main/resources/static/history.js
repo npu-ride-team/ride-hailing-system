@@ -231,7 +231,7 @@ async function openDetail(id) {
     }
     $('journeyLink').href='/journey.html?id='+id;
     $('journeyLink').hidden=false;
-    $('journeyLink').textContent=role==='ADMIN'?'司乘资料、操作审计与异常处理 →':'行程联系、评价与售后 →';
+    $('journeyLink').textContent=role==='ADMIN'?'司乘资料、操作审计与异常处理 →':'行程详情、联系与异常上报 →';
     if (cancellation) {
       fact('取消方', roles[cancellation.actorRole] || cancellation.actorRole);
       fact('取消前状态', orderStates[cancellation.priorStatus] || cancellation.priorStatus);

@@ -8,7 +8,7 @@ const forbidden = /[\u00b7\u2027\u22c5\u30fb]|(?<!\u2022)\u2022(?!\u2022)|&(?:mi
 
 export function violates(file, line) {
   // Only permit the exact name character class and the read-only legacy stop parser.
-  if (/^backend\/src\/main\/java\/cn\/npu\/ride\/(?:IdentityController|DriverDocuments)\.java$/.test(file))
+  if (/^backend\/src\/main\/java\/cn\/npu\/ride\/(?:IdentityProfileService|DriverDocuments)\.java$/.test(file))
     line = line.replace("[\\\\p{L}\u00b7 .'-]{2,40}", '')
   if (['frontend/packages/tokens/src/index.ts', 'backend/src/main/resources/static/ui.js'].includes(file))
     line = line.replace('/ \\u00b7 /g', '')
