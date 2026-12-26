@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>车辆档案 - 行间</title>
     <link rel="stylesheet" href="/app.css?v=20261221b" />
-    <link rel="stylesheet" href="/directory.css?v=20261226" />
+    <link rel="stylesheet" href="/directory.css?v=directory6" />
   </head>
   <body>
     <header id="appHeader" hidden></header>
@@ -15,10 +15,11 @@
         <div class="section-title">
           <h1>车辆档案</h1>
           <a id="reviewLink" href="/admin/drivers/review">绑定与解绑 →</a>
-          <button id="addCar">新增车辆</button>
+          <button id="addCar" disabled>新增车辆</button>
         </div>
         <article>
-          <form class="filters" id="filters">
+          <div id="vehicleOptionsStatus" role="status">正在加载运营城市和车型…</div>
+          <form class="filters" id="filters" hidden>
             <input
               name="keyword"
               aria-label="车牌、品牌或司机"
@@ -39,7 +40,7 @@
             >
             <button type="submit">查询</button>
           </form>
-          <div class="data"
+          <div class="data" hidden
             ><table>
               <thead
                 ><tr
@@ -51,7 +52,7 @@
           ></div>
           <div id="pages" class="section-title"></div>
         </article>
-        <dialog id="carDialog"
+        <dialog id="carDialog" aria-labelledby="carTitle"
           ><form id="car" method="post">
             <h2 id="carTitle"></h2>
             <div class="fields">
@@ -63,19 +64,25 @@
               <label>颜色<input name="color" maxlength="30" required /></label>
             </div>
             <p id="carAvailability" role="status"></p>
-            <p class="muted">车牌是档案唯一标识。变更档案前，请先在司机审核页解绑。</p>
+            <p class="muted" id="carHelp">车牌是档案唯一标识。修改或删除前，请先解除司机绑定并处理完关联订单。</p>
             <p id="carError" role="status"></p>
             <button type="submit">保存车辆</button>
             <button type="button" class="secondary" id="closeCar">取消</button>
           </form></dialog
         >
-        <dialog id="changeDialog"
-          ><h2>车辆变更记录</h2><div id="changes"></div><form method="dialog"><button>关闭</button></form></dialog
-        >
+        <dialog id="changeDialog" aria-labelledby="changeTitle">
+          <h2 id="changeTitle">车辆变更记录</h2>
+          <div id="changes">
+            <p id="changesStatus" role="status"></p>
+            <div id="changeRows"></div>
+            <button type="button" class="secondary" id="retryChanges" hidden>重试</button>
+          </div>
+          <form method="dialog"><button>关闭</button></form>
+        </dialog>
       </section>
     </main>
     <script src="/ui.js?v=20261221b"></script>
-    <script src="/directory.js?v=20261221b"></script>
-    <script src="/vehicles.js?v=20261226"></script>
+    <script src="/directory.js?v=directory6"></script>
+    <script src="/vehicles.js?v=directory6"></script>
   </body>
 </html>

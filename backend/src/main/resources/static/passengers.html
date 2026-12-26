@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>乘客管理 - 行间</title>
     <link rel="stylesheet" href="/app.css?v=20261221b" />
-    <link rel="stylesheet" href="/directory.css?v=20261221b" />
+    <link rel="stylesheet" href="/directory.css?v=directory6" />
   </head>
   <body>
     <header id="appHeader" hidden></header>
@@ -41,16 +41,21 @@
           ></div>
           <div id="pages" class="section-title"></div>
         </article>
-        <dialog id="personDialog"
-          ><h2>乘客详情</h2>
-          <img id="passengerAvatar" width="64" height="64" alt="乘客头像" hidden />
-          <div id="person"></div><a id="trips">查看历史订单及关联司机与车辆 →</a>
+        <dialog id="personDialog" aria-labelledby="personTitle">
+          <h2 id="personTitle">乘客详情</h2>
+          <div class="passenger-photo">
+            <img id="passengerAvatar" width="64" height="64" alt="乘客头像" hidden />
+            <span id="avatarStatus" role="status"></span>
+            <button id="retryAvatar" type="button" class="secondary" hidden>重新加载头像</button>
+          </div>
+          <dl id="person"></dl>
+          <a id="trips">查看历史订单及关联司机与车辆 →</a>
           <form method="dialog"><button>关闭</button></form>
         </dialog>
       </section>
     </main>
     <script src="/ui.js?v=20261221b"></script>
-    <script src="/directory.js?v=20261221b"></script>
-    <script src="/passengers.js?v=20261221b"></script>
+    <script src="/directory.js?v=directory6"></script>
+    <script src="/passengers.js?v=directory6"></script>
   </body>
 </html>

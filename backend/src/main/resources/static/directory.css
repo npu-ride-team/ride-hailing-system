@@ -84,9 +84,6 @@ dialog::backdrop {
   color: var(--pressed);
   padding-inline: 7px;
 }
-#records td:last-child {
-  white-space: nowrap;
-}
 #pages {
   justify-content: flex-end;
   margin: 16px 0 0;
@@ -128,32 +125,214 @@ dialog::backdrop {
   object-fit: cover;
 }
 
-#filters {
+.container #workspace #filters {
   padding: 14px;
   background: #f7f7f5;
   border-radius: 12px;
 }
+.container #workspace #filters :is(input, select) {
+  margin: 0;
+}
+#directoryPending {
+  color: var(--pressed);
+}
+#directoryStatus,
+#vehicleOptionsStatus {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 32px 12px;
+  color: var(--muted);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+#directoryError {
+  color: var(--pressed);
+}
+#workspace:has(#records) .data {
+  max-height: none;
+}
 #records tr:hover {
   background: #fff8f3;
 }
+#records td {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 #records td:first-child {
   font-weight: 600;
+  white-space: nowrap;
 }
 #records td:last-child {
   white-space: nowrap;
 }
+#records td > :is(.active, .inactive) {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 12px;
+  color: var(--green);
+  background: #ebf7f2;
+  white-space: nowrap;
+}
+#records td > .inactive {
+  background: var(--tint);
+  color: var(--pressed);
+}
+#records button:first-child {
+  background: #eef3f6;
+  color: #234962;
+}
+#records button:hover {
+  background: var(--tint);
+  color: var(--pressed);
+}
 #pages {
-  padding-top: 16px;
+  padding-top: 4px;
 }
 #pages span {
   margin-right: auto;
   color: var(--muted);
 }
+#workspace:has(#records) dialog {
+  overflow-wrap: anywhere;
+  box-shadow: 0 20px 64px #132d4029;
+}
+#workspace:has(#records) dialog #tang-xiaotian {
+  display: none;
+}
+#personDialog {
+  width: min(500px, 94vw);
+}
+.passenger-photo {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  color: var(--muted);
+}
+#person {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 18px;
+  margin: 16px 0;
+  padding-block: 16px;
+  border-block: 1px solid var(--line);
+}
+#person dt {
+  color: var(--muted);
+  font-size: 13px;
+  margin-bottom: 3px;
+}
+#person dd {
+  font-weight: 600;
+}
+#trips {
+  display: inline-block;
+  padding-block: 5px;
+}
+#carError:not(:empty) {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--tint);
+}
+#changeDialog form {
+  margin-top: 20px;
+}
+#changeRows p {
+  margin-top: 0;
+  color: var(--muted);
+}
+@media (max-width: 900px) {
+  #workspace:has(#records) :is(table, #records) {
+    display: block;
+  }
+  #workspace:has(#records) thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  #records tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    padding: 14px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+  }
+  #records tr + tr {
+    margin-top: 12px;
+  }
+  .container #workspace .data #records td {
+    display: block;
+    padding: 0;
+    border: none;
+    white-space: normal;
+    background: transparent;
+  }
+  #workspace #records tr:focus-within {
+    background: #fff8f3;
+  }
+  #records td:not(:last-child)::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 2px;
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--muted);
+  }
+  .container #workspace .data #records td:last-child {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    grid-column: 1 / -1;
+    padding-top: 10px;
+    border-top: 1px solid var(--line);
+  }
+  #records button {
+    min-height: 40px;
+    padding-inline: 12px;
+  }
+}
 @media (max-width: 680px) {
-  #filters input {
+  #workspace #filters {
+    gap: 8px;
+  }
+  #workspace #filters input {
+    flex: 1 0 100%;
+    min-width: 0;
+  }
+  #workspace #filters select {
+    flex: 1 1 40%;
+    min-width: 0;
+  }
+  #workspace #filters select:last-of-type {
     flex-basis: 100%;
   }
-  #filters select {
+  #workspace #filters button {
     flex: 1;
+    padding-inline: 4px;
+  }
+  #workspace:has(#records) dialog {
+    padding: 18px;
+  }
+  #car .fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  #pages {
+    gap: 4px;
+  }
+  #pages button {
+    padding-inline: 6px;
+  }
+}
+@media (max-width: 359px) {
+  #car .fields {
+    grid-template-columns: 1fr;
   }
 }
