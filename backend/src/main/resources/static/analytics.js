@@ -3,167 +3,10 @@ function analytics(loadToday) {
   const { byId: $, el, run } = desk;
   let active = '',
     timer,
-    snapshot,
-    amap,
-    map,
-    overlays = [],
-    preferGrid = false,
-    init,
-    loading = false,
-    mapError = false;
-  const city = $('mapCity'),
-    layer = $('mapLayer');
-  const value = (c) => (layer.value === 'gap' ? c.waiting - c.idle : c[layer.value]);
-  const zone = (c) =>
-    !c.east && !c.north
-      ? '中心区'
-      : [
-          c.east ? (c.east > 0 ? '东' : '西') + Math.abs(c.east) + ' km' : '',
-          c.north ? (c.north > 0 ? '北' : '南') + Math.abs(c.north) + ' km' : '',
-        ]
-          .filter(Boolean)
-          .join(' ');
-  function center() {
-    if (!map || !snapshot) return;
-    const { area } = snapshot;
-    const zoom = Math.min(14, Math.max(5, Math.floor(Math.log2(55000000 / area.radius))));
-    map.setZoomAndCenter(zoom, [area.lng, area.lat]);
-    if (overlays.length) map.setFitView(overlays, true, [60, 40, 60, 40], 14);
-  }
-  function draw() {
-    if (!snapshot) return;
-    const { cells, area, excludedOrders, excludedDrivers } = snapshot;
-    const items = [...cells].sort((a, b) => value(b) - value(a) || b.waiting - a.waiting);
-    const peak = items.reduce((m, c) => Math.max(m, Math.abs(value(c))), 1);
-    const extent = items.reduce((m, c) => Math.max(m, Math.abs(c.east), Math.abs(c.north)), 2) + 1;
-    const grid = $('geoGrid'),
-      base = $('baseMap');
-    const useMap = !!map && !preferGrid;
-    grid.hidden = useMap;
-    base.hidden = !useMap;
-    $('switchMap').textContent = useMap ? '网格视图' : '高德地图';
-    $('centerMap').hidden = !useMap;
-    if (map && overlays.length) map.remove(overlays);
-    overlays = [];
-    grid.replaceChildren();
-    const list = $('hotspots');
-    list.replaceChildren();
-    const total = (k) => cells.reduce((s, c) => s + c[k], 0);
-    $('geoTotals').textContent = '等单 ' + total('waiting') + '　空闲 ' + total('idle') + '　服务中 ' + total('busy');
-    $('regionHelp').textContent = '以' + area.name + '运营中心为原点，按' + layer.selectedOptions[0].text + '降序排列';
-    $('mapLegend').textContent = layer.value === 'gap' ? '红色缺车　蓝绿色运力富余　灰色平衡' : '颜色越深，数量越多';
-    $('geoNote').textContent =
-      (mapError ? '高德底图暂不可用，已切换到相对位置网格。' : '') +
-      '未计入 ' +
-      excludedDrivers +
-      ' 名定位缺失、过期、精度不足或超出范围的司机，' +
-      excludedOrders +
-      ' 个上车点无效或超出范围的订单。';
-    if (!items.length) {
-      list.append(el('p', '当前没有可展示的区域数据', 'muted'));
-      grid.append(el('span', '暂无有效定位或等待订单'));
-    }
-    for (const c of items) {
-      const n = value(c),
-        color = !n
-          ? '#738392'
-          : n < 0 || layer.value === 'idle'
-            ? '#00877b'
-            : layer.value === 'busy'
-              ? '#376fc1'
-              : '#d7452c';
-      const strength = 0.25 + (0.65 * Math.abs(n)) / peak;
-      const desc = '等待 ' + c.waiting + '　空闲 ' + c.idle + '　服务中 ' + c.busy;
-      const label = zone(c) + '　' + desc;
-      const row = el('button', null, 'region');
-      row.type = 'button';
-      row.append(el('b', zone(c)), el('strong', (layer.value === 'gap' && n > 0 ? '+' : '') + n), el('small', desc));
-      row.style.setProperty('--heat', color);
-      list.append(row);
-      const focus = () => {
-        list.querySelector('.selected')?.classList.remove('selected');
-        row.classList.add('selected');
-        $('mapLegend').textContent = label;
-      };
-      if (useMap) {
-        const x = 0.5 / (111.32 * Math.cos((area.lat * Math.PI) / 180)),
-          y = 0.5 / 111.32;
-        const tile = new amap.Polygon({
-          path: [
-            [-x, -y],
-            [x, -y],
-            [x, y],
-            [-x, y],
-          ].map(([dx, dy]) => [c.lng + dx, c.lat + dy]),
-          fillColor: color,
-          fillOpacity: strength,
-          strokeWeight: 1,
-          strokeColor: '#ffffff',
-        });
-        tile.on('click', () => {
-          focus();
-          list.scrollTop = row.offsetTop - list.offsetTop;
-        });
-        row.onclick = () => {
-          focus();
-          map.setZoomAndCenter(14, [c.lng, c.lat]);
-        };
-        overlays.push(tile);
-      } else {
-        const dot = el('button', n, 'grid-cell');
-        dot.title = label;
-        dot.setAttribute('aria-label', label);
-        Object.assign(dot.style, {
-          left: 50 + (43 * c.east) / extent + '%',
-          top: 50 - (40 * c.north) / extent + '%',
-          background: color,
-          opacity: Math.max(0.62, strength),
-          width: Math.min(52, (grid.clientWidth * 0.4) / extent) + 'px',
-        });
-        dot.onclick = () => {
-          focus();
-          list.scrollTop = row.offsetTop - list.offsetTop;
-        };
-        row.onclick = () => {
-          focus();
-          dot.focus({ preventScroll: true });
-        };
-        grid.append(dot);
-      }
-    }
-    if (useMap && overlays.length) map.add(overlays);
-  }
-  async function startMap() {
-    if (init) return init;
-    init = (async () => {
-      try {
-        const loader = await import('/personal-map.js');
-        amap = await loader.loadAmap();
-        if (preferGrid || active !== 'map') return;
-        $('baseMap').hidden = false;
-        mapError = false;
-        map = new amap.Map('baseMap', { zoom: 11, viewMode: '2D', resizeEnable: true });
-        draw();
-        center();
-      } catch {
-        preferGrid = true;
-        mapError = true;
-        draw();
-      } finally {
-        init = null;
-      }
-    })();
-    return init;
-  }
-  function gridLegend() {
-    $('geoGrid').setAttribute('aria-label', snapshot.area.name + '运营中心相对位置网格，北向上');
-  }
-  $('projection').onclick = () => {
-    const on = document.body.classList.toggle('projecting');
-    $('projection').textContent = on ? '退出投屏' : '投屏模式';
-    map?.resize?.();
-    draw();
-  };
+    loading = false;
+  const supplyMap = setupSupplyMap();
+  const city = $('mapCity');
+  const reload = $('mapReload');
   const states = {
     WAITING: '等待接单',
     ACCEPTED: '已接单',
@@ -174,97 +17,160 @@ function analytics(loadToday) {
     PAYMENT_REQUESTED: '待支付',
     PAID: '已支付',
     CANCELLED: '已取消',
+    REFUNDED: '已退款',
   };
+  const warningsByState = {
+    WAITING: '等待至少 5 分钟，核对运力',
+    IN_PROGRESS: '至少 3 分钟无新轨迹，请核对',
+    PAYMENT_REQUESTED: '待支付至少 30 分钟',
+    FINISHED: '待结算至少 30 分钟',
+  };
+
   function board({ summary: s, feed, warnings }) {
-    $('cityMetrics').replaceChildren(
-      ...[
-        ['今日下单', s.total],
-        ['已匹配占比', s.total ? ((100 * s.matched) / s.total).toFixed(1) + '%' : '暂无'],
-        ['今日订单已付金额', ui.money(s.paid)],
-        ['今日订单待支付', s.unpaid],
-      ].map(([title, v]) => {
-        const box = el('article', title);
-        box.append(el('strong', v));
-        return box;
-      }),
-    );
-    for (const [id, rows] of [
-      ['cityFeed', feed],
-      ['cityWarnings', warnings],
-    ]) {
-      const urgent = id === 'cityWarnings';
-      $(id).replaceChildren(
-        ...rows.map((o) => {
-          const reason = {
-            WAITING: '等待超过 5 分钟，核对运力',
-            IN_PROGRESS: '3 分钟无轨迹，核对司机连接',
-            PAYMENT_REQUESTED: '超过 30 分钟未支付，核对流水',
-            FINISHED: '超过 30 分钟未结算，检查计价',
-          }[o.status];
-          return desk.link(
-            '#' + o.id + '　' + (urgent ? reason : states[o.status]) + '　' + ui.date(o.updated_at),
-            '/history.html?orderId=' + o.id + '#detail',
-          );
-        }),
-      );
-      if (!rows.length) $(id).textContent = urgent ? '暂无超时或断联预警' : '暂无订单';
+    const metrics = [
+      ['今日下单', s.total],
+      ['已匹配占比', s.total ? ((100 * s.matched) / s.total).toFixed(1) + '%' : '暂无'],
+      ['今日订单已付金额', ui.money(s.paid)],
+      ['今日订单待支付', s.unpaid],
+    ].map(([title, value]) => {
+      const box = el('div', title);
+      box.append(el('strong', value));
+      return box;
+    });
+    const entries = (rows, urgent) =>
+      rows.map((order) => {
+        const text = (urgent ? warningsByState : states)[order.status] || '请查看订单详情';
+        const link = desk.link('', '/history.html?orderId=' + encodeURIComponent(order.id) + '#detail');
+        link.append(el('b', '#' + order.id), el('span', text), el('time', ui.date(order.updated_at)));
+        return link;
+      });
+    const alerts = entries(warnings, true);
+    const latest = entries(feed, false);
+    $('cityMetrics').replaceChildren(...metrics);
+    $('cityFeed').replaceChildren(...(latest.length ? latest : ['暂无订单']));
+    $('cityWarnings').replaceChildren(...(alerts.length ? alerts : ['暂无超时或轨迹预警']));
+    $('warningCount').textContent = '查看 ' + alerts.length + ' 条预警 ↓';
+    $('warningCount').hidden = !alerts.length;
+  }
+  $('warningCount').onclick = () => {
+    $('warningTitle').focus({ preventScroll: true });
+    $('warningTitle').scrollIntoView({ block: 'center' });
+  };
+
+  // 每个城市、每次进入页面拥有独立的请求集合。慢接口不阻塞另一块数据更新。
+  let pending = new Set();
+  let supplyTime, boardTime;
+  function status(id, text, error = false) {
+    const node = $(id);
+    node.textContent = text;
+    node.classList.toggle('stale', error);
+  }
+  function failed(id, title, last, message) {
+    if (last && id === 'boardStatus') $('warningCount').textContent = '查看上次预警 ↓';
+    if (!last && id === 'liveTime') $('geoGrid').replaceChildren(el('span', '暂无可用的供需数据，请刷新重试'));
+    if (!last && id === 'boardStatus') {
+      $('cityFeed').textContent = '订单动态暂不可用';
+      $('cityWarnings').textContent = '预警暂不可用，请刷新重试';
+    }
+    status(id, title + '更新失败，' + (last ? '显示上次数据 ' + last : message), true);
+  }
+  function resetCity() {
+    pending = new Set();
+    supplyTime = boardTime = null;
+    supplyMap.reset();
+    for (const id of ['cityFeed', 'cityWarnings', 'cityMetrics']) $(id).replaceChildren();
+    $('warningCount').hidden = true;
+    $('warningCount').textContent = '';
+    status('liveTime', '正在加载区域供需…');
+    status('boardStatus', '正在加载订单…');
+  }
+
+  async function readSection(batch, path, show, onError) {
+    if (batch.has(path)) return;
+    batch.add(path);
+    reload.disabled = true;
+    try {
+      const result = await ui.api(path);
+      if (batch === pending) show(result);
+    } catch (error) {
+      if (batch === pending) onError(error.message);
+    } finally {
+      batch.delete(path);
+      if (batch === pending) reload.disabled = batch.size > 0;
     }
   }
-  let seq = 0;
-  async function refreshMap() {
-    const ticket = ++seq;
-    try {
-      if (!city.options.length) {
-        const cities = await ui.api('/pricing/cities');
-        if (ticket !== seq) return;
-        for (const a of cities
-          .filter((a) => !a.archived && a.lng != null && a.lat != null)
-          .sort((a, b) => Number(b.enabled) - Number(a.enabled)))
-          city.add(new Option(a.name, a.code));
-        if (cities.some((a) => a.code === 'XIAN' && a.enabled && !a.archived && a.lng != null)) city.value = 'XIAN';
-      }
-      if (!city.value) throw Error('请先在城市计价中配置运营范围');
-      const data = await ui.api('/operations/supply?city=' + encodeURIComponent(city.value));
-      const panel = await ui.api('/travel/board?city=' + encodeURIComponent(city.value));
-      if (ticket !== seq) return;
-      board(panel);
-      const changed = snapshot?.area.code !== data.area.code;
-      snapshot = data;
-      $('liveTime').textContent = '每 10 秒更新　' + ui.date(data.asOf);
-      draw();
-      if (changed) {
-        center();
-        gridLegend();
-      }
-      if (!map && !preferGrid) void startMap();
-    } catch (e) {
-      if (ticket === seq)
-        $('liveTime').textContent = '更新失败，' + e.message + (snapshot ? '。上次更新 ' + ui.date(snapshot.asOf) : '');
+  function refreshMap() {
+    const batch = pending;
+    if (!city.options.length) {
+      const unavailable = (message) => {
+        failed('liveTime', '供需', null, message);
+        failed('boardStatus', '订单', null, message);
+      };
+      return readSection(
+        batch,
+        '/pricing/cities',
+        (cities) => {
+          const available = cities
+            .filter((a) => !a.archived && a.lng != null && a.lat != null)
+            .sort((a, b) => Number(b.enabled) - Number(a.enabled));
+          if (!available.length) return unavailable('请先在城市计价中配置运营范围');
+          for (const a of available) city.add(new Option(a.name, a.code));
+          if (available.some((a) => a.code === 'XIAN' && a.enabled)) city.value = 'XIAN';
+          refreshMap();
+        },
+        unavailable,
+      );
     }
+    const code = city.value;
+    const query = '?city=' + encodeURIComponent(code);
+    readSection(
+      batch,
+      '/operations/supply' + query,
+      (data) => {
+        if (
+          data?.area?.code !== code ||
+          !Array.isArray(data.cells) ||
+          !data.cells.every(
+            (c) =>
+              c &&
+              [c.east, c.north].every(Number.isInteger) &&
+              [c.idle, c.waiting, c.busy].every((n) => Number.isInteger(n) && n >= 0),
+          ) ||
+          !data.asOf ||
+          !Number.isFinite(new Date(data.asOf).getTime())
+        )
+          throw Error('区域数据异常，请刷新重试');
+        supplyMap.update(data);
+        supplyTime = ui.date(data.asOf);
+        status('liveTime', '供需每 10 秒更新　' + supplyTime);
+      },
+      (message) => failed('liveTime', '供需', supplyTime, message),
+    );
+    readSection(
+      batch,
+      '/travel/board' + query,
+      (data) => {
+        if (
+          !data?.summary ||
+          ![data.summary.total, data.summary.matched, data.summary.paid, data.summary.unpaid].every(
+            (n) => n != null && Number.isFinite(Number(n)),
+          ) ||
+          !Array.isArray(data.feed) ||
+          !Array.isArray(data.warnings)
+        )
+          throw Error('订单数据异常，请刷新重试');
+        board(data);
+        boardTime = ui.date(Date.now());
+        status('boardStatus', '订单更新于 ' + boardTime);
+      },
+      (message) => failed('boardStatus', '订单', boardTime, message),
+    );
   }
   city.onchange = () => {
-    for (const id of ['cityFeed', 'cityWarnings', 'cityMetrics']) $(id).replaceChildren();
-    snapshot = null;
-    if (map) map.remove(overlays);
-    overlays = [];
-    for (const id of ['geoTotals', 'regionHelp', 'hotspots', 'geoGrid', 'mapLegend', 'geoNote'])
-      $(id).replaceChildren();
-    $('liveTime').textContent = '正在更新';
+    resetCity();
     refreshMap();
   };
-  layer.onchange = draw;
-  $('mapReload').onclick = refreshMap;
-  $('centerMap').onclick = center;
-  $('switchMap').onclick = () => {
-    preferGrid = !!map && !preferGrid;
-    if (!map) {
-      preferGrid = false;
-      void startMap();
-    } else {
-      draw();
-      center();
-    }
-  };
+  reload.onclick = refreshMap;
 
   const form = $('reportFilters'),
     f = form.elements;
@@ -437,7 +343,7 @@ function analytics(loadToday) {
     if (document.hidden || loading) return;
     loading = true;
     try {
-      if (active === 'map') await refreshMap();
+      if (active === 'map') refreshMap();
       if (active === 'today') await run(() => loadToday(false));
     } finally {
       loading = false;
@@ -445,7 +351,7 @@ function analytics(loadToday) {
   }
   function route() {
     clearInterval(timer);
-    ++seq;
+    pending = new Set();
     active = ['#map', '#report'].includes(location.hash) ? location.hash.slice(1) : 'today';
     for (const id of ['today', 'map', 'report']) $(id).hidden = active !== id;
     for (const a of document.querySelectorAll('.ops-nav a')) {
@@ -463,8 +369,9 @@ function analytics(loadToday) {
     }
     if (active === 'today') run(loadToday);
     else {
+      if (!city.options.length) resetCity();
       refreshMap();
-      if (map) map.resize?.();
+      supplyMap.resize();
     }
     timer = setInterval(poll, active === 'map' ? 10000 : 30000);
   }
