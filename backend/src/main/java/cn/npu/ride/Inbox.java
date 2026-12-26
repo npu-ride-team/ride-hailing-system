@@ -1,5 +1,6 @@
 package cn.npu.ride;
 
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 
@@ -59,12 +60,17 @@ public class Inbox {
             """, topic, message, order);
     }
 
-    private static String filter(String q, String category, MapSqlParameterSource args) {
+    private static String filter(String q, String category, Long orderId, MapSqlParameterSource args) {
         String query = q == null ? "" : q.strip();
         require(query.codePointCount(0, query.length()) <= 64, 400, "消息搜索最多输入64个字符");
         String type = category == null ? "ALL" : category.strip();
         require(CATEGORIES.contains(type), 400, "消息分类无效");
         String condition = "1=1";
+        if (orderId != null) {
+            require(orderId > 0, 400, "订单号必须是正整数");
+            condition += " AND order_id=:orderId";
+            args.addValue("orderId", orderId);
+        }
         if (!"ALL".equals(type)) {
             condition += " AND " + CATEGORY + " = :category";
             args.addValue("category", type);
@@ -85,10 +91,16 @@ public class Inbox {
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Map<String, Object> page(long user, Long before, boolean unread, int size, String q, String category) {
+        return page(user, before, unread, size, q, category, null);
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public Map<String, Object> page(long user, Long before, boolean unread, int size, String q, String category,
+        Long orderId) {
         require(size > 0 && size <= 50, 400, "每页最多50条");
         var args = new MapSqlParameterSource("user", user).addValue("before", before == null ? Long.MAX_VALUE : before)
             .addValue("limit", size + 1);
-        String where = filter(q, category, args);
+        String where = filter(q, category, orderId, args);
         var rows = messages.queryForList("""
             SELECT id,topic,content,order_id,created_at,read_at, %s AS category FROM ride_messages
             WHERE recipient=:user AND id<:before %s AND %s
@@ -99,8 +111,15 @@ public class Inbox {
             SELECT COUNT(*) AS total, COUNT(CASE WHEN %s THEN 1 END) AS matched
             FROM ride_messages WHERE recipient=:user AND read_at IS NULL
             """.formatted(where), args);
-        return Map.of("items", rows.subList(0, Math.min(rows.size(), size)), "more", rows.size() > size, "unread",
-            counts.get("total"), "matchedUnread", counts.get("matched"));
+        var result = new LinkedHashMap<String, Object>();
+        result.put("items", rows.subList(0, Math.min(rows.size(), size)));
+        result.put("more", rows.size() > size);
+        result.put("unread", counts.get("total"));
+        result.put("matchedUnread", counts.get("matched"));
+        if (orderId != null) {
+            result.put("orderId", orderId.toString());
+        }
+        return result;
     }
 
     public int read(long user, long id, boolean all) {
@@ -108,8 +127,12 @@ public class Inbox {
     }
 
     public int read(long user, long id, boolean through, String q, String category) {
+        return read(user, id, through, q, category, null);
+    }
+
+    public int read(long user, long id, boolean through, String q, String category, Long orderId) {
         var args = new MapSqlParameterSource("user", user).addValue("id", id);
-        String scope = through ? "id<=:id AND " + filter(q, category, args) : "id=:id";
+        String scope = through ? "id<=:id AND " + filter(q, category, orderId, args) : "id=:id";
         return messages.update("""
             UPDATE ride_messages SET read_at=CURRENT_TIMESTAMP
             WHERE recipient=:user AND read_at IS NULL AND

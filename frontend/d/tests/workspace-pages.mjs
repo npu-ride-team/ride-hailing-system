@@ -299,7 +299,36 @@ export async function verifyAftercare({ admin, rider, driver, url, shot, id }) {
     await rider.locator('#letters mark').first().waitFor();
     assert.equal(await rider.locator('#letters a').first().getAttribute('href'), '/finance.html?orderId=' + id);
     await shot(rider, 'inbox-bill');
-    await rider.click('#readAll');
+    // 从关键词切到完整订单号，服务端和页面都必须保留资金分类。
+    const [exact] = await Promise.all([
+      rider.waitForResponse((response) => {
+        const path = new URL(response.url());
+        return path.pathname === '/api/inbox' && path.searchParams.get('orderId') === String(id);
+      }),
+      rider.click('#exactMail'),
+    ]);
+    const scope = await exact.json();
+    assert.equal(scope.orderId, String(id));
+    assert.ok(
+      scope.items.length && scope.items.every((m) => String(m.order_id) === String(id) && m.category === 'WALLET'),
+    );
+    assert.ok(scope.matchedUnread > 0 && scope.unread > scope.matchedUnread);
+    await rider
+      .locator('#scopeText')
+      .filter({ hasText: '订单 #' + id })
+      .waitFor();
+    const [written] = await Promise.all([
+      rider.waitForResponse(
+        (response) => new URL(response.url()).pathname === '/api/inbox/' + scope.items[0].id + '/read',
+      ),
+      rider.click('#readAll'),
+    ]);
+    const params = new URL(written.url()).searchParams;
+    assert.equal(params.get('orderId'), String(id));
+    assert.equal(params.get('category'), 'WALLET');
+    assert.equal(params.has('q'), false);
+    assert.equal((await written.json()).count, scope.matchedUnread);
+    console.log('PASS 消息中心真实接口按订单号与资金分类核对已读范围');
     await rider.locator('#mailScope').filter({ hasText: '匹配未读 0 条' }).waitFor();
     await rider.click('#clearMailFilters');
     await rider.locator('#letters li.unread').filter({ hasText: '客服回复' }).waitFor();

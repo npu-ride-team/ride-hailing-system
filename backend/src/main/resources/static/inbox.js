@@ -8,6 +8,9 @@ desk.start(async (user) => {
     bulk = byId('readAll'),
     refresh = byId('refreshMail');
   const input = byId('mailSearch'),
+    mode = byId('mailMode'),
+    validation = byId('mailValidation'),
+    exact = byId('exactMail'),
     error = byId('mailError'),
     update = byId('updateMail');
   const categories = byId('mailCategories').querySelectorAll('button');
@@ -22,7 +25,31 @@ desk.start(async (user) => {
     cursor,
     total,
     matched = 0;
-  const filtered = (f) => Boolean(f.q || f.category !== 'ALL');
+  const filtered = (f) => Boolean(f.orderId || f.q || f.category !== 'ALL');
+  // 按十进制字符串处理订单号，避免大于安全整数的编号被四舍五入。
+  function orderNumber(value) {
+    const id = value.replace(/^0+/, '');
+    return /^[1-9]\d{0,18}$/.test(id) && (id.length < 19 || id <= '9223372036854775807') ? id : '';
+  }
+  function isDirty() {
+    return mode.value === 'order'
+      ? !applied.orderId || orderNumber(input.value.trim()) !== applied.orderId
+      : Boolean(applied.orderId) || input.value.trim() !== applied.q;
+  }
+  function edit() {
+    const order = mode.value === 'order';
+    input.placeholder = order ? '输入完整订单号' : '文字或单号片段';
+    input.inputMode = order ? 'numeric' : 'search';
+    validation.hidden = true;
+    input.removeAttribute('aria-invalid');
+    sync();
+  }
+  function byOrder(id, category = 'ALL') {
+    mode.value = 'order';
+    input.value = id;
+    edit();
+    select({ category });
+  }
   const paths = {
     wallet: 'M20 8V6H5a2 2 0 0 1 0-4h13v4M3 4v15q0 2 2 2h15v-5M21 10h-5a3 3 0 0 0 0 6h5zM16 13h.2',
     account: 'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21a8 7 0 0 1 16 0',
@@ -73,7 +100,8 @@ desk.start(async (user) => {
       });
     return node;
   }
-  function row(item, q) {
+  function row(item, filter) {
+    const { q } = filter;
     const { order_id: id, topic } = item;
     const kind = (item.category || 'NOTICE').toLowerCase();
     const li = el('li', null, 'mail-row'),
@@ -92,12 +120,19 @@ desk.start(async (user) => {
     }
     view.append(icon('next'));
     body.append(highlight('strong', topic, q), timestamp(item.created_at));
-    if (id && !item.content.includes('#' + id)) body.append(highlight('small', '订单 #' + id, q));
+    if (id && !filter.orderId && (Number.isSafeInteger(id) || typeof id === 'string') && orderNumber(String(id))) {
+      const only = el('button', null, 'mail-order-filter');
+      only.dataset.orderId = String(id);
+      only.setAttribute('aria-label', '只看订单 #' + id + ' 的消息');
+      only.append(highlight('span', '订单 #' + id, q), el('span', '只看本单'));
+      only.onclick = () => byOrder(String(id));
+      body.append(only);
+    }
     body.append(highlight('p', item.content, q));
     li.append(badge, body, view);
     if (!item.read_at) {
       li.classList.add('unread');
-      const check = el('button');
+      const check = el('button', null, 'mail-check');
       check.title = '标为已读';
       check.setAttribute('aria-label', check.title);
       check.append(icon('read'));
@@ -110,7 +145,7 @@ desk.start(async (user) => {
   function sync() {
     const busy = loading || writing;
     list.setAttribute('aria-busy', String(busy));
-    const dirty = input.value.trim() !== applied.q;
+    const dirty = isDirty();
     bulk.disabled = busy || !newest || matched === 0 || dirty || !error.hidden;
     bulk.lastChild.textContent = filtered(applied) ? '标记结果已读' : '全部已读';
     bulk.title = dirty
@@ -123,14 +158,22 @@ desk.start(async (user) => {
     all.setAttribute('aria-pressed', String(!applied.unread));
     unread.setAttribute('aria-pressed', String(applied.unread));
     categories.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.category === applied.category)));
-    byId('mailScope').hidden = !filtered(applied);
+    byId('mailScope').hidden = !filtered(applied) && !dirty;
+    exact.hidden = dirty || !orderNumber(applied.q);
+    exact.disabled = busy || dirty;
     const scope = [
       applied.category === 'ALL' ? '' : labels[applied.category],
-      applied.q ? '“' + applied.q + '”' : '',
+      applied.orderId ? '订单 #' + applied.orderId : applied.q ? '关键词“' + applied.q + '”' : '',
     ].filter(Boolean);
-    byId('scopeText').textContent = scope.join('　') + '　匹配未读 ' + matched + ' 条';
-    for (const b of list.querySelectorAll('button')) b.disabled = busy;
-    for (const b of [more, refresh, byId('retryMail'), update]) b.disabled = busy;
+    byId('scopeText').textContent = dirty
+      ? loading
+        ? '正在更新消息…'
+        : '筛选条件已修改，请搜索后再标记已读。'
+      : [...scope, '匹配未读 ' + matched + ' 条'].join('　');
+    for (const b of list.querySelectorAll('.mail-check')) b.disabled = busy || !error.hidden || dirty;
+    for (const b of list.querySelectorAll('.mail-order-filter')) b.disabled = busy;
+    more.disabled = busy || !error.hidden || dirty;
+    for (const b of [refresh, byId('retryMail'), update]) b.disabled = busy;
     for (const b of [...categories, all, unread, byId('clearMailFilters'), byId('findMail').querySelector('button')])
       b.disabled = writing;
   }
@@ -139,7 +182,10 @@ desk.start(async (user) => {
     if (list.children.length || !more.hidden || !error.hidden) return;
     const title = filtered(applied) ? '没有符合条件的消息' : applied.unread ? '没有未读消息' : '暂无消息';
     status.append(icon('empty'), el('strong', title));
-    if (filtered(applied)) status.append(el('span', '换个关键词，或清除筛选后再试。'));
+    if (filtered(applied))
+      status.append(
+        el('span', applied.orderId ? '请核对订单号，或清除筛选后再试。' : '换个关键词，或清除筛选后再试。'),
+      );
   }
   function failure(e, action, info) {
     if (e.name === 'AbortError') return;
@@ -152,6 +198,7 @@ desk.start(async (user) => {
     const p = new URLSearchParams();
     if (f.category !== 'ALL') p.set('category', f.category);
     if (f.q) p.set('q', f.q);
+    if (f.orderId) p.set('orderId', f.orderId);
     return p;
   }
   async function load(filter = applied, append = false) {
@@ -166,7 +213,13 @@ desk.start(async (user) => {
     try {
       const data = await ui.api('/inbox?' + query);
       if (turn !== revision) return;
-      const rows = data.items.map((item) => row(item, filter.q));
+      // 旧版本服务会忽略未知参数。只有服务端确认了筛选范围，才能提供批量操作。
+      if (
+        filter.orderId &&
+        (data.orderId !== filter.orderId || data.items.some((item) => String(item.order_id) !== filter.orderId))
+      )
+        throw Error('暂时无法确认订单号，请稍后重试。');
+      const rows = data.items.map((item) => row(item, filter));
       if (!append) {
         applied = filter;
         list.replaceChildren();
@@ -196,7 +249,7 @@ desk.start(async (user) => {
     }
   }
   async function mark(id, li) {
-    if (writing || loading) return;
+    if (writing || loading || !error.hidden || isDirty()) return;
     writing = true;
     sync();
     const query = li ? new URLSearchParams() : params(applied);
@@ -208,16 +261,17 @@ desk.start(async (user) => {
         await load();
         return;
       }
-      const next = li.nextElementSibling?.querySelector('button') || li.previousElementSibling?.querySelector('button');
+      const next =
+        li.nextElementSibling?.querySelector('.mail-check') || li.previousElementSibling?.querySelector('.mail-check');
       li.classList.remove('unread');
       if (applied.unread) li.remove();
-      else li.querySelector('button').remove();
+      else li.querySelector('.mail-check').remove();
       matched = Math.max(0, matched - 1);
       total = Math.max(0, total - 1);
       if (!list.children.length && !more.hidden) await load(applied, true);
       empty();
       if (document.activeElement === document.body) {
-        const focus = applied.unread ? next || list.querySelector('button') || unread : li.querySelector('a');
+        const focus = applied.unread ? next || list.querySelector('.mail-check') || unread : li.querySelector('a');
         queueMicrotask(() => focus.focus({ preventScroll: true }));
       }
     } catch (e) {
@@ -228,9 +282,23 @@ desk.start(async (user) => {
       sync();
     }
   }
-  const select = (changes) => {
-    if (!writing) return load({ ...requested, ...changes, q: input.value.trim() });
-  };
+  function select(changes) {
+    if (writing) return;
+    const value = input.value.trim();
+    const order = mode.value === 'order';
+    const orderId = order ? orderNumber(value) : '';
+    if (order && !orderId) {
+      validation.textContent = '请输入完整的数字订单号，例如 123。';
+      validation.hidden = false;
+      input.setAttribute('aria-invalid', 'true');
+      input.focus();
+      sync();
+      return;
+    }
+    if (order) input.value = orderId;
+    edit();
+    return load({ ...requested, ...changes, q: order ? '' : value, orderId });
+  }
   all.onclick = () => select({ unread: false });
   unread.onclick = () => select({ unread: true });
   categories.forEach((b) => {
@@ -242,11 +310,13 @@ desk.start(async (user) => {
     e.preventDefault();
     select({});
   };
-  input.oninput = sync;
+  input.oninput = mode.onchange = edit;
   input.addEventListener('search', () => {
-    if (!input.value && requested.q) select({});
+    if (!input.value && requested.q && mode.value === 'keyword') select({});
   });
+  exact.onclick = () => byOrder(orderNumber(applied.q), applied.category);
   byId('clearMailFilters').onclick = () => {
+    mode.value = 'keyword';
     input.value = '';
     select({ category: 'ALL' });
   };

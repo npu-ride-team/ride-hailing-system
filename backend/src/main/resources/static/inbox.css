@@ -19,7 +19,7 @@
   gap: 6px;
   margin: 0;
   padding: 4px 5px 4px 14px;
-  width: min(390px, 60%);
+  width: min(480px, 70%);
   background: white;
   border: 1px solid #dcdcd6;
   border-radius: 13px;
@@ -39,8 +39,35 @@
   box-shadow: none;
   background: none;
 }
+#findMail #mailMode {
+  flex: none;
+  width: 86px;
+  min-height: 36px;
+  margin: 0;
+  padding: 4px 7px;
+  border: none;
+  border-radius: 8px;
+  color: #344357;
+  background-color: #f4f4f2;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+#findMail #mailMode:has([value='order']:checked) {
+  background-color: #ffede5;
+  color: var(--pressed);
+}
 #findMail #mailSearch:focus-visible {
   box-shadow: none;
+}
+#mailValidation {
+  margin: -6px 0 14px;
+  color: #943526;
+  text-align: end;
+  font-size: 14px;
+}
+#findMail:has([aria-invalid='true']) {
+  border-color: var(--pressed);
 }
 #findMail button {
   min-height: 36px;
@@ -164,6 +191,21 @@
   flex: none;
   color: var(--pressed);
   font-weight: 600;
+}
+#mailScope {
+  flex-wrap: wrap;
+}
+#scopeText,
+#mailErrorText {
+  flex: 1 1 130px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.65;
+}
+#mailScope #exactMail {
+  background: white;
+  border: 1px solid #dee3e8;
+  color: #31526e;
 }
 #mailError {
   background: #fff2e9;
@@ -297,6 +339,7 @@
   align-items: center;
   gap: 4px 14px;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 .mail-body strong {
   font-size: 15px;
@@ -319,9 +362,21 @@
   font-size: 14px;
   line-height: 1.65;
 }
-.mail-body small {
-  color: #667689;
+.mail-body .mail-order-filter {
+  max-width: 100%;
+  min-height: 30px;
+  padding: 3px 8px;
+  border-radius: 7px;
+  color: #42556b;
+  background: #f3f5f8;
+  font-variant-numeric: tabular-nums;
   font-size: 12px;
+}
+.mail-order-filter span:last-child {
+  flex: none;
+  padding-left: 8px;
+  border-left: 1px solid #d4dae2;
+  color: #315d83;
 }
 .mail-body mark {
   border-radius: 3px;
@@ -339,14 +394,13 @@
 .mail-row a:hover svg {
   transform: translateX(3px);
 }
-.mail-row button {
+.mail-row .mail-check {
   border: 1px solid var(--line);
   padding: 0;
   background: white;
   border-radius: 50%;
 }
-.mail-row.done button,
-.mail-row button:enabled:hover {
+.mail-row .mail-check:enabled:hover {
   color: #08745b;
   background: #e2f6ed;
   border-color: transparent;
@@ -391,6 +445,16 @@
   }
   .inbox #findMail {
     width: 100%;
+    padding-left: 5px;
+  }
+  #findMail svg {
+    display: none;
+  }
+  #findMail button {
+    padding-inline: 12px;
+  }
+  #mailValidation {
+    text-align: start;
   }
   #findMail input {
     font-size: 16px;
@@ -448,7 +512,7 @@
     justify-self: start;
     padding: 0;
   }
-  .mail-row button {
+  .mail-row .mail-check {
     grid-area: 2/3;
     justify-self: end;
     width: 40px;

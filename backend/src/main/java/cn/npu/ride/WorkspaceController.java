@@ -13,6 +13,7 @@ import jakarta.validation.constraints.Size;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -55,15 +56,35 @@ public class WorkspaceController {
     @GetMapping("/inbox")
     public Object messages(@RequestHeader("Authorization") String a, @RequestParam(required = false) Long before,
         @RequestParam(defaultValue = "false") boolean unread, @RequestParam(defaultValue = "20") int size,
-        @RequestParam(defaultValue = "") String q, @RequestParam(defaultValue = "ALL") String category) {
-        return inbox.page(auth.user(a).id(), before, unread, size, q, category);
+        @RequestParam(defaultValue = "") String q, @RequestParam(defaultValue = "ALL") String category,
+        @RequestParam MultiValueMap<String, String> params) {
+        return inbox.page(auth.user(a).id(), before, unread, size, q, category, inboxOrderId(params));
     }
 
     @PostMapping("/inbox/{id}/read")
     public Object read(@RequestHeader("Authorization") String a, @PathVariable long id,
         @RequestParam(defaultValue = "false") boolean through, @RequestParam(defaultValue = "") String q,
-        @RequestParam(defaultValue = "ALL") String category) {
-        return Map.of("count", inbox.read(auth.user(a).id(), id, through, q, category));
+        @RequestParam(defaultValue = "ALL") String category, @RequestParam MultiValueMap<String, String> params) {
+        return Map.of("count", inbox.read(auth.user(a).id(), id, through, q, category, inboxOrderId(params)));
+    }
+
+    // Distinguish a missing filter from an empty or repeated one before a bulk update.
+    private static Long inboxOrderId(MultiValueMap<String, String> params) {
+        require(!params.containsKey("orderId[]"), 400, "请只输入一个订单号");
+        var values = params.get("orderId");
+        if (values == null) {
+            return null;
+        }
+        require(values.size() == 1, 400, "请只输入一个订单号");
+        String value = values.get(0);
+        require(value != null && value.matches("[0-9]+"), 400, "订单号必须是正整数");
+        try {
+            long id = Long.parseLong(value);
+            require(id > 0, 400, "订单号必须是正整数");
+            return id;
+        } catch (NumberFormatException ex) {
+            throw new ApiError.Failure(400, "订单号超出有效范围");
+        }
     }
 
     public record Guide(Long id, @NotBlank @Size(max = 32) String category, @NotBlank @Size(max = 90) String title,
