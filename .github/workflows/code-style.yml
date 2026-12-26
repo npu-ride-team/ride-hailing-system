@@ -28,8 +28,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-          cache: pip
-          cache-dependency-path: tools/style/requirements.txt
+        # setup.mjs uses a project-local pip cache, not the runner's default cache.
       - name: Install formatting tools
         run: |
           npm ci
