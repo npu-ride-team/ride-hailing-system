@@ -515,8 +515,7 @@ class WorkspaceFlowTest {
         assertEquals(0, call(rider, get("/api/order-history?orderId=2"), null, 200).path("items").size());
     }
 
-    @Test
-    void disputedBillIsCorrectedOnceAndNeverOverwritesPayment() throws Exception {
+    private void unpaidBill() {
         order(31, "PAYMENT_REQUESTED");
         var rule = db.queryForObject("SELECT MIN(id) FROM fare_rules WHERE city_code='XIAN'", Long.class);
         db.update("""
@@ -528,6 +527,11 @@ class WorkspaceFlowTest {
             INSERT INTO fare_bills(id,order_id,quote_id,rule_id,distance_km,duration_minutes,amount)
             VALUES('case-b',31,'case-q',?,2,4,10)
             """, rule);
+    }
+
+    @Test
+    void disputedBillIsCorrectedOnceAndNeverOverwritesPayment() throws Exception {
+        unpaidBill();
         call(rider, post("/api/journeys/31/cases"), Map.of("category", "BILL", "note", "请核对"), 200);
         var issues = call(admin, get("/api/operations"), null, 200).path("cases");
         var path = "/api/journeys/31/cases/" + issues.get(0).get("id").asLong();
@@ -547,6 +551,51 @@ class WorkspaceFlowTest {
         journey.submit(rider, 31, "BILL", "已付复核");
         var key = db.queryForObject("SELECT id FROM ride_cases WHERE order_id=31 AND state='OPEN'", Long.class);
         call(admin, post("/api/journeys/31/cases/" + key), correction, 409);
+    }
+
+    @Test
+    void secondBillCaseRequiresTheAmountSeenBeforeConfirmation() throws Exception {
+        unpaidBill();
+        String path = "/api/journeys/31/cases/";
+        journey.submit(rider, 31, "BILL", "乘客复核费用");
+        journey.submit(driver, 31, "BILL", "司机复核费用");
+        String issue = "SELECT id FROM ride_cases WHERE order_id=31 AND submitter=?";
+        long first = db.queryForObject(issue, Long.class, rider.id());
+        long second = db.queryForObject(issue, Long.class, driver.id());
+        var correction = new HashMap<String, Object>(Map.of("result", "CORRECTED", "note", "核对计费明细", "password",
+            password, "expectedAmount", 10, "amount", "9.99"));
+        call(admin, post(path + first), correction, 200);
+        var cases = db.queryForList("SELECT * FROM ride_cases WHERE order_id=31 ORDER BY id");
+        assertEquals("CORRECTED", cases.getFirst().get("state"));
+        assertEquals("OPEN", cases.getLast().get("state"));
+        String notifications = "SELECT COUNT(*) FROM ride_messages WHERE order_id=31";
+        int sent = db.queryForObject(notifications, Integer.class);
+
+        correction.put("amount", "9.80");
+        correction.put("expectedAmount", "10.00");
+        var conflict = call(admin, post(path + second), correction, 409);
+        assertTrue(conflict.path("message").asText().contains("账单金额已变化"));
+        assertEquals(new BigDecimal("9.99"), orders.detail(rider, 31).get("amount"));
+        assertEquals(new BigDecimal("9.99"),
+            db.queryForObject("SELECT amount FROM fare_bills WHERE order_id=31", BigDecimal.class));
+        assertEquals(1, db.queryForObject("SELECT version FROM ride_orders WHERE id=31", Integer.class));
+        assertEquals(cases, db.queryForList("SELECT * FROM ride_cases WHERE order_id=31 ORDER BY id"));
+        assertEquals(sent, db.queryForObject(notifications, Integer.class));
+        assertEquals(1, db.queryForObject("SELECT COUNT(*) FROM ride_events WHERE order_id=31 AND action='case-close'",
+            Integer.class));
+
+        for (String invalid : List.of("", "-9.99", "9.991")) {
+            correction.put("expectedAmount", invalid);
+            call(admin, post(path + second), correction, 400);
+        }
+        correction.put("expectedAmount", "9.99");
+        call(admin, post(path + second), correction, 200);
+        assertEquals(new BigDecimal("9.80"), orders.detail(rider, 31).get("amount"));
+        var resolved = db.queryForMap("SELECT * FROM ride_cases WHERE id=?", second);
+        assertEquals("CORRECTED", resolved.get("state"));
+        assertEquals(new BigDecimal("9.99"), resolved.get("previous_amount"));
+        assertEquals(new BigDecimal("9.80"), resolved.get("revised_amount"));
+        assertEquals(cases.getFirst(), db.queryForMap("SELECT * FROM ride_cases WHERE id=?", first));
     }
 
     @Test

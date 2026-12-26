@@ -143,7 +143,8 @@ public class JourneyService {
     }
 
     @Transactional
-    public void resolve(User admin, long id, long caseId, String result, String note, BigDecimal revised) {
+    public void resolve(User admin, long id, long caseId, String result, String note, BigDecimal revised,
+        BigDecimal expectedAmount) {
         role(admin, "ADMIN");
         var o = orders.locked(id);
         String status = o.get("status").toString();
@@ -160,6 +161,7 @@ public class JourneyService {
                 SELECT id FROM money_payments WHERE order_id=? AND status IN ('SUCCESS','UNKNOWN','PENDING')
                 """, id).isEmpty(), 409, "存在已支付或核对中的支付，暂不能更正");
             previous = (BigDecimal)o.get("amount");
+            require(expectedAmount == null || previous.compareTo(expectedAmount) == 0, 409, "账单金额已变化，请刷新后重新确认");
             require(previous.compareTo(revised) != 0, 409, "金额未变化");
             require(
                 db.update("UPDATE fare_bills SET amount=? WHERE order_id=? AND amount=?", revised, id, previous) == 1,
@@ -168,7 +170,7 @@ public class JourneyService {
                 revised, id);
             inbox.parties(id, "账单更正", "行程 #" + id + " 已从 " + previous + " 元更正为 " + revised + " 元，请核对后支付");
         } else {
-            require(revised == null, 400, "仅更正账单时填写新金额");
+            require(revised == null && expectedAmount == null, 400, "仅更正账单时填写金额");
         }
         db.update("""
             UPDATE ride_cases SET reviewer=?,resolution=?,state=?,previous_amount=?,revised_amount=?,
