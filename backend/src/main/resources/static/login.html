@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>登录 - 行间</title>
     <link rel="stylesheet" href="/app.css?v=20261221b" />
-    <link rel="stylesheet" href="/account.css?v=20261221b" />
+    <link rel="stylesheet" href="/account.css?v=phone3" />
   </head>
   <body class="access-page">
     <main>
@@ -85,9 +85,9 @@
               <button class="plain" id="switchPhone" type="button">验证码登录</button>
             </div>
           </form>
-          <form id="phoneForm" method="post" hidden>
-            <h1>手机号登录</h1>
-            <p class="hint">首次验证后，将按所选身份创建账号。管理员请使用账号登录。</p>
+          <form id="phoneForm" method="post" hidden novalidate>
+            <h1>验证码登录</h1>
+            <p class="phone-intro">首次登录会按所选身份创建账号。已有账号请选择原来的身份。</p>
             <div class="field"
               ><label for="phoneRole">登录身份</label>
               <select id="phoneRole"
@@ -99,6 +99,7 @@
               ><label for="phone">手机号</label>
               <input
                 id="phone"
+                aria-describedby="phoneStatus"
                 type="tel"
                 autocomplete="tel-national"
                 inputmode="numeric"
@@ -107,12 +108,14 @@
                 placeholder="11 位手机号"
                 required
               />
+              <p id="phoneStatus" class="field-note" aria-live="polite"></p>
             </div>
             <div class="field"
               ><label for="code">短信验证码</label>
               <div class="code-line"
                 ><input
                   id="code"
+                  aria-describedby="codeStatus smsStatus"
                   autocomplete="one-time-code"
                   inputmode="numeric"
                   maxlength="6"
@@ -122,7 +125,8 @@
                 />
                 <button class="secondary" id="sendCode" type="button">获取验证码</button></div
               >
-              <p id="smsStatus" class="hint" role="status"></p>
+              <p id="codeStatus" class="field-note" aria-live="polite"></p>
+              <p id="smsStatus" role="status"></p>
             </div>
             <button type="submit" class="primary-action">登录</button>
             <div class="change-mode"
@@ -136,7 +140,7 @@
     </main>
     <script src="/ui.js?v=20261221b"></script>
     <script src="/account-fields.js?v=20261221b"></script>
-    <script src="/phone.js?v=20261221b"></script>
-    <script src="/login.js?v=20261221b"></script>
+    <script src="/phone.js?v=phone3"></script>
+    <script src="/login.js?v=phone3"></script>
   </body>
 </html>

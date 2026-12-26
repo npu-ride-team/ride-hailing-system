@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>个人中心 - 行间</title>
     <link rel="stylesheet" href="/app.css?v=20261221b" />
-    <link rel="stylesheet" href="/account.css?v=20261221b" />
+    <link rel="stylesheet" href="/account.css?v=phone3" />
     <link rel="stylesheet" href="/personal.css?v=settings2" />
     <link rel="stylesheet" href="/travel.css" />
   </head>
@@ -369,12 +369,13 @@
             </article>
             <article>
               <h2 id="phoneTitle">绑定手机号</h2>
-              <p class="muted">当前手机　<span id="currentPhone"></span></p>
-              <form id="phoneForm" method="post">
+              <p class="phone-summary">当前手机号<strong id="currentPhone"></strong></p>
+              <form id="phoneForm" method="post" novalidate>
                 <div class="field"
                   ><label for="phone">新手机号</label>
                   <input
                     id="phone"
+                    aria-describedby="phoneStatus"
                     type="tel"
                     inputmode="numeric"
                     autocomplete="tel-national"
@@ -383,12 +384,14 @@
                     required
                     placeholder="11 位手机号"
                   />
+                  <p id="phoneStatus" class="field-note" aria-live="polite"></p>
                 </div>
                 <div class="field"
                   ><label for="code">短信验证码</label>
                   <div class="code-line"
                     ><input
                       id="code"
+                      aria-describedby="codeStatus smsStatus"
                       inputmode="numeric"
                       autocomplete="one-time-code"
                       pattern="[0-9]{6}"
@@ -398,10 +401,11 @@
                     />
                     <button class="secondary" id="sendCode" type="button">获取验证码</button></div
                   >
-                  <p id="smsStatus" class="hint" role="status"></p>
+                  <p id="codeStatus" class="field-note" aria-live="polite"></p>
+                  <p id="smsStatus" role="status"></p>
                 </div>
-                <button type="submit">验证并重新登录</button>
-                <p class="hint">更新手机号后，所有会话将退出。管理员仍使用账号密码登录。</p>
+                <p id="bindHint" class="phone-intro">请使用新号码收到的验证码。绑定后，所有设备都需要重新登录。</p>
+                <button type="submit">验证并绑定</button>
               </form>
             </article>
             <article hidden id="contacts">
@@ -460,7 +464,7 @@
     </main>
     <script src="/ui.js?v=20261221b"></script>
     <script src="/account-fields.js?v=20261221b"></script>
-    <script src="/phone.js?v=20261221b"></script>
+    <script src="/phone.js?v=phone3"></script>
     <script src="/account-avatar.js?v=20261221b"></script>
     <script src="/travel.js"></script>
     <script src="/personal.js?v=settings2"></script>

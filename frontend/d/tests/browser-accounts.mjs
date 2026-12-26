@@ -11,6 +11,7 @@ import { chromium } from 'playwright-core';
 import { unifiedRide } from './unified-ride.mjs';
 import { teamRide } from './team-ride.mjs';
 import { contractFixture } from './map-contract.mjs';
+import { verifyPhoneFlow } from './phone-flow.mjs';
 import { writeDemoReport } from './ride-demo.mjs';
 import { verifyPersonalPages } from './personal-flow.mjs';
 
@@ -137,6 +138,7 @@ try {
     assert.equal(integrated, true, '缺少一体化前端');
   if (process.argv.includes('--personal-flow')) await checkPersonalFlow(url);
   else if (process.argv.includes('--personal')) await checkPersonal(url);
+  else if (process.argv.includes('--phone-flow')) await verifyPhoneFlow({ page, url, register, anonymous, shot });
   else {
     if (!demo) await checkAccounts(url, integrated);
     await checkRide(preview?.origin ?? url, integrated);
