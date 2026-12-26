@@ -18,6 +18,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -97,8 +98,11 @@ class DispatchReassignTest extends CachedRouteTestSupport {
         var accepted = call(driver.token(), put("/api/order"), Map.of("orderId", id, "action", "ACCEPT",
                 "expectedVersion", detail.path("version").asLong()), 200).path("data");
         assertEquals("BUSY", work(driver));
+        // Match DATETIME(3) precision so rapid requests cannot round the previous fix into the future.
+        Instant firstSampleAt = Instant.now().truncatedTo(ChronoUnit.MILLIS).plusMillis(1);
         for (int seq = 2; seq <= 5; seq++) {
-            var location = Map.of("orderId", id, "lng", lng + seq * 0.001, "lat", LAT, "seq", seq);
+            var location = Map.of("orderId", id, "lng", lng + seq * 0.001, "lat", LAT, "seq", seq,
+                    "collectedAt", firstSampleAt.plusMillis(seq - 2).toString());
             assertTrue(call(driver.token(), post("/api/point/upload"), location, 200).at("/data/accepted").asBoolean());
         }
         String track = "/api/point/track/" + id;
