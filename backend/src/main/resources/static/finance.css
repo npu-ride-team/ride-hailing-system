@@ -48,6 +48,34 @@
   gap: 18px 32px;
   max-width: 78%;
 }
+/* 管理员资金操作卡片改为全宽自适应网格，避免右侧长列、左侧大片留白 */
+body[data-role='ADMIN'] .columns {
+  grid-template-columns: minmax(0, 1fr);
+}
+body[data-role='ADMIN'] #forms {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+  gap: 20px;
+}
+body[data-role='ADMIN'] #forms > article {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+}
+body[data-role='ADMIN'] #forms > article > form {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+body[data-role='ADMIN'] #forms button {
+  width: 100%;
+}
+body[data-role='ADMIN'] #forms button + button {
+  margin: 10px 0 0;
+}
+body[data-role='ADMIN'] #forms > article > form > button[type='submit'] {
+  margin-top: auto;
+}
 #reconciliation,
 #withdrawalPanel,
 #refundReview,

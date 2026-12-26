@@ -533,6 +533,7 @@ function build(integrated, selected) {
     };
   }
   const admin = user.role === 'ADMIN';
+  document.body.dataset.role = user.role;
   $('reconciliation').hidden = !admin;
   $('ownerFilter').hidden = !admin;
   $('ledgerPanel').hidden = admin;
