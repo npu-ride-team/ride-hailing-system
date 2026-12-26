@@ -6,7 +6,7 @@
     <title>消息中心 - 行间</title>
     <link rel="stylesheet" href="/app.css?v=20261221b" />
     <link rel="stylesheet" href="/desk.css?v=20261221b" />
-    <link rel="stylesheet" href="/inbox.css?v=20261227" />
+    <link rel="stylesheet" href="/inbox.css?v=inbox9" />
   </head>
   <body>
     <header id="appHeader" hidden></header>
@@ -16,17 +16,23 @@
         <div class="mail-heading">
           <h1>消息中心</h1>
           <form id="findMail" role="search">
+            <select id="mailMode" aria-label="搜索方式">
+              <option value="keyword">关键词</option>
+              <option value="order">订单号</option>
+            </select>
             <input
               id="mailSearch"
               type="search"
               aria-label="搜索消息"
-              placeholder="搜索标题、内容或订单号"
+              aria-describedby="mailValidation"
+              placeholder="文字或单号片段"
               maxlength="64"
               autocomplete="off"
             />
             <button type="submit">搜索</button>
           </form>
         </div>
+        <p id="mailValidation" role="alert" hidden></p>
         <div class="mailbox">
           <div id="mailCategories" role="group" aria-label="消息分类">
             <button data-category="ALL" aria-pressed="true">全部</button>
@@ -44,7 +50,8 @@
             <button id="refreshMail" aria-label="刷新" title="刷新"></button>
           </div>
           <div id="mailScope" hidden>
-            <span id="scopeText"></span>
+            <span id="scopeText" role="status"></span>
+            <button id="exactMail" hidden>按订单号查找</button>
             <button id="clearMailFilters">清除筛选</button>
           </div>
           <div id="mailError" role="alert" hidden>
@@ -59,5 +66,5 @@
     </main>
     <script src="/ui.js?v=20261227"></script>
     <script src="/desk.js?v=20261221b"></script>
-    <script src="/inbox.js?v=20261227"></script> </body
+    <script src="/inbox.js?v=inbox9"></script> </body
 ></html>

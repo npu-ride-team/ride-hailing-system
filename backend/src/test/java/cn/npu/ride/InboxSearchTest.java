@@ -132,6 +132,77 @@ class InboxSearchTest {
     }
 
     @Test
+    void exactOrderFilterIntersectsKeywordCategoryAndOwnerAcrossPagesAndBulkRead() throws Exception {
+        inbox.send(other.id(), "退款成功", "本单已退", 12L);
+        inbox.send(passenger.id(), "退款成功", "本单已退", 123L);
+        inbox.send(passenger.id(), "退款成功", "订单12已退", null);
+        inbox.send(passenger.id(), "退款成功", "订单12已退", 98L);
+        inbox.send(passenger.id(), "售后回复", "本单已退", 12L);
+        inbox.send(passenger.id(), "账单", "付款完成", 12L);
+        inbox.send(passenger.id(), "退款成功", "首笔已退", 12L);
+        inbox.send(passenger.id(), "退款成功", "次笔已退", 12L);
+
+        var keyword = call(search("12", "ALL"));
+        assertFalse(keyword.has("orderId"));
+        assertEquals(7, keyword.get("matchedUnread").asInt());
+        var exact = call(get("/api/inbox").param("orderId", "0012"));
+        assertEquals("12", exact.get("orderId").textValue());
+        assertEquals(4, exact.get("matchedUnread").asInt());
+        assertEquals(4, exact.get("items").size());
+        for (var item : exact.get("items")) {
+            assertEquals(12L, item.get("order_id").asLong());
+        }
+
+        var first = call(search("已退", "WALLET").param("orderId", "12").param("size", "1"));
+        assertTrue(first.get("more").asBoolean());
+        assertEquals(2, first.get("matchedUnread").asInt());
+        assertEquals("次笔已退", first.at("/items/0/content").asText());
+        long newest = first.at("/items/0/id").asLong();
+        inbox.send(passenger.id(), "退款成功", "末笔已退", 12L);
+        var next = call(search("已退", "WALLET").param("orderId", "12").param("before", Long.toString(newest))
+            .param("unread", "true"));
+        assertEquals(8, next.get("unread").asInt());
+        assertEquals(3, next.get("matchedUnread").asInt());
+        assertEquals(1, next.get("items").size());
+        assertEquals("首笔已退", next.at("/items/0/content").asText());
+        assertFalse(next.get("more").asBoolean());
+
+        assertEquals(2, call(through(newest, "已退", "WALLET").param("orderId", "12")).get("count").asInt());
+        var left = call(search("已退", "WALLET").param("orderId", "12").param("unread", "true"));
+        assertEquals(6, left.get("unread").asInt());
+        assertEquals(1, left.get("matchedUnread").asInt());
+        assertEquals("末笔已退", left.at("/items/0/content").asText());
+        assertEquals(3, call(get("/api/inbox").param("orderId", "12")).get("matchedUnread").asInt());
+        assertEquals(1L, inbox.page(other.id(), null, true, 10).get("unread"));
+        var single = post("/api/inbox/{id}/read", left.at("/items/0/id").asLong()).param("orderId", "98");
+        assertEquals(1, call(single).get("count").asInt());
+    }
+
+    @Test
+    void rejectsInvalidOrderFiltersWithoutFallingBackToAllMessages() throws Exception {
+        inbox.send(passenger.id(), "订单提醒", "请留意", 12L);
+        inbox.send(passenger.id(), "客服回复", "已处理", null);
+        var page = call(get("/api/inbox"));
+        long id = page.at("/items/0/id").asLong();
+        for (String[] values : new String[][] {{""}, {" "}, {"abc"}, {"-1"}, {"+1"}, {"0"}, {"1.2"}, {"12", "12"},
+            {"12", ""}, {"12,34"}, {"9223372036854775808"}}) {
+            for (var request : new MockHttpServletRequestBuilder[] {get("/api/inbox"), through(id, "", "ALL")}) {
+                mvc.perform(request.header("Authorization", token).param("orderId", values))
+                    .andExpect(status().isBadRequest());
+            }
+        }
+        mvc.perform(through(id, "", "ALL").header("Authorization", token).param("orderId[]", "12"))
+            .andExpect(status().isBadRequest());
+        String max = Long.toString(Long.MAX_VALUE);
+        var empty = call(get("/api/inbox").param("orderId", max));
+        assertEquals(max, empty.get("orderId").textValue());
+        assertEquals(0, empty.get("items").size());
+        assertEquals(0, empty.get("matchedUnread").asInt());
+        assertEquals(2, empty.get("unread").asInt());
+        assertEquals(0, call(through(id, "", "ALL").param("orderId", max)).get("count").asInt());
+    }
+
+    @Test
     void queryAndBulkReadTreatWildcardsAndEscapeCharactersLiterally() throws Exception {
         inbox.send(passenger.id(), "账号安全", "AAB100次", null);
         inbox.send(passenger.id(), "个人资料", "A_B100%!\\", null);

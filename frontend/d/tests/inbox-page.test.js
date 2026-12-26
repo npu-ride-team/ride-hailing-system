@@ -112,3 +112,155 @@ test('同一订单的消息按身份和实际业务选择入口', () => {
   expect(target('PASSENGER', row(42, '预约已发单', 'TRIP')).href).toBe('/passenger/track/42');
   expect(target('DRIVER', { topic: '提现结果' }).href).toBe('/finance.html#withdrawalPanel');
 });
+
+// 消息编号与订单号刻意不同，分页和已读边界只使用消息编号。
+const orderMail = (id) => ({ ...row(id, '支付成功', 'WALLET'), order_id: 123, content: '订单 #123 已支付' });
+const orderPage = (...items) => ({ ...page(...items), orderId: '123' });
+const query = (path) => Object.fromEntries(new URLSearchParams(path.split('?')[1]));
+function selectOrder(value) {
+  byId('mailMode').value = 'order';
+  byId('mailMode').dispatchEvent(new Event('change', { bubbles: true }));
+  byId('mailSearch').value = value;
+  byId('mailSearch').dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+test('相同数字从关键词切到完整订单号须重新搜索，分类、翻页和批量沿用精确范围', async () => {
+  const first = orderMail(81);
+  const api = vi
+    .fn()
+    .mockResolvedValueOnce(page(first))
+    .mockResolvedValueOnce(page(first))
+    .mockResolvedValueOnce(orderPage(first))
+    .mockResolvedValueOnce({ ...orderPage(first), more: true, matchedUnread: 2 })
+    .mockResolvedValueOnce({ ...orderPage(orderMail(58)), matchedUnread: 2 })
+    .mockResolvedValueOnce({ count: 2 })
+    .mockResolvedValueOnce(orderPage())
+    .mockResolvedValueOnce(page());
+  await open(api);
+  expect(byId('mailMode').value).toBe('keyword');
+  byId('mailSearch').value = '123';
+  byId('findMail').requestSubmit();
+  await flushPromises();
+  expect(query(api.mock.lastCall[0])).toEqual({ unread: 'false', q: '123' });
+  expect(byId('readAll').disabled).toBe(false);
+
+  selectOrder('123');
+  expect(byId('readAll').disabled).toBe(true);
+  byId('readAll').click();
+  expect(api).toHaveBeenCalledTimes(2);
+  byId('findMail').requestSubmit();
+  await flushPromises();
+  expect(query(api.mock.lastCall[0])).toEqual({ unread: 'false', orderId: '123' });
+  clickCategory('WALLET');
+  await flushPromises();
+  const filter = { category: 'WALLET', orderId: '123' };
+  expect(query(api.mock.lastCall[0])).toEqual({ ...filter, unread: 'false' });
+  byId('more').click();
+  await flushPromises();
+  expect(query(api.mock.lastCall[0])).toEqual({ ...filter, unread: 'false', before: '81' });
+  expect(byId('letters').children).toHaveLength(2);
+  byId('readAll').click();
+  await flushPromises();
+  const writes = api.mock.calls.filter(([, method]) => method === 'POST');
+  expect(writes).toHaveLength(1);
+  expect(writes[0][0].split('?')[0]).toBe('/inbox/81/read');
+  expect(query(writes[0][0])).toEqual({ ...filter, through: 'true' });
+  expect(query(api.mock.lastCall[0])).toEqual({ ...filter, unread: 'false' });
+  byId('clearMailFilters').click();
+  await flushPromises();
+  expect(byId('mailMode').value).toBe('keyword');
+  expect(byId('mailSearch').value).toBe('');
+  expect(query(api.mock.lastCall[0])).toEqual({ unread: 'false' });
+});
+
+test.each(['', '0', '-1', '1.2', '1e3', '9223372036854775808'])('非法完整订单号“%s”不发送请求', async (value) => {
+  const api = vi.fn().mockResolvedValue(page(orderMail(81)));
+  await open(api);
+  selectOrder(value);
+  byId('findMail').requestSubmit();
+  await flushPromises();
+  expect(byId('mailValidation').hidden).toBe(false);
+  expect(byId('mailValidation').textContent.trim()).not.toBe('');
+  expect(byId('readAll').disabled).toBe(true);
+  expect(api).toHaveBeenCalledOnce();
+});
+
+test('只看本单按关联订单过滤，不误用消息编号或写入已读', async () => {
+  const api = vi
+    .fn()
+    .mockResolvedValueOnce(page(orderMail(81)))
+    .mockResolvedValueOnce(orderPage(orderMail(81)));
+  await open(api);
+  byId('letters').querySelector('.mail-order-filter').click();
+  await flushPromises();
+  expect(byId('mailMode').value).toBe('order');
+  expect(byId('mailSearch').value).toBe('123');
+  expect(query(api.mock.lastCall[0])).toEqual({ unread: 'false', orderId: '123' });
+  expect(api.mock.calls.some(([, method]) => method === 'POST')).toBe(false);
+});
+
+test('数字关键词转完整订单号时保留原分类，服务端混入其他订单则不允许标记', async () => {
+  const api = vi
+    .fn()
+    .mockResolvedValueOnce(page())
+    .mockResolvedValueOnce(page(orderMail(81)))
+    .mockResolvedValueOnce(orderPage({ ...orderMail(81), order_id: 1234 }));
+  await open(api);
+  byId('mailSearch').value = '123';
+  clickCategory('WALLET');
+  await flushPromises();
+  expect(byId('exactMail').hidden).toBe(false);
+  byId('exactMail').click();
+  await flushPromises();
+  expect(query(api.mock.lastCall[0])).toEqual({ category: 'WALLET', orderId: '123', unread: 'false' });
+  expect(byId('mailError').hidden).toBe(false);
+  expect(byId('readAll').disabled).toBe(true);
+});
+
+test.each([undefined, '1234'])('精确查询返回的订单号为 %s 时阻止扩大批量已读范围', async (echo) => {
+  const api = vi
+    .fn()
+    .mockResolvedValueOnce(page(orderMail(81)))
+    .mockResolvedValueOnce({
+      ...page(orderMail(81)),
+      ...(echo === undefined ? {} : { orderId: echo }),
+    });
+  await open(api);
+  selectOrder('123');
+  byId('findMail').requestSubmit();
+  await flushPromises();
+  expect(byId('mailError').hidden).toBe(false);
+  expect(byId('readAll').disabled).toBe(true);
+  byId('readAll').click();
+  expect(api).toHaveBeenCalledTimes(2);
+});
+
+test('单条已读结果不明时停用所有已读操作和翻页，重试只读，核对成功后恢复', async () => {
+  const api = vi
+    .fn()
+    .mockResolvedValueOnce({ ...page(orderMail(81), orderMail(58)), more: true })
+    .mockRejectedValueOnce(Object.assign(Error('请求超时'), { transport: true }))
+    .mockRejectedValueOnce(Error('加载失败'))
+    .mockResolvedValueOnce({ ...page(orderMail(58)), more: true });
+  await open(api);
+  const checks = () => [...byId('letters').querySelectorAll('.mail-check')];
+  checks()[0].click();
+  await flushPromises();
+  expect(api.mock.calls[1][0]).toBe('/inbox/81/read?through=false');
+  expect(byId('mailErrorText').textContent).toContain('已读状态待核对');
+  for (const count of [2, 3]) {
+    expect(checks()).toHaveLength(2);
+    for (const control of [...checks(), byId('readAll'), byId('more')]) {
+      expect(control.disabled).toBe(true);
+      control.click();
+    }
+    expect(api).toHaveBeenCalledTimes(count);
+    byId('retryMail').click();
+    await flushPromises();
+  }
+  expect(api.mock.calls.map(([, method = 'GET']) => method)).toEqual(['GET', 'POST', 'GET', 'GET']);
+  expect(api.mock.calls.slice(2).every(([path]) => path === api.mock.calls[0][0])).toBe(true);
+  expect(byId('mailError').hidden).toBe(true);
+  expect(checks()).toHaveLength(1);
+  for (const control of [...checks(), byId('readAll'), byId('more')]) expect(control.disabled).toBe(false);
+});
