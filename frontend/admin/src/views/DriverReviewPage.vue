@@ -26,7 +26,16 @@ interface Application {
 }
 type Mode='details'|'review'|'bind'|'unbind'|'disable'|'restore';
 const labels = {details:'司机详情', review:'审核证件', bind:'绑定车辆', unbind:'解绑车辆', disable:'禁止运营', restore:'恢复运营'};
-const filters=reactive({keyword:'',review:'',work:'',from:'',to:''});
+const defaults={keyword:'',review:'',work:'',from:'',to:''};
+const filters=reactive({...defaults});
+const params=new URLSearchParams(location.search);
+if (params.get('review')==='PENDING') filters.review='PENDING';
+filters.keyword=(params.get('plate')||'').slice(0,20);
+function resetSearch(review=''){
+  Object.assign(filters,defaults,{review});
+  window.history.replaceState(window.history.state,'',location.pathname+(review?'?review=PENDING':''));
+  void load(1);
+}
 const drivers=ref<Driver[]>([]);
 const total=ref(0);
 const page=ref(1);
@@ -68,6 +77,10 @@ async function load(next=page.value) {
   busy.value=true;
   error.value='';
   try {
+    if(filters.from && filters.to && filters.from>filters.to) {
+      error.value='注册开始日期不能晚于结束日期';
+      return;
+    }
     const result=await http.get<{items:Driver[];total:number}>('/api/admin/drivers/page',{params:{...filters,page:next}});
     drivers.value=result.data.items;
     total.value=result.data.total;
@@ -169,6 +182,11 @@ onBeforeUnmount(()=>{cleanup();document.removeEventListener('visibilitychange',r
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <p v-if="success" class="success" role="status">{{ success }}</p>
     <section>
+      <div class="review-tools">
+        <button :disabled="busy" @click="resetSearch('PENDING')">待审核司机</button>
+        <a href="/vehicles.html">车辆档案 →</a>
+        <a href="/pricing.html">核对城市与车型 →</a>
+      </div>
       <form class="toolbar" @submit.prevent="load(1)">
         <input type="search" v-model="filters.keyword" placeholder="账号、姓名、手机或车牌" aria-label="搜索司机" />
         <select v-model="filters.review" aria-label="审核状态">
@@ -183,6 +201,7 @@ onBeforeUnmount(()=>{cleanup();document.removeEventListener('visibilitychange',r
         <label class="range">注册自<input type="date" v-model="filters.from" aria-label="注册开始日期"/></label>
         <label class="range">截至<input type="date" v-model="filters.to" aria-label="注册结束日期"/></label>
         <button class="primary" type="submit" :disabled="busy">查询</button>
+        <button type="button" :disabled="busy" @click="resetSearch()">重置</button>
       </form>
       <table v-if="drivers.length" aria-label="司机账号" :aria-busy="busy">
         <thead><tr><th>司机账号</th><th>审核状态</th><th>车辆</th><th>运营状态</th><th>操作</th></tr></thead>
@@ -350,7 +369,7 @@ footer { justify-content: flex-end; margin-top: 8px; }
 header { flex-wrap:wrap }
 header h1 { margin-right:auto }
 a { color:var(--rh-primary-press); font-size:14px; text-decoration:none }
-.toolbar { display:flex }
+.toolbar { display:flex; flex-wrap:wrap }
 .toolbar .range {display:flex; align-items:center; gap:6px; white-space:nowrap}
 .paging { padding:12px 16px; color:var(--rh-text-3); font-size:13px }
 dialog { width:min(94%,680px); max-height:90vh; overflow:auto }
@@ -369,4 +388,7 @@ dialog h2 { overflow-wrap:anywhere }
   .paging {flex-wrap:wrap; padding-inline:12px}
   tbody tr {grid-template-columns:minmax(0,1fr) auto}
 }
+.review-tools{display:flex;align-items:center;flex-wrap:wrap;gap:18px;padding:14px 20px;border-bottom:1px solid var(--rh-border,#eee)}
+.review-tools a{color:var(--rh-primary-press);font-size:14px}
+tbody tr:hover{background:#fff8f4}
 </style>

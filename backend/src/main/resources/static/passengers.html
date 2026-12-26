@@ -16,6 +16,7 @@
     <article>
       <form class="filters" id="filters">
         <input name="keyword" aria-label="用户名、昵称或手机号" placeholder="用户名、昵称或手机号" type="search" maxlength="60">
+        <select name="enabled" aria-label="账号状态"><option value="">全部状态</option><option value="true">正常</option><option value="false">已停用</option></select>
         <button type="submit">查询</button>
       </form>
       <div class="data"><table>

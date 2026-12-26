@@ -26,7 +26,7 @@ import static cn.npu.ride.ApiError.require;
 @Service
 public class AuthService {
     public record User(long id, String username, String role, boolean online, boolean approved, String nickname) {}
-    private record Session(long userId, Instant expires, Instant idleUntil) {
+    private record Session(long userId, Instant expires, Instant idleUntil, String device) {
         boolean valid(Instant now) { return now.isBefore(expires) && now.isBefore(idleUntil); }
     }
     private final Clock clock;
@@ -189,7 +189,9 @@ public class AuthService {
         require(enabled(id), 403, "账号已停用，请联系管理员");
         var now=clock.instant();
         String token = UUID.randomUUID().toString() + UUID.randomUUID();
-        sessions.put(sessionRef(token), new Session(id,now.plusSeconds(43200),now.plus(idleTimeout)));
+        String device=deviceName();
+        db.update("INSERT INTO ride_login_events(user_id,device,logged_at) VALUES (?,?,?)",id,device,java.sql.Timestamp.from(now));
+        sessions.put(sessionRef(token), new Session(id,now.plusSeconds(43200),now.plus(idleTimeout),device));
         return Map.of("token",token,"user",find(id),"expiresIn",43200,"idleSeconds",idleTimeout.toSeconds());
     }
     @Transactional
@@ -256,7 +258,7 @@ public class AuthService {
             var now=clock.instant();
             if(!existing.valid(now)) return null;
             if(existing.userId()!=userId) return existing;
-            return new Session(existing.userId(),existing.expires(),now.plus(idleTimeout));
+            return new Session(existing.userId(),existing.expires(),now.plus(idleTimeout),existing.device());
         });
         return touched!=null && touched.userId()==userId;
     }
@@ -265,6 +267,28 @@ public class AuthService {
     public void removeExpired() {
         var now=clock.instant();
         sessions.entrySet().removeIf(e->!e.getValue().valid(now));
+    }
+
+    private static String deviceName() {
+        var attributes=org.springframework.web.context.request.RequestContextHolder.getRequestAttributes();
+        if (!(attributes instanceof org.springframework.web.context.request.ServletRequestAttributes a)) return "应用登录";
+        String ua=String.valueOf(a.getRequest().getHeader("User-Agent"));
+        String os=ua.contains("Android")?"Android":ua.matches(".*(iPhone|iPad).*")?"iOS":ua.contains("Windows")?"Windows":ua.contains("Macintosh")?"macOS":ua.contains("Linux")?"Linux":"其他系统";
+        String browser=ua.contains("Edg/")?"Edge":ua.contains("Chrome/")?"Chrome":ua.contains("Firefox/")?"Firefox":ua.contains("Safari/")?"Safari":"客户端";
+        return os+" "+browser;
+    }
+    record Device(String name, Instant login, boolean current) {}
+    List<Device> devices(String bearer) {
+        long id=user(bearer).id();
+        String current=sessionRef(bearer.substring(7));
+        return sessions.entrySet().stream().filter(e->e.getValue().userId()==id && e.getValue().valid(clock.instant()))
+            .map(e->new Device(e.getValue().device(),e.getValue().expires().minusSeconds(43200),current.equals(e.getKey())))
+            .sorted(java.util.Comparator.comparing(Device::login).reversed()).toList();
+    }
+    void logoutOthers(String bearer) {
+        long id=user(bearer).id();
+        String current=sessionRef(bearer.substring(7));
+        sessions.entrySet().removeIf(e->e.getValue().userId()==id && !current.equals(e.getKey()));
     }
 
     void invalidate(User user) {

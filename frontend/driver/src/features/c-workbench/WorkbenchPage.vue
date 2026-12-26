@@ -14,6 +14,7 @@ import DriverSettlement from './DriverSettlement.vue';
 import PaymentFollowUp from './PaymentFollowUp.vue';
 import DevicePosition from './DevicePosition.vue';
 import { integrated } from '../../stores/session';
+import { usePersonal, useOfferAlerts } from '../../services/personal';
 
 /**
  * 司机工作台（C 核心页面）。
@@ -24,6 +25,8 @@ import { integrated } from '../../stores/session';
 const router = useRouter();
 const workbench = useWorkbench();
 const position = usePosition();
+const {profile,wishes,routeOptions}=usePersonal(()=>workbench.order);
+useOfferAlerts(()=>profile.value,()=>workbench.task?.attemptId);
 
 const polyline = ref<[number, number][]>([]);
 const routeLoading = ref(false);
@@ -50,7 +53,15 @@ const cityNames = computed(() => {
 });
 
 const unsettled = computed(() => workbench.backgroundOrders.filter(o => o.status === 6).length);
-const visibleBills = computed(() => workbench.backgroundOrders.filter(o => !integrated || o.status !== 8));
+const visibleBills = computed(() => {
+  const list=workbench.backgroundOrders.filter(o => !integrated || o.status !== 8);
+  const pos=position.current;
+  if(profile.value.order_sort==='RECENT')return list.sort((a,b)=>Number(b.orderId)-Number(a.orderId));
+  if(!pos || profile.value.order_sort!=='NEAR')return list;
+  const distance=(o:typeof list[number])=>o.originLng==null || o.originLat==null ? Infinity :
+    Math.hypot((Number(o.originLng)-pos.lng)*Math.cos(pos.lat*Math.PI/180),Number(o.originLat)-pos.lat);
+  return list.sort((a,b)=>distance(a)-distance(b));
+});
 watch(() => workbench.pendingCount, (count, previous) => {
   if (count > (previous ?? 0)) showBackground.value = true;
 }, { immediate: true });
@@ -166,6 +177,7 @@ async function loadRoute() {
       originLat: position.current.lat,
       destLng: target.lng,
       destLat: target.lat,
+      ...routeOptions.value,
     });
     if (version === routeVersion) polyline.value = route.polyline;
   } catch {
@@ -182,7 +194,7 @@ onMounted(() => {
   void get<CityView[]>('/api/cities').catch(() => []).then(list => { cities.value = list ?? []; });
 });
 
-watch(() => [targetPoint.value?.lng, targetPoint.value?.lat, position.located].join(','), () => void loadRoute());
+watch(() => [targetPoint.value?.lng, targetPoint.value?.lat, position.located,routeOptions.value.strategy].join(','), () => void loadRoute());
 
 async function onPrimary() {
   const action = workbench.primaryAction;
@@ -301,6 +313,7 @@ async function onPrimary() {
               <span class="muted">预估 <RhAmount :fen="orderAmount" size="large" /></span>
             </div>
 
+            <p v-if="wishes">乘客偏好　{{ wishes }}</p>
             <a v-if="integrated" :href="'/journey.html?id=' + workbench.order.orderId">乘客资料与联系</a>
             <TripMeter v-if="workbench.order.status === 5" :key="workbench.order.orderId" :order-id="workbench.order.orderId" />
             <RhStops>

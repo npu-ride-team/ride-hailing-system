@@ -71,8 +71,11 @@
           <label>名称或编码<input name="q" type="search" placeholder="搜索城市"></label>
           <label>状态<select name="state"><option value="">全部</option><option>已开通</option><option>待开通</option><option>已归档</option></select></label>
           <label>排序<select name="sort"><option value="name">城市名称</option><option value="code">城市编码</option><option value="enabled">开通优先</option></select></label>
+          <label>已开通车型<select name="service"><option value="">不限车型</option></select></label>
+          <button type="reset" class="secondary">重置</button>
           <button id="reload">查询</button>
         </form>
+        <p class="muted" id="cityCount" role="status"></p>
         <div id="cities"></div>
         <div id="pager" class="actions"></div>
       </article>

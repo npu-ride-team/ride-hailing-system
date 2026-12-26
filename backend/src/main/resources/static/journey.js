@@ -93,6 +93,37 @@ desk.start(async user=>{
   meta.append(el('span',order.city,'j-pill'),el('span',date(order.created_at)),
     el('span',(order.bill_id?'账单 ':'预估 ')+money(order.amount),'j-amount'));
   summary.append(route,meta);
+  if(!admin && ['WAITING','ACCEPTED','PICKING_UP','ARRIVED','IN_PROGRESS'].includes(order.status)){
+    const share=el('details'),intro=el('summary','分享行程与紧急联系');
+    const car=data.parties.find(p=>p.role==='DRIVER')?.plate_no;
+    const message=['行间出行',date(order.created_at),ui.displayStop(order.origin_name)+' → '+ui.displayStop(order.destination_name),
+      states[order.status],car&&'车牌 '+car].filter(Boolean).join('\n');
+    share.append(intro,el('p','仅分享以下行程摘要，不包含实时位置或登录链接。请在系统分享窗口或短信应用内确认发送。'));
+    const preview=el('pre',message);
+    preview.style.whiteSpace='pre-wrap';preview.style.overflowWrap='anywhere';
+    const button=el('button',navigator.share?'选择分享对象':'复制行程摘要');
+    button.type='button';
+    button.onclick=async()=>{
+      try{
+        if(navigator.share)await navigator.share({text:message});
+        else {await navigator.clipboard.writeText(message);ui.notice('行程摘要已复制')}
+      }catch(e){if(e.name!=='AbortError')ui.notice('请手动复制上方行程摘要',true)}
+    };
+    share.append(preview,button);summary.append(share);
+    share.ontoggle=async()=>{
+      if(!share.open || share.dataset.loaded)return;
+      share.dataset.loaded='true';
+      try {
+        const contacts=await api('/personal/contacts');
+        for(const c of contacts){
+          const line=el('p',c.contact_name+'　');
+          line.append(link('拨打电话','tel:'+c.phone),document.createTextNode('　'),link('编辑短信','sms:'+c.phone+'?body='+encodeURIComponent(message)));
+          share.append(line);
+        }
+        share.append(link('管理紧急联系人 →','/account.html#emergency'));
+      }catch{delete share.dataset.loaded;ui.notice('联系人暂时无法加载',true)}
+    };
+  }
   const calc=data.calculation;
   if(calc) summary.append(el('p','规则 V'+calc.ruleVersion+'　'+calc.distance+' 公里 / '+calc.minutes+' 分钟　起步 '+money(calc.base)+
     ' + 里程 '+money(calc.mileage)+' + 时长 '+money(calc.time)+' = '+money(calc.total)+
@@ -107,6 +138,7 @@ desk.start(async user=>{
     void avatar(p,row).catch(()=>{});
   }
   const links=byId('links');
+  if(admin) links.append(link('返回运营概览 →','/operations.html'));
   links.append(link(data.canCancel?'上车前免费取消 →':'查看订单 →','/history.html?orderId='+id+'#detail'));
   if(order.bill_id) links.append(link(admin?'核对支付与退款 →':'查看账单 →','/finance.html?orderId='+id));
   if(admin && order.status==='FINISHED' && order.quote_id && !order.bill_id) {

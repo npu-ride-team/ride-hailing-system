@@ -389,7 +389,12 @@ class WorkspaceFlowTest {
         call(other,get("/api/operations"),null,403);
         db.update("UPDATE ride_orders SET updated_at=DATEADD('HOUR',-2,CURRENT_TIMESTAMP) WHERE id=1");
         assertEquals(1,call(admin,get("/api/operations"),null,200).path("alerts").size());
-        assertEquals(106,call(admin,get("/api/operations"),null,200).path("stats").path("total").asInt());
+        var dashboard=call(admin,get("/api/operations"),null,200);
+        assertEquals(106,dashboard.path("stats").path("total").asInt());
+        assertEquals(7,dashboard.path("trend").size());
+        assertEquals(dashboard.at("/stats/gross").decimalValue(),dashboard.at("/trend/6/paid").decimalValue());
+        assertTrue(dashboard.at("/stats/warnings").asInt()>=dashboard.path("alerts").size());
+        assertTrue(dashboard.at("/stats/busy").isNumber());
         assertEquals(1,call(admin,get("/api/order-history?contact=desk_rider&orderId=1"),null,200).path("items").size());
         db.update("UPDATE ride_orders SET created_at=DATEADD('MONTH',-13,CURRENT_TIMESTAMP) WHERE id IN (1,2)");
         for (String prefix : List.of("/api/orders/", "/api/journeys/")) {

@@ -141,7 +141,11 @@ public class IdentityImages {
             long owner = r.getLong("owner_id");
             String purpose = r.getString("purpose");
             require("avatar".equals(purpose) == avatar, 404, "图片不存在");
-            if (avatar) return r.getBytes("photo");
+            if (avatar) {
+                if (viewer.id()!=owner && !"ADMIN".equals(viewer.role()))
+                    require(db.queryForList("SELECT user_id FROM ride_privacy WHERE user_id=? AND visible_avatar=FALSE",owner).isEmpty(),404,"图片不存在");
+                return r.getBytes("photo");
+            }
             require(viewer.id() == owner || "ADMIN".equals(viewer.role()), 403, "无权查看证件");
             return decrypt(owner, purpose, r.getBytes("photo"));
         }, id).stream().findFirst().orElseThrow(() -> new ApiError.Failure(404, "图片不存在"));

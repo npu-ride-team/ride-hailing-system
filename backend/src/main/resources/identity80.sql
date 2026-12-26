@@ -1,3 +1,31 @@
+CREATE TABLE IF NOT EXISTS ride_privacy (
+ user_id BIGINT PRIMARY KEY, visible_avatar BOOLEAN NOT NULL, banners BOOLEAN NOT NULL,
+ personalized BOOLEAN NOT NULL, greetings BOOLEAN NOT NULL,
+ FOREIGN KEY(user_id) REFERENCES ride_users(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS ride_contacts (
+ id BIGINT AUTO_INCREMENT PRIMARY KEY,user_id BIGINT NOT NULL, contact_name VARCHAR(30) NOT NULL,
+ phone VARCHAR(11) NOT NULL, UNIQUE(user_id,phone),
+ FOREIGN KEY(user_id) REFERENCES ride_users(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS ride_login_events (
+ id BIGINT AUTO_INCREMENT PRIMARY KEY,user_id BIGINT NOT NULL,device VARCHAR(64) NOT NULL,
+ logged_at TIMESTAMP NOT NULL, FOREIGN KEY(user_id) REFERENCES ride_users(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS ride_personal (
+ user_id BIGINT PRIMARY KEY, gender VARCHAR(12), birthday DATE, home_city VARCHAR(20),
+ signature VARCHAR(50), car_type VARCHAR(20), wishes VARCHAR(100), voice_alert BOOLEAN NOT NULL DEFAULT FALSE,
+ route_mode VARCHAR(10), order_sort VARCHAR(12), sound_alert BOOLEAN NOT NULL DEFAULT FALSE,
+ FOREIGN KEY(user_id) REFERENCES ride_users(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS ride_order_wishes (
+ order_id BIGINT PRIMARY KEY, wishes VARCHAR(100) NOT NULL,
+ FOREIGN KEY(order_id) REFERENCES ride_orders(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS ride_place_priority (
+ place_id BIGINT PRIMARY KEY, priority INT NOT NULL,
+ FOREIGN KEY(place_id) REFERENCES ride_places(id) ON DELETE CASCADE
+);
 -- 身份、资质及车辆档案按业务键扩展，保留已有用户和司机绑定。
 CREATE TABLE IF NOT EXISTS ride_identity (
  user_id BIGINT PRIMARY KEY,

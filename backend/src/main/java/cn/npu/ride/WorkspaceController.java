@@ -73,7 +73,35 @@ public class WorkspaceController {
                         @NotBlank @Size(max=120) String address,@NotNull Double lng,@NotNull Double lat) {}
     @GetMapping("/places")
     public Object places(@RequestHeader("Authorization") String a) {
-        return db.queryForList("SELECT id,label,city_code,address,lng,lat FROM ride_places WHERE owner_id=? ORDER BY id",rider(a));
+        return db.queryForList("""
+                SELECT id,label,city_code,address,lng,lat FROM ride_places p
+                LEFT JOIN ride_place_priority s ON p.id=s.place_id
+                WHERE owner_id=? ORDER BY COALESCE(s.priority,99),id
+                """,rider(a));
+    }
+    public record PlaceLabel(@NotBlank @Size(max=18) String label) {}
+    @PutMapping("/places/{id}")
+    @Transactional
+    public Object rename(@RequestHeader("Authorization") String a,@PathVariable long id,@Valid @RequestBody PlaceLabel input) {
+        long owner=rider(a);
+        db.queryForObject("SELECT id FROM ride_users WHERE id=? FOR UPDATE",Long.class,owner);
+        String label=input.label().strip();
+        require(db.queryForList("SELECT id FROM ride_places WHERE owner_id=? AND label=? AND id<>?",owner,label,id).isEmpty(),409,"地址名称已存在");
+        require(db.update("UPDATE ride_places SET label=? WHERE id=? AND owner_id=?",label,id,owner)==1,404,"找不到该地址");
+        return Map.of("saved",true);
+    }
+    @PutMapping("/places/order")
+    @Transactional
+    public Object reorder(@RequestHeader("Authorization") String a,@RequestBody List<Long> ids) {
+        long owner=rider(a);
+        db.queryForObject("SELECT id FROM ride_users WHERE id=? FOR UPDATE",Long.class,owner);
+        var places=db.queryForList("SELECT id FROM ride_places WHERE owner_id=? FOR UPDATE",Long.class,owner);
+        require(ids.size()==places.size() && ids.containsAll(places),409,"地址已变化，请刷新");
+        for(int i=0;i<ids.size();i++) {
+            db.update("DELETE FROM ride_place_priority WHERE place_id=?",ids.get(i));
+            db.update("INSERT INTO ride_place_priority(place_id,priority) VALUES (?,?)",ids.get(i),i);
+        }
+        return Map.of("saved",true);
     }
     @PostMapping("/places")
     @Transactional
@@ -111,9 +139,26 @@ public class WorkspaceController {
                 SELECT COUNT(*) AS total,COALESCE(SUM(CASE WHEN status='CANCELLED' THEN 1 ELSE 0 END),0) AS cancelled
                 FROM ride_orders WHERE created_at>=? AND created_at<=?
                 """,from,end);
-        stats.put("online",db.queryForObject("SELECT COUNT(*) FROM ride_users WHERE role='DRIVER' AND online=TRUE",Long.class));
+        // 与派单监控采用相同的出车状态。在线空闲不代表满足某一单的派单条件。
+        stats.putAll(db.queryForMap("""
+                SELECT COUNT(*) AS online,COUNT(CASE WHEN work_status='BUSY' THEN 1 END) AS busy
+                FROM t_driver_work_status WHERE work_status IN ('ONLINE','BUSY')
+                """));
+        stats.putAll(db.queryForMap("""
+                SELECT COUNT(CASE WHEN status='WAITING' THEN 1 END) AS waiting,
+                       COUNT(CASE WHEN status='PAYMENT_REQUESTED' THEN 1 END) AS unpaid,
+                       COUNT(CASE WHEN (status='WAITING' AND created_at<=?) OR
+                         (status IN ('PAYMENT_REQUESTED','FINISHED') AND updated_at<=?) THEN 1 END) AS warnings
+                FROM ride_orders WHERE status IN ('WAITING','PAYMENT_REQUESTED','FINISHED')
+                """,Timestamp.from(now.minusSeconds(300)),Timestamp.from(now.minusSeconds(1800))));
+        stats.put("reviews",db.queryForObject("SELECT COUNT(*) FROM driver_applications WHERE state='PENDING'",Long.class));
+        stats.put("withdrawals",db.queryForObject("SELECT COUNT(*) FROM money_withdrawals WHERE status='PENDING'",Long.class));
+        stats.put("issues",db.queryForObject("SELECT COUNT(*) FROM ride_cases WHERE state='OPEN'",Long.class));
         // 与资金报表共用入账日和分账口径，成交额包含司机及平台两部分。
-        var amounts=revenue.days(null,1,today).get(today);
+        var week=revenue.days(null,7,today);
+        var amounts=week.get(today);
+        var trend=new ArrayList<Map<String,Object>>();
+        week.forEach((day,money)->trend.add(Map.of("day",day.toString(),"paid",money.paid(),"payments",money.payments())));
         stats.put("gross",amounts.paid());
         stats.put("refunded",amounts.refunded());
         stats.put("platform_net",amounts.platform().subtract(amounts.platformRefund()));
@@ -127,6 +172,6 @@ public class WorkspaceController {
                 SELECT id,order_id,category,note,created_at FROM ride_cases WHERE state='OPEN'
                 ORDER BY id LIMIT 16 OFFSET ?
                 """,issuePage*15);
-        return Map.of("stats",stats,"alerts",alerts,"cases",cases);
+        return Map.of("stats",stats,"alerts",alerts,"cases",cases,"trend",trend,"asOf",now);
     }
 }

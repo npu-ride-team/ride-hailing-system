@@ -36,10 +36,12 @@ public class JourneyService {
         String privateFields=admin?",u.username,i.phone,i.real_name":"";
         data.put("parties",db.queryForList("""
                 SELECT u.role,u.id,COALESCE(s.display_name,CONCAT('#',u.id)) AS display_name,
-                       s.plate_no,s.vehicle_info,s.vehicle_type,i.avatar_id
+                       s.plate_no,s.vehicle_info,s.vehicle_type,
+                       CASE WHEN COALESCE(p.visible_avatar,TRUE) THEN i.avatar_id END AS avatar_id
                 """+privateFields+"""
                  FROM ride_users u LEFT JOIN ride_parties s ON s.order_id=? AND s.party=u.role
                  LEFT JOIN ride_identity i ON i.user_id=u.id
+                 LEFT JOIN ride_privacy p ON p.user_id=u.id
                  WHERE u.id=? OR u.id=? ORDER BY u.role
                 """,id,o.get("passenger_id"),o.get("driver_id")));
         data.put("events",db.queryForList("""

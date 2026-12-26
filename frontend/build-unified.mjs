@@ -4,6 +4,8 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { buildHorse } from './assistant/build.mjs'
+import { build } from 'esbuild'
+import { loadEnv } from 'vite'
 
 import { checkSeparators } from '../tools/quality/check-separators.mjs'
 
@@ -11,6 +13,13 @@ checkSeparators()
 const frontend = dirname(fileURLToPath(import.meta.url))
 const target = resolve(frontend, '../backend/target')
 await buildHorse(true)
+const env = loadEnv('production', frontend, 'VITE_AMAP_')
+await build({
+  entryPoints: [join(frontend,'packages/map/src/loader.ts')],
+  outfile: join(target,'classes/static/personal-map.js'),
+  bundle:true, format:'esm', minify:true,
+  define: Object.fromEntries(['VITE_AMAP_JS_KEY','VITE_AMAP_SECURITY_CODE'].map(k=>['import.meta.env.'+k,JSON.stringify(env[k]||'')]))
+})
 const apps = { passenger: 'passenger', driver: 'driver', admin: 'admin', funds: 'd' }
 for (const [name, folder] of Object.entries(apps)) {
   const cwd = join(frontend, folder)

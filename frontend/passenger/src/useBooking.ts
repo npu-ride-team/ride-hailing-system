@@ -91,7 +91,9 @@ export function tripInput(route: RouteInfo, origin: PlaceItem, destination: Plac
   return { routeId: route.routeId, originAddress, destAddress };
 }
 
-export function useBooking(route: Ref<RouteInfo | null>, origin: Ref<PlaceItem>, destination: Ref<PlaceItem | null>) {
+export function useBooking(route: Ref<RouteInfo | null>, origin: Ref<PlaceItem>, destination: Ref<PlaceItem | null>, routeMode?: Ref<string>) {
+  let preferredCar = '';
+  const defaultVehicle = () => vehicles.value.includes(preferredCar) ? preferredCar : vehicles.value[0] || '';
   const passenger = ref<Passenger | null>(null);
   const cities = ref<City[]>([]);
   const city = ref('');
@@ -288,7 +290,7 @@ export function useBooking(route: Ref<RouteInfo | null>, origin: Ref<PlaceItem>,
     cities.value = latest;
     city.value = latest.find(c => c.code === preferred)?.code || latest[0]?.code || '';
     if (previousTypes.join() !== vehicles.value.join()) clearFares();
-    if (!vehicles.value.includes(vehicle.value)) vehicle.value = vehicles.value[0] || '';
+    if (!vehicles.value.includes(vehicle.value)) vehicle.value = defaultVehicle();
     if (!city.value) error.value = '暂无已开通城市，请联系管理员';
     else if (!vehicle.value) error.value = '本市暂无可用车型，请切换城市或联系管理员';
   }
@@ -299,7 +301,7 @@ export function useBooking(route: Ref<RouteInfo | null>, origin: Ref<PlaceItem>,
 
   function changeCity() {
     if (passenger.value?.id) localStorage.setItem('ride.city.' + passenger.value.id, city.value);
-    vehicle.value = vehicles.value[0] || '';
+    vehicle.value = defaultVehicle();
     error.value = vehicle.value ? '' : '本市暂无可用车型，请切换城市或联系管理员';
   }
 
@@ -312,6 +314,13 @@ export function useBooking(route: Ref<RouteInfo | null>, origin: Ref<PlaceItem>,
       throw Error('请使用乘客账号登录');
     }
     passenger.value = user;
+    if (routeMode) {
+      const settings = await request<{profile:{home_city?:string;car_type?:string;route_mode?:string}}>('personal').catch(()=>null);
+      if (!passenger.value || passenger.value.id !== user.id) return;
+      preferredCar = settings?.profile.car_type || '';
+      routeMode.value = settings?.profile.route_mode || '0';
+      if (settings?.profile.home_city) city.value = settings.profile.home_city;
+    }
     await refresh();
     if (passenger.value) await loadFares();
   }

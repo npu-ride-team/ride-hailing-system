@@ -58,10 +58,11 @@ openDirectory('ADMIN', async () => {
     await load();
   }
   const load = directoryPages(path, ({ vehicle:v, username }) => {
+    const actions=[action('变更记录', () => changes(v.plateNo)), action('修改', () => show(v))];
+    if(username) actions.push(action('查看绑定',()=>location.assign('/admin/drivers/review?plate='+encodeURIComponent(v.plateNo))));
+    else actions.push(action('删除', () => remove(v.plateNo)));
     addRow(v.plateNo, areas[v.cityCode] || v.cityCode, types[v.vehicleType], v.brand + ' ' + v.model, v.color,
-      username || '未绑定', [
-        action('变更记录', () => changes(v.plateNo)), action('修改', () => show(v)), action('删除', () => remove(v.plateNo)),
-      ]);
+      username || '未绑定', actions);
   });
   el('addCar').onclick = () => show();
   el('closeCar').onclick = () => el('carDialog').close();

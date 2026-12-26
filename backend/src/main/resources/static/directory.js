@@ -59,8 +59,9 @@ function directoryPages(path, render) {
   let filters = new URLSearchParams();
   async function load(next = page) {
     const version = ++request;
-    filters.set('page', next);
-    const data = await ui.api(path + '?' + filters);
+    const query = new URLSearchParams(filters);
+    query.set('page', next);
+    const data = await ui.api(path + '?' + query);
     if (version !== request) return;
     if (!data.items.length && next > 1) return load(next - 1);
     page = next;
@@ -72,6 +73,12 @@ function directoryPages(path, render) {
     forward.disabled = data.total <= page * data.size;
     el('pages').replaceChildren(node('span', data.total ? '共 ' + data.total + ' 条　第 ' + page + ' 页' : '没有匹配的记录'), back, forward);
   }
+  const form=el('filters');
+  form.append(action('重置',()=>{
+    form.reset();
+    filters=new URLSearchParams();
+    return load(1);
+  }),action('刷新',()=>load()));
   el('filters').onsubmit = event => {
     event.preventDefault();
     filters = new URLSearchParams(new FormData(event.currentTarget));

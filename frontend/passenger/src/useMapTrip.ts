@@ -7,6 +7,7 @@ import { checkStops, isAmapRoute, locationMessages, locationProblem, locationTtl
 const emptyStart = (): PlaceItem => ({ name: '', address: '', lat: '', lng: '' });
 
 export function useMapTrip(locate: () => Promise<LocateResult>) {
+  const routeMode=ref('0');
   const origin = ref<PlaceItem>(emptyStart());
   const destination = ref<PlaceItem | null>(null);
   const hasOrigin = computed(() => validPlace(origin.value));
@@ -59,6 +60,7 @@ export function useMapTrip(locate: () => Promise<LocateResult>) {
       const route = await get<RouteInfo>('/api/route', {
         originLng: Number(origin.value.lng), originLat: Number(origin.value.lat),
         destLng: Number(dest.lng), destLat: Number(dest.lat),
+        ...(routeMode.value==='0'?{}:{strategy:routeMode.value}),
       });
       if (attempt !== routeAttempt) return;
       if (!isAmapRoute(route)) throw Error('未取得有效高德路线，请检查地图服务并选择相距 0.1 至 200 公里的地点。');
@@ -194,5 +196,5 @@ export function useMapTrip(locate: () => Promise<LocateResult>) {
 
   return { origin, destination, hasOrigin, center, routeInfo, routing, locating, locationHint, routeHint,
     editingOrigin, keyword, searchInput, results, searching, searchHint, sheetVisible,
-    resetMap, relocate, openSearch, search, pick, swapStops, planRoute, clearDestination };
+    routeMode, resetMap, relocate, openSearch, search, pick, swapStops, planRoute, clearDestination };
 }

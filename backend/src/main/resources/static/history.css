@@ -195,3 +195,90 @@
     gap: 8px 16px;
   }
 }
+
+/* 订单索引和明细共用一套状态色。 */
+.container #workspace.order-book {max-width:1240px;margin:auto}
+.container #workspace.order-book #orderIndex {padding-top:0}
+#orderTabs {display:flex;gap:clamp(18px,3vw,38px);overflow-x:auto;border-bottom:1px solid var(--line);scrollbar-width:thin}
+#orderTabs button {color:#536777;background:none;flex:none;width:auto;border-radius:0;position:relative;padding:16px 2px;font-weight:500}
+#orderTabs button::after {content:"";position:absolute;inset:auto 0 0;height:3px;background:var(--primary);scale:0 1}
+#orderTabs button[aria-pressed=true],#orderTabs button:hover {color:var(--pressed);font-weight:650}
+#orderTabs button[aria-pressed=true]::after {scale:1}
+.order-book #historyFilters {grid-template-columns:repeat(4,minmax(0,1fr)) auto;margin:0;padding:20px 0 12px}
+.order-book #historyFilters:has(#contactFilter:not([hidden])) {grid-template-columns:repeat(4,minmax(0,1fr))}
+.order-book #historyFilters label {color:#526476;font-size:13px;min-width:0}
+#historyRange {font-size:12px;margin:0;padding:0 0 15px}
+#orderIndex #historyList>section {
+  display:grid;grid-template-columns:155px minmax(185px,1fr) minmax(112px,.5fr) 96px minmax(125px,auto) 150px;
+  gap:18px;padding:23px 14px;align-items:center;color:#1c3447
+}
+#orderIndex #historyList>section:hover {background:#faf9f6;box-shadow:inset 3px 0 #ca4933}
+#historyList .order-meta {display:grid;gap:4px;font-size:12px;color:#627485}
+#historyList .order-meta strong {margin:0;color:#263e4f;font:600 16px/1.25 var(--numbers)}
+.order-route {position:relative;display:grid;gap:10px;padding-left:24px}
+.order-route:before {content:"";position:absolute;left:5px;top:13px;bottom:13px;border-left:1px dashed #a9b4b9}
+#historyList .order-route p {position:relative;font-weight:600;line-height:1.55;font-size:15px}
+.order-route p:before {content:"";position:absolute;left:-24px;top:7px;border:3px solid #128367;width:5px;height:5px;box-sizing:content-box;border-radius:50%;background:white}
+.order-route .dropoff:before {border-color:var(--primary);border-radius:3px}
+.order-people {color:#526476;font-size:13px;overflow-wrap:anywhere}
+.order-people small {font-size:12px;color:#657786}
+.order-state {justify-self:start;padding:4px 9px;background:#eaf2fc;color:#275f93;border-radius:6px;font-size:13px;font-weight:550}
+[data-state=PAID] .order-state {background:#e6f6ee;color:#0d7258}
+[data-state=CANCELLED] .order-state {background:#eef0f2;color:#5c6a75}
+:is([data-state=PAYMENT_REQUESTED],[data-state=FINISHED]) .order-state {background:#ffede4;color:#ac3b21}
+#historyList .history-cost strong {font-size:18px;font-variant-numeric:tabular-nums;margin:0}
+#historyList .history-cost small {font-weight:400;color:#647583;font-size:12px}
+#historyList .history-cost p {font-size:12px;color:#49697a}
+#historyList .row-actions button {font-weight:500;min-height:36px;padding:6px 12px}
+#historyList .row-actions {gap:10px;font-size:13px;flex-wrap:wrap}
+#historyList .row-actions a {white-space:nowrap}
+#orderEmpty {display:grid;justify-items:center;gap:16px;padding:46px 0;border-top:1px solid var(--line);color:#536777}
+#orderEmpty svg {width:64px;fill:none;stroke:#65828a;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#orderEmpty svg :is(circle,path:last-child) {stroke:var(--primary)}
+#clearOrders {width:auto}
+.order-book #historyStats {padding:20px 24px;background:#203d4b;color:white;gap:16px}
+.order-book #historyStats dt {color:#c5d9de}
+.order-book #historyStats dd {font-size:21px;margin-top:6px}
+.order-book #historyDetail {width:min(540px,100vw);max-width:100vw;height:100dvh;max-height:100dvh;margin:0 0 0 auto;border:0;border-radius:0;padding:0 clamp(18px,3vw,34px) 32px}
+#historyDetail>.section-title:first-child {position:sticky;top:0;z-index:1;background:white;border-bottom:1px solid var(--line);padding-block:18px}
+#historyDetail #detailStatus:not(:empty) {color:var(--pressed);font-weight:650;font-size:17px;margin-block:18px}
+#historyDetail #historyFacts {grid-template-columns:90px minmax(0,1fr);row-gap:13px}
+#historyFacts dt {font-size:14px}
+#historyDetail #historyTimeline {list-style:none;padding:14px 0 0}
+#historyTimeline li {position:relative;padding:0 0 15px 22px;overflow-wrap:anywhere}
+#historyTimeline li:before {content:"";position:absolute;left:4px;top:6px;width:8px;height:8px;border-radius:50%;background:#8399a4}
+#historyTimeline li:not(:last-child):after {content:"";position:absolute;left:7px;top:15px;bottom:-5px;border-left:1px solid #dbe1e3}
+#historyTimeline li:last-child:before {background:var(--primary)}
+#historyDetail #journeyLink {display:block;padding:12px 0;font-weight:600}
+@media(max-width:1050px){
+  #orderIndex #historyList>section {grid-template-columns:minmax(0,1fr) auto auto;gap:12px 18px}
+  #historyList .order-meta {grid-column:1/3;display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+  .order-state {grid-area:1/3;justify-self:end}
+  .order-route {grid-area:2/1}
+  .order-people {grid-area:3/1;display:flex;flex-wrap:wrap;gap:10px}
+  .history-cost {grid-area:2/2}
+  #historyList .row-actions {grid-area:2/3}
+}
+@media(max-width:820px){
+  .order-book #historyFilters,.order-book #historyFilters:has(#contactFilter:not([hidden])) {grid-template-columns:repeat(2,minmax(0,1fr))}
+  #historyFilters .buttons {grid-column:1/-1}
+  #historyFilters :is(input,select) {width:100%;min-width:0}
+}
+@media(max-width:650px){
+  #orderIndex #historyList>section {grid-template-columns:minmax(0,1fr) auto;padding:18px 2px;gap:12px}
+  #orderIndex #historyList .order-meta {grid-column:1;gap:5px 10px}
+  .order-state {grid-area:1/2}
+  .order-route {grid-column:1/-1}
+  .order-people {grid-column:1/-1;gap:4px 14px}
+  .history-cost {grid-area:4/1}
+  #historyList .row-actions {grid-area:4/2;max-width:155px}
+  #orderTabs {gap:18px}
+  #orderTabs button {font-size:13px}
+  .order-book #historyStats {padding:16px}
+  #historyDetail #historyFacts {grid-template-columns:74px minmax(0,1fr)}
+}
+@media(prefers-reduced-motion:no-preference){
+  #orderTabs button::after {transition:scale .2s ease-out}
+  .order-book #historyDetail[open] {animation:open-order .24s var(--ride-ease)}
+  @keyframes open-order {from{translate:55px 0;opacity:.4}}
+}

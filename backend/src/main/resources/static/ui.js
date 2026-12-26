@@ -411,6 +411,9 @@ const ui = (() => {
         profile.append(guide);
       }
       let last, polling=false;
+      let showBanners=false;
+      api('/personal/privacy').then(p=>{showBanners=p.banners}).catch(()=>{});
+      window.addEventListener('ride-privacy',e=>{showBanners=e.detail.banners;if(!showBanners)get('mailAlert')?.remove()});
       const checkMail=async () => {
         if (document.hidden || polling || header.hidden) return;
         polling=true;
@@ -421,7 +424,7 @@ const ui = (() => {
           unread.textContent = count ? (count > 99 ? '99+' : String(count)) : '';
           mail.setAttribute('aria-label', count ? '消息，未读 ' + count + ' 条' : '消息');
           const item=data.items[0];
-          if (item && item.id!==last && !location.pathname.endsWith('inbox.html')) {
+          if (showBanners && item && item.id!==last && !location.pathname.endsWith('inbox.html')) {
             const banner=get('mailAlert') || create('a');
             banner.id='mailAlert';
             banner.href=item.order_id?'/journey.html?id='+item.order_id:'/inbox.html';

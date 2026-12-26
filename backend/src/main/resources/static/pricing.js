@@ -143,9 +143,11 @@ desk.start(async user => {
   }
   function display(n) {
     const {q, sort, state:filter} = Object.fromEntries(new FormData(query));
-    const rows = list.filter(c => (c.name + c.code).toLowerCase().includes(q.trim().toLowerCase()) && (!filter || filter === state(c)));
+    const service=query.elements.service.value;
+    const rows = list.filter(c => (!service || (state(c)==='已开通' && c.carTypes.includes(service))) && (c.name + c.code).toLowerCase().includes(q.trim().toLowerCase()) && (!filter || filter === state(c)));
     rows.sort((a,b) => sort === 'enabled' ? Number(b.enabled) - Number(a.enabled) : a[sort].localeCompare(b[sort], 'zh-CN'));
     page = Math.max(0, Math.min(n, Math.ceil(rows.length / 8) - 1));
+    byId('cityCount').textContent='匹配 '+rows.length+' 个城市，其中 '+rows.filter(c=>state(c)==='已开通').length+' 个已开通';
     const box = byId('cities');
     box.replaceChildren();
     if (!rows.length) box.textContent = '没有匹配的城市';
@@ -205,6 +207,8 @@ desk.start(async user => {
     radius: Math.round(Number(data.radius) * 1000), enabled: data.enabled === 'true'
   }, !city.elements.code.readOnly));
   form(query, () => { page = 0; return refresh(); });
+  for(const [key,label] of Object.entries(types)) query.elements.service.add(new Option(label,key));
+  query.onreset=()=>queueMicrotask(()=>display(0));
   query.oninput = () => display(0);
   function values() {
     const {vehicleType, minutes, distanceKm, ...data} = Object.fromEntries(new FormData(rule));

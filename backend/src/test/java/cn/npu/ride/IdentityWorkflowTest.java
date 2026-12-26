@@ -62,6 +62,70 @@ class IdentityWorkflowTest extends CachedRouteTestSupport {
     }
 
     @Test
+    void contactsPrivacyAndSessionRevocationAreScoped() throws Exception {
+        String rider=token("safety_rider","PASSENGER"),other=token("safety_other","PASSENGER");
+        String same="Bearer "+auth.login("safety_rider",PASSWORD).get("token");
+        var contact=Map.of("name","家人","phone","13000000003");
+        request(rider,put("/api/personal/contacts"),contact,200);
+        long id=request(rider,get("/api/personal/contacts"),null,200).at("/0/id").asLong();
+        assertTrue(id>0);
+        request(other,delete("/api/personal/contacts/"+id),null,404);
+        assertEquals(0,request(other,get("/api/personal/contacts"),null,200).size());
+        request(rider,delete("/api/personal/contacts/"+id),null,200);
+        request(rider,put("/api/personal/privacy"),Map.of("banners",false,"visibleAvatar",false,"greetings",true),200);
+        assertTrue(request(rider,get("/api/personal/privacy"),null,200).path("greetings").asBoolean());
+        assertFalse(request(other,get("/api/personal/privacy"),null,200).path("greetings").asBoolean());
+        assertEquals(2,request(rider,get("/api/personal/devices"),null,200).path("sessions").size());
+        request(rider,delete("/api/personal/devices/others"),null,200);
+        request(same,get("/api/personal"),null,401);
+        request(other,get("/api/personal"),null,200);
+        request(rider,get("/api/personal"),null,200);
+        request(rider,put("/api/personal/email"),Map.of("email","test@example.com","code","000000"),400);
+    }
+
+    @Test
+    void personalSettingsStayPrivateAndWishesFollowOnlyTheAssignedOrder() throws Exception {
+        String rider=token("center_rider","PASSENGER"), other=token("center_other","PASSENGER");
+        String driver=token("center_driver","DRIVER"), stranger=token("center_driver2","DRIVER");
+        var settings=new HashMap<String,Object>(Map.of("gender","不公开","birthday","2000-02-01",
+                "signature","一路向前","homeCity","","carType","STANDARD","wishes",List.of("安静乘车")));
+        request(rider,put("/api/personal"),settings,200);
+        assertEquals("一路向前",request(rider,get("/api/personal"),null,200).at("/profile/signature").asText());
+        assertTrue(request(other,get("/api/personal"),null,200).at("/profile/signature").isMissingNode());
+        request(driver,put("/api/personal"),settings,400);
+        settings.put("wishes",List.of("非法偏好"));
+        request(rider,put("/api/personal"),settings,400);
+        long uid=auth.user(rider).id(), did=auth.user(driver).id();
+        db.update("""
+            INSERT INTO ride_orders(passenger_id,driver_id,city,origin_name,destination_name,distance_km,amount,status)
+            VALUES (?,?,'XIAN','东门','西门',5,12,'ACCEPTED')
+            """,uid,did);
+        long order=db.queryForObject("SELECT id FROM ride_orders WHERE passenger_id=?",Long.class,uid);
+        journal.record(order,uid,"CREATE",null,null);
+        settings.put("wishes",List.of());
+        request(rider,put("/api/personal"),settings,200);
+        String path="/api/personal/orders/"+order+"/wishes";
+        assertEquals("安静乘车",request(driver,get(path),null,200).path("wishes").asText());
+        request(stranger,get(path),null,404);
+        db.update("UPDATE ride_orders SET status='FINISHED' WHERE id=?",order);
+        request(driver,get(path),null,404);
+        for(String account:List.of(rider,driver)) {
+            var stats=request(account,get("/api/personal/stats"),null,200);
+            assertEquals(1,stats.at("/totals/trips").asInt());
+            assertEquals(0,stats.at("/totals/measured").asInt());
+        }
+        assertEquals(0,request(other,get("/api/personal/stats"),null,200).at("/totals/trips").asInt());
+        db.update("INSERT INTO ride_places(owner_id,label,city_code,address,lng,lat) VALUES (?,'学校','XIAN','东门',108,34)",uid);
+        long place=db.queryForObject("SELECT id FROM ride_places WHERE owner_id=?",Long.class,uid);
+        request(other,put("/api/places/"+place),Map.of("label","公司"),404);
+        request(rider,put("/api/places/"+place),Map.of("label","公司"),200);
+        request(other,put("/api/places/order"),List.of(place),409);
+        request(rider,put("/api/places/order"),List.of(place),200);
+        assertEquals("公司",request(rider,get("/api/places"),null,200).at("/0/label").asText());
+    }
+    @Autowired OrderJournal journal;
+
+    @Test
     void expiryScopeAttemptLimitAndReplay() {
         class Timer extends Clock {
             Instant now=Instant.EPOCH;
@@ -108,6 +172,9 @@ class IdentityWorkflowTest extends CachedRouteTestSupport {
         var access="/api/admin/passengers/"+auth.user(passenger).id()+"/access";
         request(passenger,put(access),Map.of("enabled",false),403);
         request(admin,put(access),Map.of("enabled",false),200);
+        String lookup="/api/admin/passengers?keyword=read_only&enabled=";
+        assertEquals(1,request(admin,get(lookup+"false"),null,200).path("total").asInt());
+        assertEquals(0,request(admin,get(lookup+"true"),null,200).path("total").asInt());
         request(passenger,get("/api/auth/me"),null,401);
         assertThrows(ApiError.Failure.class,()->auth.login("read_only",PASSWORD));
         request(admin,put(access),Map.of("enabled",true),200);

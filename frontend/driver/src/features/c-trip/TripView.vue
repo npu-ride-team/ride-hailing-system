@@ -10,6 +10,7 @@ import type { TrackView } from '@rh/api';
 import { useWorkbench } from '../../stores/workbench';
 import { usePosition } from '../../stores/position';
 import { integrated } from '../../stores/session';
+import { usePersonal } from '../../services/personal';
 import TripMeter from '../c-workbench/TripMeter.vue';
 import DevicePosition from '../c-workbench/DevicePosition.vue';
 
@@ -41,6 +42,7 @@ let trackAttempt = 0;
 let lastRouteOrigin: { lng: number; lat: number } | null = null;
 
 const order = computed(() => workbench.order);
+const {wishes,routeOptions}=usePersonal(()=>order.value);
 
 const target = computed(() => {
   if (!order.value) return null;
@@ -154,6 +156,7 @@ async function loadRoute(force = false) {
       originLat: origin.lat,
       destLng: dest.lng,
       destLat: dest.lat,
+      ...routeOptions.value,
     });
     if (attempt === routeAttempt) {
       route.value = result;
@@ -198,6 +201,7 @@ watch([order, () => workbench.loading], ([current, loading], [previous]) => {
   }
   void loadTrack();
 }, { immediate: true });
+watch(routeOptions,()=>void loadRoute(true));
 watch(() => [target.value?.lng, target.value?.lat].join(','), () => void loadRoute(true), { immediate: true });
 watch([() => position.current, () => position.located], () => void loadRoute());
 
@@ -229,6 +233,7 @@ function onPrimary() {
         <span class="muted">预估 <RhAmount :fen="order?.estimatedAmountFen" size="large" /></span>
       </header>
 
+      <p v-if="wishes">乘客偏好　{{ wishes }}</p>
       <a v-if="integrated && order" :href="'/journey.html?id=' + order.orderId">乘客资料与联系</a>
       <TripMeter v-if="order && order.status === 5" :key="order.orderId" :order-id="order.orderId" />
       <div class="nav-card" aria-live="polite">

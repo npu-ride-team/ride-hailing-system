@@ -55,6 +55,17 @@ const financeAdmin = (() => {
     views.forEach(key => $(key).hidden = true);
     $('withdrawalPanel').querySelector('h2').textContent = '提现审核';
     $('withdrawalPanel').querySelector('p').textContent = '申请后先冻结余额。审核通过后模拟到账，驳回后解冻。';
+    for(const id of ['withdrawalFilter','reconcileFilter']){
+      const form=$(id), clear=el('button','重置筛选');
+      clear.type='button';
+      clear.className='secondary';
+      clear.onclick=()=>{
+        form.reset();
+        if(id==='withdrawalFilter') form.elements.status.value='PENDING';
+        form.requestSubmit();
+      };
+      form.append(clear);
+    }
     $('moneyReport').hidden = !integrated;
     for (const [key, name] of Object.entries({moneyRefresh:'refresh', moneyReport:'report', openTopup:'plus'}))
       $(key).prepend(icon(name));

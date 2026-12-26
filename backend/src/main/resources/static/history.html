@@ -11,7 +11,7 @@
     <header id="appHeader" hidden></header>
     <main class="container">
       <div id="notice" role="status"></div>
-      <section id="workspace" hidden>
+      <section id="workspace" class="order-book" hidden>
         <div class="section-title">
           <h1 id="historyTitle">订单记录</h1>
           <button type="button" id="historyRefresh" class="secondary">刷新订单</button>
@@ -21,7 +21,8 @@
           <dl id="historyStats"></dl>
           <p class="muted" id="statsInfo"></p>
         </article>
-        <article>
+        <article id="orderIndex">
+          <div id="orderTabs" role="group" aria-label="快速筛选订单"></div>
           <form id="historyFilters">
             <label
               >订单状态
@@ -79,7 +80,12 @@
             </div>
           </form>
           <p class="muted" id="historyRange">最近 12 个月的订单，按下单时间从新到旧排列（北京时间）</p>
-          <div id="historyList"></div>
+          <div id="historyList" aria-label="订单列表"></div>
+          <div id="orderEmpty" hidden>
+            <svg aria-hidden="true" viewBox="0 0 64 56"><path d="M9 11l15-6 16 6 15-6v27M9 11v37l15-6 13 5M24 5v37M40 11v10"/><path d="M15 31q6-17 16-7l5 4" stroke-dasharray="3 4"/><circle cx="45" cy="35" r="11"/><path d="M53 43l8 8"/></svg>
+            <strong>没有符合条件的订单</strong>
+            <button type="button" class="secondary" id="clearOrders">清除筛选</button>
+          </div>
           <p id="historyInfo" role="status" class="muted"></p>
           <button type="button" id="historyMore" class="secondary" hidden>加载更多</button>
         </article>

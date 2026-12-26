@@ -68,7 +68,9 @@ async function load() {
   }
 }
 
+const paused=ref(false);
 function refreshVisible() {
+  if(paused.value)return;
   if (!document.hidden) void load();
 }
 onMounted(() => {
@@ -92,7 +94,7 @@ onBeforeUnmount(() => {
         <time v-if="updatedAt" :datetime="monitor?.serverTime" title="服务端时间（北京时间）">
           {{ error ? '上次更新' : '更新于' }} {{ updatedAt }}
         </time>
-        <span>每 5 秒刷新</span>
+        <button class="pause" @click="paused=!paused;refreshVisible()">{{paused?'恢复自动刷新':'暂停每 5 秒刷新'}}</button>
       </span>
       <button class="refresh" :disabled="loading" @click="load">
         <LineIcon name="refresh" />刷新
@@ -100,6 +102,11 @@ onBeforeUnmount(() => {
     </header>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
 
+    <nav class="inspect">
+      <a href="/history.html?status=WAITING">查看等待接单的订单 →</a>
+      <a href="/operations.html#warningList">行程预警 →</a>
+      <span>一次叫车可能多次派单，任务数与订单数会有差异。</span>
+    </nav>
     <dl class="summary" :aria-busy="loading && !monitor">
       <div>
         <dt>在线司机</dt>
@@ -317,4 +324,7 @@ td:last-child { color: var(--rh-text-2); font: 13px/1.5 var(--rh-font); }
   h1 { font-size: 16px; }
   h2 { padding: 14px; font-size: 15px; }
 }
+.inspect{display:flex;gap:16px;flex-wrap:wrap;align-items:center;font-size:14px;margin-bottom:18px}
+.inspect a,.pause{color:var(--rh-primary-press)}
+.pause{border:0;background:transparent;cursor:pointer}
 </style>

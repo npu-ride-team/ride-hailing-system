@@ -142,8 +142,11 @@ try {
   })
   const { integrated } = await (await fetch(url + '/api/ui/manifest')).json()
   if (demo || throughTeam || process.argv.includes('--require-unified')) assert.equal(integrated, true, '缺少一体化前端')
-  if (!demo) await checkAccounts(url, integrated)
-  await checkRide(preview?.origin ?? url, integrated)
+  if (process.argv.includes('--personal')) await checkPersonal(url)
+  else {
+    if (!demo) await checkAccounts(url, integrated)
+    await checkRide(preview?.origin ?? url, integrated)
+  }
   assert.deepEqual(errors, [])
   if (demo && !manualTrip && output) await writeDemoReport(output)
 } finally {
@@ -153,6 +156,86 @@ try {
     await browser?.close()
   } finally {
     await preview?.close()
+  }
+}
+
+async function checkPersonal(url) {
+  for (const role of ['rider','driver','admin']) {
+    const p=await page(url)
+    await p.goto(url)
+    await p.waitForSelector('#accessForm')
+    if(role==='admin')await login(p,'admin',adminPassword)
+    else await register(p,'personal_'+role,role==='driver')
+    await p.waitForSelector('#appHeader #logout')
+    await p.goto(url+'/account.html')
+    await p.waitForSelector('#profileForm')
+    if(role!=='admin'){
+      await p.fill('#signature','长安常安')
+      await p.selectOption('#gender','不公开')
+      await p.fill('#birthday','2000-01-02')
+      await p.click('#personalForm button')
+      await p.waitForSelector('#personalNote:not(:empty)')
+      await p.click('#prefsJump')
+      if(role==='rider')await p.check('#wishes input[value=安静乘车]')
+      else await p.check('#voiceAlert')
+      await p.click('#preferenceForm button')
+      await p.waitForSelector('#prefNote:not(:empty)')
+      await p.reload()
+      await p.waitForSelector('#preferenceForm button:enabled')
+      assert.equal(await p.isChecked(role==='rider'?'#wishes input[value=安静乘车]':'#voiceAlert'),true)
+      await p.click('.settings-nav a[href="#profileForm"]')
+      assert.equal(await p.inputValue('#signature'),'长安常安')
+      assert.equal(await p.inputValue('#birthday'),'2000-01-02')
+      await p.waitForSelector('#summaryStrip')
+      p.once('dialog',d=>d.accept())
+      await p.click('#portraits button:nth-child(2)')
+      await p.waitForSelector('#avatar:not([hidden])')
+      await p.click('#emergencyJump')
+      await p.fill('#contactName','家人')
+      await p.fill('#contactPhone','13000000011')
+      await p.click('#emergencyForm button:first-child')
+      await p.getByText('130****0011').waitFor()
+      await p.click('#statsJump')
+      await p.waitForSelector('.trip-trend')
+      await p.locator('#orb').click()
+      await p.locator('#choices').getByText('我的出行报告').click()
+      await p.locator('[data-response=true]').filter({hasText:'暂无完成的行程'}).or(p.locator('[data-response=true]').filter({hasText:'暂时没有完成的行程'})).waitFor()
+      await p.locator('#tang-xiaotian #close').click()
+      if(role==='driver'){
+        await p.click('#docsJump')
+        await p.waitForSelector('#expiryList .setting-row')
+      }else{
+        await p.click('#placesJump')
+        await p.click('#addPlace')
+        await p.fill('#placeKeyword','西安钟楼')
+        await p.click('#placeSearch button')
+        await p.waitForSelector('#placeMatches button')
+        await p.click('#placeMatches button:first-child')
+        await p.fill('#placeName','学校')
+        await p.click('#placeEditorForm button:first-of-type')
+        await p.waitForSelector('#placeList .setting-row')
+        await p.getByText('去这里',{exact:true}).click()
+        await p.locator('#map-destination').filter({hasText:'西安钟楼'}).waitFor()
+        await p.goto(url+'/account.html')
+        await p.waitForSelector('#profileForm')
+      }
+    }else{
+      assert.equal(await p.locator('#prefsJump').isVisible(),false)
+      await p.click('#contactJump')
+      await p.waitForSelector('#realName')
+    }
+    await p.click('.settings-nav a[href="#devices"]')
+    await p.waitForSelector('#deviceList .setting-row')
+    await p.click('.settings-nav a[href="#privacy"]')
+    await p.click('#privacyForm button')
+    await p.waitForSelector('#privacyNote:not(:empty)')
+    await p.click('.settings-nav a[href="#profileForm"]')
+    await shot(p,'personal-'+role)
+    await p.setViewportSize({width:390,height:844})
+    await p.waitForFunction(()=>document.documentElement.scrollWidth<=innerWidth)
+    await shot(p,'personal-mobile-'+role)
+    console.log('PASS personal',role)
+    await p.close()
   }
 }
 
@@ -214,6 +297,7 @@ async function checkAccounts(url, integrated) {
   await login(previous, 'rider_a', password)
   await previous.waitForSelector('#balance dt')
   const next = randomUUID()
+  await rider.click('.settings-nav a[href="#passwordForm"]')
   await rider.fill('#currentPassword', 'bad-password')
   await rider.fill('#newPassword', next)
   await rider.fill('#confirmPassword', next)

@@ -35,7 +35,9 @@ desk.start(async user=>{
     const kind=/提现|账单|支付|钱包|充值|退款|结算/.test(topic)?'wallet':
       /资料|头像|账号|密码|手机/.test(topic)?'account':id?'trip':'notice';
     const href=id?'/journey.html?id='+id:
-      topic.includes('审核') && user.role==='ADMIN'?'/admin/drivers/review':
+      user.role==='ADMIN' && topic.includes('提现')?'/finance.html#withdrawalPanel':
+      user.role==='ADMIN' && kind==='wallet'?'/finance.html#reconciliation':
+      topic.includes('审核') && user.role==='ADMIN'?'/admin/drivers/review?review=PENDING':
       topic.includes('提现')?'/finance.html':user.role==='DRIVER' && kind!=='account'?'/drivers-docs.html':'/account.html';
     const li=el('li',null,'mail-row'), badge=el('span',null,'mail-icon '+kind);
     badge.append(icon(kind));

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { displayStop } from '@rh/tokens';
-import { computed, ref, watch } from 'vue';
+import { computed, ref, watch, nextTick } from 'vue';
 import { MapCanvas, locate, amapConfigured } from '@rh/map';
 import { RhButton, RhIcon, RhSheet, RhStops } from '@rh/ui-mobile';
 import { formatDistance, formatDuration } from '@rh/tokens';
@@ -17,11 +17,11 @@ const mapUnavailable = ref(!mapConfigured);
 
 const { origin, destination, hasOrigin, center, routeInfo, routing, locating, locationHint, routeHint,
   editingOrigin, keyword, searchInput, results, searching, searchHint, sheetVisible, resetMap,
-  relocate, openSearch, search, pick, swapStops, planRoute, clearDestination } = useMapTrip(locate);
+  routeMode, relocate, openSearch, search, pick, swapStops, planRoute, clearDestination } = useMapTrip(locate);
 const {
   passenger, hasSession, busy, error, syncError, cities, city, vehicles, vehicle, fares, quote, current, unpaid, waitingPlan,
   dispatchHint, cancelledByOther, track, canBook, login, logout, restore, refresh, estimate, orderAction, reloadFares, changeCity, saved,savePlace,removePlace,
-} = useBooking(routeInfo, origin, destination);
+} = useBooking(routeInfo, origin, destination, integrated ? routeMode : undefined);
 const searchCity=ref('');
 const foundCities=computed(()=>cities.value.filter(c=>(c.code+c.name).toLowerCase().includes(searchCity.value.trim().toLowerCase())));
 const cityPlaces=computed(()=>saved.value.filter(p=>p.city_code===city.value));
@@ -29,8 +29,19 @@ const placeLabel=ref('家');
 const saveEnd=ref(true);
 function choosePlace(place:SavedPlace,start:boolean) {
   editingOrigin.value=start;
-  pick({name:place.address,address:'',lng:String(place.lng),lat:String(place.lat)});
+  pick({name:displayStop(place.address),address:'',lng:String(place.lng),lat:String(place.lat)});
 }
+const targetPlace = new URLSearchParams(location.search).get('place');
+let carried=false;
+watch([saved,cities,busy,current],()=>{
+  if (!targetPlace || carried || busy.value || current.value || !cities.value.length) return;
+  const place=saved.value.find(p=>String(p.id)===targetPlace);
+  if(!place || !cities.value.some(c=>c.code===place.city_code))return;
+  carried=true;
+  if(city.value!==place.city_code){city.value=place.city_code;changeCity()}
+  void nextTick(()=>choosePlace(place,false));
+  history.replaceState(history.state,'',location.pathname);
+});
 function storePlace() {
   if(cityPlaces.value.some(p=>p.label===placeLabel.value.trim()) && !confirm('替换同名地址？'))return;
   void savePlace(placeLabel.value,saveEnd.value);
@@ -214,7 +225,7 @@ watch([passenger, busy, current], () => {
             <small v-if="!foundCities.length">暂无匹配的已开通城市</small>
           </div>
           <div v-for="p in cityPlaces" :key="p.id">
-            <small>{{ p.label }}　{{ p.address }}</small>
+            <small>{{ p.label }}　{{ displayStop(p.address) }}</small>
             <div class="row">
               <button @click="choosePlace(p,true)">设为起点</button>
               <button @click="choosePlace(p,false)">设为终点</button>
@@ -260,6 +271,11 @@ watch([passenger, busy, current], () => {
             </button>
           </template>
         </RhStops>
+        <label v-if="integrated && passenger" class="map-hint">路线偏好
+          <select v-model="routeMode" :disabled="busy || routing" @change="planRoute()">
+            <option value="0">默认路线</option><option value="13">尽量不走高速</option><option value="12">躲避拥堵</option>
+          </select> 更改后请重新核对预估费用
+        </label>
         <p v-if="locationHint" id="location-hint" class="map-hint" role="status">
           {{ locationHint }}请搜索并选择上车点，或重新定位。
         </p>

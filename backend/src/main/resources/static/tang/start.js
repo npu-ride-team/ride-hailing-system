@@ -197,9 +197,27 @@ export function mount(ui,live=false) {
       (url.pathname==='/journey.html'?url.searchParams.get('id'):null)
   }
   const current=()=>orders.find(o=>String(o.id)===selected)
+  const reportQuestion='我的出行报告'
+  function personalPage(){return location.pathname==='/account.html'}
+  async function report(){
+    const data=await api('/personal/stats'),t=data.totals
+    const now=new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Shanghai'})
+    const month=data.trend.find(d=>d.yy===Number(now.slice(0,4))&&d.mm===Number(now.slice(5,7)))?.trips||0
+    const top=data.cities[0]
+    const summary=t.trips?'本月完成 '+month+' 单，累计完成 '+t.trips+' 单。'+
+      (top?'去得最多的城市是'+top.city_name+'，共 '+top.trips+' 次。':'')+
+      (t.measured?'有账单的行程共 '+Number(t.km).toFixed(2)+' 公里。':''):'暂时没有完成的行程，完成第一单后再来看看吧。'
+    const rows=[['足迹城市',data.cities.length+' 座']]
+    if(role==='DRIVER')rows.push(['服务评分',t.ratings?Number(t.rating).toFixed(2)+' 分':'暂无'])
+    else rows.push(['累计实付扣除退款',ui.money(data.spent)])
+    const links=[['查看详细统计','/account.html#footprints']]
+    if(data.frequent?.length)links.push(['设置常用地址','/account.html#placesPanel'])
+    return {text:summary,rows,links,source:'本人已完成订单与账单，含本地模拟行程'}
+  }
   function suggestions(){
     const choices=$('choices')
     choices.replaceChildren(...recommend(location.pathname,role,current(),recent,offset).map(q=>btn(q,()=>ask(q),'choice')))
+    if(personalPage() && ['DRIVER','PASSENGER'].includes(role))choices.prepend(btn(reportQuestion,()=>ask(reportQuestion),'choice'))
   }
   function reset(){
     ++run;busy=false;$('send').disabled=false;previous='';lastQuestion='';log.replaceChildren()
@@ -327,6 +345,13 @@ export function mount(ui,live=false) {
     const wait=el('div','正在核对…','msg')
     log.append(el('div',q,'msg me'),wait);body.scrollTop=body.scrollHeight;pose('thinking')
     try{
+      if(auth && /(?:出行|行程|运营)(?:报告|统计|总结)|我的足迹/.test(q) && role!=='ADMIN'){
+        const result=await report()
+        if(version!==run)return
+        const message=card(result)
+        wait.replaceWith(message);message.dataset.response='true';pose('happy')
+        return
+      }
       const id=q.match(/(?:订单(?:号|编号)?\s*[:：#]?\s*|#)([1-9]\d{0,18})(?!\d)/)?.[1]
       if(id&&auth&&id!==selected){
         const detail=await api('/order-history/'+id)
@@ -394,7 +419,34 @@ export function mount(ui,live=false) {
       if(!panel.hidden){support.back();void hydrate()}
     }
   },1200)
-  if(!sessionStorage.getItem('tang.greeted')){
+  async function personalGreeting(){
+    const prefs=await api('/personal/privacy')
+    if(!prefs.personalized&&!prefs.greetings)return
+    const {profile,driver}=await api('/personal')
+    const today=new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Shanghai'})
+    const anniversary=String(profile.registered_at||'').slice(0,10)
+    let tipText=''
+    if(prefs.greetings){
+      if(profile.birthday?.slice(5,10)===today.slice(5))tipText='生日快乐！愿你一路都有好风景。'
+      else if(anniversary && anniversary<today && anniversary.slice(5)===today.slice(5))tipText='今天是加入行间的纪念日，感谢一路相伴！'
+      else tipText=({'01-01':'元旦快乐，新的一年一路顺风！','10-01':'国庆快乐，祝你旅途愉快！','05-01':'劳动节快乐，路上注意休息！'})[today.slice(5)]||''
+    }
+    if(!tipText && prefs.personalized){
+      if(driver){
+        const info=await api('/driver/eligibility')
+        if(info.reviewState==='REJECTED')tipText='审核有反馈，去车辆与证件查看修改建议。'
+        else if(['identity_expiry','licence_expiry','registration_expiry'].some(k=>driver[k] && Date.parse(driver[k].slice(0,10))-Date.parse(today)<=30*86400000))tipText='证件已到期或即将到期，请及时核对。'
+      }
+      if(!tipText && location.hash==='#footprints')tipText='点我查看本月出行报告。'
+      if(!tipText && !driver && (await api('/auth/me')).role==='PASSENGER' && (await api('/personal/stats')).frequent.length)tipText='有个目的地你常去，要存为常用地址吗？'
+      if(!tipText && !(await api('/identity')).avatarId)tipText='要不要选一个喜欢的唐风头像？'
+    }
+    if(tipText){pose('happy');bubble(tipText)}
+  }
+  if(auth&&personalPage()){
+    const greet=()=>setTimeout(()=>personalGreeting().catch(()=>{}),800)
+    greet();window.addEventListener('hashchange',greet);window.addEventListener('ride-privacy',greet)
+  }else if(!sessionStorage.getItem('tang.greeted')){
     sessionStorage.setItem('tang.greeted','1')
     setTimeout(()=>bubble('你好呀，我是唐小天！'),1000)
   }

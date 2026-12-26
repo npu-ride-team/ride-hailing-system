@@ -112,7 +112,7 @@ public class DirectoryController {
             java.sql.Timestamp registeredAt,boolean enabled,long trips) {}
 
     @GetMapping("/admin/passengers")
-    public Object passengers(@RequestHeader(value="Authorization",required=false) String bearer,
+    public Object passengers(@RequestParam(required=false) Boolean enabled,@RequestHeader(value="Authorization",required=false) String bearer,
                              @RequestParam(defaultValue="") String keyword,@RequestParam(defaultValue="1") int page,
                              @RequestParam(defaultValue="12") int size) {
         user(bearer,"ADMIN");
@@ -123,6 +123,7 @@ public class DirectoryController {
                 FROM ride_users u LEFT JOIN ride_identity i ON i.user_id=u.id LEFT JOIN ride_user_profiles p ON p.user_id=u.id
                 WHERE u.role='PASSENGER' AND (u.username LIKE ? OR p.nickname LIKE ? OR i.phone LIKE ?)
                 """;
+        if (enabled!=null) clause+=enabled ? " AND COALESCE(i.enabled,TRUE)=TRUE" : " AND i.enabled=FALSE";
         var rows=db.query("""
                 SELECT u.id,u.username,p.nickname,i.avatar_id,i.phone,i.registered_at,COALESCE(i.enabled,TRUE),
                        (SELECT COUNT(*) FROM ride_orders o WHERE o.passenger_id=u.id)

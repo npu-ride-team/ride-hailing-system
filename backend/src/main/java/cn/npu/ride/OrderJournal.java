@@ -34,6 +34,10 @@ public class OrderJournal {
 
     public void record(long id, long actor, String action, String prior, String reason) {
         if (action.equals("accept") || action.equals("CREATE")) snapshot(id,actor);
+        if (action.equals("CREATE")) db.update("""
+                INSERT INTO ride_order_wishes(order_id,wishes)
+                SELECT ?, wishes FROM ride_personal WHERE user_id=? AND wishes IS NOT NULL AND wishes<>''
+                """, id, actor);
         var key=new GeneratedKeyHolder();
         db.update(c->{
             var ps=c.prepareStatement("INSERT INTO ride_events(order_id,actor_id,action) VALUES (?,?,?)",new String[]{"id"});
