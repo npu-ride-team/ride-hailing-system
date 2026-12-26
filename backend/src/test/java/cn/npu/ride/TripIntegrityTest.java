@@ -4,7 +4,9 @@ import cn.npu.ride.integration.BookingService;
 import com.rh.common.error.BizException;
 import com.rh.common.error.ErrorCode;
 import com.rh.common.time.Times;
+import com.rh.dispatch.domain.model.LocationFix;
 import com.rh.dispatch.domain.model.WorkStatus;
+import com.rh.dispatch.infra.persistence.LocationRepository;
 import com.rh.dispatch.domain.service.CitySettingService;
 import com.rh.dispatch.domain.service.LocationService;
 import com.rh.dispatch.domain.service.WorkStatusService;
@@ -16,7 +18,10 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CyclicBarrier;
@@ -336,6 +341,32 @@ class TripIntegrityTest extends CachedRouteFixture {
         assertEquals(0L,result.durationSeconds());
         assertEquals(0L,result.distanceMeters());
         assertEquals(n("10.00"),result.amount());
+    }
+
+    @Test
+    void consecutiveFixesInOneMillisecondKeepSequenceOrder() {
+        var ms = Instant.now().minusSeconds(1).truncatedTo(ChronoUnit.MILLIS);
+        assertTrue(locations.upload(driverId, new LocationService.UploadCommand(null,
+                108.948874, 34.351068, 15, ms.plusNanos(800_000), 1)).accepted());
+        var next = locations.upload(driverId, new LocationService.UploadCommand(null,
+                108.940174, 34.341568, 15, ms.plusNanos(900_000), 2));
+        assertTrue(next.accepted(), next.reason());
+        assertEquals(ms, work.get(driverId).lastFixAt());
+        assertEquals("STALE", locations.upload(driverId, new LocationService.UploadCommand(null,
+                108.948874, 34.351068, 15, ms.minusMillis(1), 3)).reason());
+    }
+
+    @Test
+    void interruptionIncludesLastFixWithoutRoundingIntoNextMillisecond() {
+        long id = startRide();
+        var received = backdate(id).plusSeconds(30).plusNanos(900_000);
+        var repo = new LocationRepository(db, Clock.fixed(received, ZoneOffset.UTC));
+        assertTrue(repo.insert(new LocationFix(driverId, Long.toString(id), city,
+                ROUTE.destLng().doubleValue(), ROUTE.destLat().doubleValue(), 15, received, 2)));
+        orders.interrupt(admin(), id, 5, "核对最后一次定位");
+        assertEquals(2, meter.read(id).samples());
+        assertEquals(received.toEpochMilli(), db.queryForObject(
+                "SELECT ended_ms FROM ride_trip_meter WHERE order_id=?", Long.class, id));
     }
 
     private long startRide() {
