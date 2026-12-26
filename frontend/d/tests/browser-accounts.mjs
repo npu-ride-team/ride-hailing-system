@@ -13,6 +13,7 @@ import { verifyAvatarFlow } from './avatar-flow.mjs';
 import { verifySupplyFlow } from './supply-flow.mjs';
 import { verifyDirectoryFlow } from './directory-flow.mjs';
 import { verifyDocumentsFlow } from './documents-flow.mjs';
+import { verifyJourneyLiveFlow } from './journey-live-flow.mjs';
 import { teamRide } from './team-ride.mjs';
 import { contractFixture } from './map-contract.mjs';
 import { verifyPhoneFlow } from './phone-flow.mjs';
@@ -142,6 +143,7 @@ try {
     assert.equal(integrated, true, '缺少一体化前端');
   if (process.argv.includes('--personal-flow')) await checkPersonalFlow(url);
   else if (process.argv.includes('--personal')) await checkPersonal(url);
+  else if (process.argv.includes('--journey-live-flow')) await verifyJourneyLiveFlow({ page, url, register, shot });
   else if (process.argv.includes('--documents-flow'))
     await verifyDocumentsFlow({ page, url, login, register, password, adminPassword, shot });
   else if (process.argv.includes('--directory-flow'))

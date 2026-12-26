@@ -6,7 +6,7 @@
     <title>行程详情 - 行间</title>
     <link rel="stylesheet" href="/app.css?v=20261221b" />
     <link rel="stylesheet" href="/desk.css?v=20261226d" />
-    <link rel="stylesheet" href="/journey.css?v=20261226d" />
+    <link rel="stylesheet" href="/journey.css?v=journey8" />
   </head>
   <body>
     <header id="appHeader" hidden></header>
@@ -39,7 +39,18 @@
         </div>
         <article class="j-hero">
           <div id="summary"></div>
-          <div id="meter" class="j-meter" aria-live="polite"></div>
+          <section id="meter" class="j-meter" aria-label="行程计费" hidden>
+            <div class="j-meter-head">
+              <strong id="meterTitle">实时计费</strong>
+              <span id="meterUpdated"></span>
+            </div>
+            <dl id="meterReading"></dl>
+            <div class="j-live-info">
+              <span id="meterStatus" role="status"></span>
+              <button id="meterRetry" type="button" class="secondary" hidden>重新读取计费</button>
+            </div>
+          </section>
+          <p id="chatClosed" role="status" class="muted" hidden></p>
           <div id="parties" class="j-parties"></div>
           <div id="links" class="actions j-links"></div>
         </article>
@@ -48,11 +59,25 @@
             <article hidden id="chatPanel">
               <h2>行程联系</h2>
               <p class="muted j-panel-tip">仅本单司乘可联系，行程结束即关闭。请勿在驾驶中操作。</p>
-              <div id="conversation" aria-live="polite"></div>
+              <p id="chatEmpty" class="muted" hidden></p>
+              <div id="conversation" role="log" aria-label="本次行程消息" aria-live="polite" tabindex="0"></div>
+              <button id="chatLatest" type="button" class="secondary" hidden>跳到最新消息</button>
+              <div class="j-live-info">
+                <span id="chatStatus" role="status" hidden></span>
+                <button id="chatRetry" type="button" class="secondary" hidden>重新加载消息</button>
+              </div>
               <form id="chat">
-                <label>发送消息<input required maxlength="300" name="content" autocomplete="off" /></label>
-                <button>发送</button>
+                <label
+                  >发送消息<input
+                    required
+                    maxlength="300"
+                    name="content"
+                    autocomplete="off"
+                    placeholder="输入本次行程的消息"
+                /></label>
+                <button type="submit">发送</button>
               </form>
+              <p id="sendStatus" role="status" hidden></p>
             </article>
             <article hidden id="stopPanel" class="j-stop-card">
               <h2>提前结束行程</h2>
@@ -140,5 +165,7 @@
     </main>
     <script src="/ui.js?v=20261221b"></script>
     <script src="/desk.js?v=20261221b"></script>
-    <script src="/journey.js?v=20261226d"></script> </body
+    <script src="/journey-chat.js?v=journey8"></script>
+    <script src="/journey-live.js?v=journey8"></script>
+    <script src="/journey.js?v=journey8"></script> </body
 ></html>
