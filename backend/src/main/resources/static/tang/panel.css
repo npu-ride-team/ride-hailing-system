@@ -559,7 +559,7 @@ footer > small {
     width: 78px;
     height: 88px;
     right: 8px;
-    bottom: 148px;
+    bottom: var(--ride-orb-bottom, 148px);
   }
   #orb b {
     font-size: 11px;

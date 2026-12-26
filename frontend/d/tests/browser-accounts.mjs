@@ -11,6 +11,7 @@ import { chromium } from 'playwright-core';
 import { unifiedRide } from './unified-ride.mjs';
 import { teamRide } from './team-ride.mjs';
 import { contractFixture } from './map-contract.mjs';
+import { verifyPhoneFlow } from './phone-flow.mjs';
 import { writeDemoReport } from './ride-demo.mjs';
 
 const [jar, output] = process.argv.slice(2).filter((arg) => !arg.startsWith('--'));
@@ -135,6 +136,7 @@ try {
   if (demo || throughTeam || process.argv.includes('--require-unified'))
     assert.equal(integrated, true, '缺少一体化前端');
   if (process.argv.includes('--personal')) await checkPersonal(url);
+  else if (process.argv.includes('--phone-flow')) await verifyPhoneFlow({ page, url, register, anonymous, shot });
   else {
     if (!demo) await checkAccounts(url, integrated);
     await checkRide(preview?.origin ?? url, integrated);

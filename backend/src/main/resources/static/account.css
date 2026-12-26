@@ -224,8 +224,95 @@
   aspect-ratio: 1;
   border-radius: 4px;
 }
+#phoneForm .field-note {
+  color: #a73020;
+}
+#phoneForm .code-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  margin: 7px 0 0;
+}
+#phoneForm .code-line input,
+#phoneForm .code-line button {
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+}
+#phoneForm .code-line input:not(:placeholder-shown) {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.16em;
+}
+#phoneForm #sendCode {
+  color: #a93421;
+  background: #fff4ed;
+  border-color: #f0c3b3;
+  font-variant-numeric: tabular-nums;
+  min-width: 110px;
+}
+#phoneForm #sendCode:enabled:hover {
+  background: #ffe4d5;
+}
+#phoneForm #sendCode:disabled {
+  color: #566575;
+  background: #f2f5f7;
+  border-color: #e1e6e9;
+  opacity: 1;
+}
+#smsStatus:not(:empty) {
+  padding: 9px 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 1.6;
+  margin: 10px 0 0;
+  color: #405567;
+  background: #f2f5f7;
+}
+#smsStatus:empty {
+  display: none;
+}
+#smsStatus[data-state='sent'] {
+  background: #edf8f3;
+  color: #116448;
+}
 #smsStatus.error {
-  color: var(--pressed);
+  color: #9b3220;
+  background: #fff1ea;
+}
+#phoneForm h1 {
+  margin-bottom: 8px;
+}
+.phone-intro {
+  margin: 0 0 18px;
+  color: #526372;
+  font-size: 13px;
+  line-height: 1.65;
+}
+.account-page .phone-summary {
+  max-width: 510px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 13px 16px;
+  margin: 0 0 20px;
+  background: #f6f5f1;
+  color: #465662;
+  border-radius: 10px;
+}
+.phone-summary strong {
+  color: #203a4d;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 540px) {
+  .access-page:has(#phoneForm:not([hidden])) #tang-xiaotian {
+    --ride-orb-bottom: calc(100dvh - 150px);
+  }
+  #phoneForm .code-line input:not(:placeholder-shown) {
+    letter-spacing: 0.08em;
+  }
+  #phoneForm > button[type='submit'] {
+    width: 100%;
+  }
 }
 .change-mode {
   flex-wrap: wrap;

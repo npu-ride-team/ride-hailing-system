@@ -76,12 +76,14 @@ get('switchPhone').onclick = () => {
   setMode(false);
   form.hidden = true;
   get('phoneForm').hidden = false;
+  document.title = '验证码登录 - 行间';
+  get('accessCaption').textContent = '管理员请使用账号密码登录。';
   get('phone').focus();
 };
 get('switchAccount').onclick = () => {
   form.hidden = false;
   get('phoneForm').hidden = true;
-  username.focus();
+  setMode(false);
 };
 setupPhone(false);
 get('role').onchange = () => {
@@ -164,7 +166,7 @@ form.onsubmit = async (event) => {
 const reason = new URLSearchParams(location.search).get('reason');
 if (ui.token) ui.enter();
 else if (reason === 'changed') feedback('密码已修改，请用新密码登录');
-else if (reason === 'phone') feedback('手机号已更新，请重新登录');
+else if (reason === 'phone') feedback('手机号已更新，请重新登录。使用短信登录时，请重新获取登录验证码。');
 else if (reason === 'expired') feedback('登录已失效，请重新登录', true);
 else if (reason === 'offline') feedback('已清除本地登录信息，未能确认服务器退出状态', true);
 else if (reason === 'logout') feedback('已退出登录');
