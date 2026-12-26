@@ -1,0 +1,611 @@
+/* 行程详情页专用样式：头部状态、行程概览、参与人、异常上报与时间线 */
+.journey .j-strip {
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+.j-heading {
+  min-width: 0;
+}
+.j-kicker {
+  display: block;
+  margin-bottom: 5px;
+  color: var(--pressed);
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+}
+.journey .j-strip h1 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: clamp(22px, 2.4vw, 28px);
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+.j-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 11px;
+  border-radius: 999px;
+  background: var(--tint);
+  color: var(--pressed);
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.6;
+}
+.j-status::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.journey[data-status='PAID'] .j-status {
+  background: #e8f5ef;
+  color: var(--green);
+}
+.journey[data-status='CANCELLED'] .j-status {
+  background: #eef1f3;
+  color: var(--muted);
+}
+.journey[data-status='PAYMENT_REQUESTED'] .j-status,
+.journey[data-status='FINISHED'] .j-status {
+  background: #fff3e2;
+  color: #9a5a06;
+}
+.journey[data-status='IN_PROGRESS'] .j-status,
+.journey[data-status='PICKING_UP'] .j-status,
+.journey[data-status='ARRIVED'] .j-status,
+.journey[data-status='ACCEPTED'] .j-status {
+  background: #eaf3f8;
+  color: #27627f;
+}
+.j-actions {
+  justify-content: flex-end;
+  gap: 10px;
+}
+.journey .j-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 38px;
+  padding: 7px 15px;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.journey .j-actions a.j-btn {
+  background: #fff;
+  border: 1px solid #d9d9d4;
+  color: var(--ink);
+}
+.journey .j-actions a.j-btn:hover {
+  background: var(--tint);
+  border-color: #e7b3a7;
+  color: var(--pressed);
+}
+.journey .j-report-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 7px 15px;
+  border: 1px solid #efc2b4;
+  border-radius: 9px;
+  background: #fff5f0;
+  color: var(--pressed);
+  font-size: 13px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.journey .j-report-cta:hover {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+.journey .j-report-cta svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+/* 行程概览卡片 */
+.journey .j-hero {
+  position: relative;
+  overflow: hidden;
+  margin-bottom: 18px;
+  padding: clamp(20px, 2.4vw, 30px);
+  background:
+    radial-gradient(120% 140% at 100% 0%, #fff4ee 0%, rgba(255, 244, 238, 0) 55%),
+    #fff;
+}
+.journey .j-hero::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 4px;
+  background: linear-gradient(180deg, var(--primary), #e7a987);
+}
+.j-route {
+  margin: 0 0 12px;
+  font-size: clamp(19px, 2vw, 24px);
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--ink);
+  letter-spacing: -0.01em;
+}
+.j-arrow {
+  margin: 0 0.3em;
+  color: var(--primary);
+  font-weight: 500;
+}
+.j-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 14px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.j-pill {
+  padding: 2px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--paper);
+  color: #4d5961;
+  font-weight: 600;
+}
+.j-amount {
+  margin-left: auto;
+  padding: 2px 10px;
+  border-radius: 8px;
+  background: var(--tint);
+  color: var(--pressed);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.j-calc {
+  margin: 0 0 8px;
+  padding: 10px 14px;
+  border: 1px solid #f0ece5;
+  border-radius: 10px;
+  background: #faf8f5;
+  color: #55616a;
+  font-size: 13px;
+  line-height: 1.7;
+}
+.j-cancel-note {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.journey .j-meter:empty {
+  display: none;
+}
+.journey .j-meter:not(:empty) {
+  margin-top: 12px;
+  padding: 10px 14px;
+  border: 1px solid #cfe8dc;
+  border-radius: 10px;
+  background: #eef7f2;
+  color: #15604a;
+  font-size: 13px;
+  font-weight: 600;
+}
+.journey .j-meter p {
+  margin: 0;
+}
+
+/* 司机与乘客资料 */
+.j-parties {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 18px;
+}
+.j-parties:empty {
+  display: none;
+}
+.journey #parties .entry {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  gap: 12px;
+  margin: 0;
+  padding: 14px;
+  border: 1px solid #eeeae4;
+  border-radius: 12px;
+  background: #fbfaf8;
+}
+.journey #parties .entry > div:not(.actions) {
+  flex: 1;
+  min-width: 0;
+}
+.journey #parties .entry strong {
+  display: block;
+  margin-bottom: 3px;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 650;
+}
+.journey #parties .entry p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.journey #parties .avatar,
+.j-monogram {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+}
+.journey #parties .avatar {
+  object-fit: cover;
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 1px var(--line);
+}
+.j-monogram {
+  display: grid;
+  place-items: center;
+  border: 1px solid #d4e4ee;
+  background: #eaf3f8;
+  color: #27627f;
+  font-size: 15px;
+  font-weight: 700;
+}
+.journey #parties .entry[data-role='DRIVER'] .j-monogram {
+  border-color: #f0cdc1;
+  background: var(--tint);
+  color: var(--pressed);
+}
+
+/* 主要入口按钮 */
+.journey .j-links {
+  gap: 10px;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px dashed var(--line);
+}
+.journey .j-links:empty {
+  display: none;
+}
+.journey .j-links a,
+.journey .j-links button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 38px;
+  padding: 8px 15px;
+  border: 1px solid #d9d9d4;
+  border-radius: 9px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.journey .j-links a:hover,
+.journey .j-links button:hover {
+  border-color: #e7b3a7;
+  background: var(--tint);
+  color: var(--pressed);
+}
+.journey .j-links > :first-child {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: #fff;
+}
+.journey .j-links > :first-child:hover {
+  border-color: var(--pressed);
+  background: var(--pressed);
+  color: #fff;
+}
+
+/* 双栏内容卡片 */
+.journey .j-split {
+  gap: 18px;
+  align-items: start;
+}
+.journey .j-panels {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+}
+.journey .j-split article {
+  margin: 0;
+}
+.journey .j-panels > article {
+  padding: clamp(18px, 2vw, 24px);
+}
+.journey .j-panels > article > h2,
+.journey .j-timeline-head h2 {
+  position: relative;
+  margin-bottom: 14px;
+  padding-left: 12px;
+  font-size: 16px;
+}
+.journey .j-panels > article > h2::before,
+.journey .j-timeline-head h2::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 4px;
+  height: 16px;
+  border-radius: 3px;
+  background: var(--primary);
+  transform: translateY(-50%);
+}
+.j-panel-tip {
+  margin: -6px 0 14px;
+  font-size: 13px;
+  line-height: 1.75;
+}
+
+/* 异常上报卡片 */
+.journey .j-report-card {
+  border-color: #f0d3c8;
+  background: linear-gradient(180deg, #fffaf7 0%, #fff 46%);
+}
+.journey .j-report-card.j-flash {
+  animation: j-flash 1.2s ease;
+}
+@keyframes j-flash {
+  0% {
+    border-color: var(--primary);
+    box-shadow: 0 0 0 0 rgba(201, 76, 54, 0.32);
+  }
+  100% {
+    border-color: #f0d3c8;
+    box-shadow: 0 0 0 12px rgba(201, 76, 54, 0);
+  }
+}
+.journey #report {
+  margin: 4px 0 0;
+}
+.journey #report label,
+.journey #stop label,
+.journey #review label {
+  font-weight: 600;
+  color: #3c4750;
+}
+.journey #report textarea,
+.journey #stop textarea,
+.journey #review textarea {
+  margin-top: 7px;
+}
+.journey #report button,
+.journey #review button,
+.journey #stop button {
+  width: 100%;
+  margin-top: 2px;
+}
+.journey .j-stop-card {
+  border-color: #efc9be;
+  background: #fffaf8;
+}
+
+/* 行程联系 */
+.journey #conversation {
+  max-height: 280px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border: 1px solid #eeeae4;
+  border-radius: 12px;
+  background: #f7f5f1;
+}
+.journey #conversation:empty {
+  display: none;
+}
+.journey #conversation p {
+  max-width: 88%;
+  margin: 0 0 8px;
+  padding: 9px 12px;
+  border: 1px solid #eceae5;
+  border-radius: 10px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 13.5px;
+  line-height: 1.65;
+  text-align: left;
+}
+.journey #conversation p:last-child {
+  margin-bottom: 0;
+}
+.journey #conversation p.mine {
+  margin-left: auto;
+  border-color: #f3d2c8;
+  background: var(--tint);
+  color: #7d3423;
+}
+.journey #chat {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  margin: 0;
+}
+.journey #chat label {
+  flex: 1 1 200px;
+  margin: 0;
+}
+.journey #chat button {
+  flex: none;
+  min-height: 42px;
+}
+
+/* 服务评价 */
+.journey #rating {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.journey #rating:empty {
+  display: none;
+}
+.journey #rating strong {
+  color: #d8891c;
+  font-size: 20px;
+  letter-spacing: 2px;
+}
+.journey #rating p {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid #eeeae4;
+  border-radius: 10px;
+  background: #faf8f5;
+  color: #45515a;
+  line-height: 1.7;
+}
+.journey #review {
+  margin: 6px 0 0;
+}
+
+/* 问题与处理记录 */
+.journey #cases:empty {
+  display: none;
+}
+.journey #cases .j-empty {
+  margin: 4px 0 0;
+  padding: 18px;
+  border: 1px dashed #ddd8d0;
+  border-radius: 12px;
+  background: #fbfaf8;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+.journey #cases section {
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  border: 1px solid #eeeae4;
+  border-radius: 12px;
+  background: #fbfaf8;
+}
+.journey #cases section > strong {
+  font-size: 14px;
+}
+.journey #cases section .prose {
+  font-size: 13px;
+  line-height: 1.7;
+}
+.journey #cases hr {
+  display: none;
+}
+.journey #cases form {
+  margin: 12px 0 0;
+  padding-top: 12px;
+  border-top: 1px dashed var(--line);
+}
+.journey #cases form label {
+  font-size: 12.5px;
+}
+
+/* 行程时间线 */
+.journey .j-timeline-card {
+  padding: clamp(18px, 2vw, 24px);
+}
+.j-timeline-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.journey .j-timeline-head h2 {
+  margin: 0;
+}
+.j-count {
+  padding: 2px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.journey .track {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+.journey .track li {
+  padding-bottom: 18px;
+}
+.journey .track li:last-child {
+  padding-bottom: 2px;
+}
+.journey .track time {
+  margin-bottom: 2px;
+  color: #7a858d;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.journey .track strong {
+  display: block;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 650;
+}
+.journey .track p {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+/* 只剩时间线时占满并居中，避免出现空白列 */
+@media (min-width: 761px) {
+  .journey .j-split.j-single {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .journey .j-split.j-single .j-timeline-card {
+    width: 100%;
+    max-width: 760px;
+    margin-inline: auto;
+  }
+}
+@media (max-width: 760px) {
+  .journey .j-strip {
+    align-items: flex-start;
+  }
+  .journey .j-actions {
+    justify-content: flex-start;
+    width: 100%;
+  }
+  .journey .j-parties {
+    grid-template-columns: 1fr;
+  }
+  .journey .j-timeline-card {
+    margin-top: 18px;
+  }
+}
+@media (max-width: 520px) {
+  .journey .j-actions {
+    gap: 8px;
+  }
+  .journey .j-actions .j-btn,
+  .journey .j-report-cta {
+    flex: 1 1 auto;
+  }
+  .j-amount {
+    margin-left: 0;
+  }
+  .journey .j-links > * {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+}
