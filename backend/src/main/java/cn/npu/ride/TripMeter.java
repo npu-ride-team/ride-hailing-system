@@ -49,9 +49,11 @@ public class TripMeter {
 
     private Map<String, Object> binding(long id) {
         return db.queryForList("""
-            SELECT o.driver_id, o.origin_lng, o.origin_lat, o.dest_lng, o.dest_lat, f.quote_id, r.* FROM ride_orders o
+            SELECT o.driver_id, o.origin_lng, o.origin_lat, o.dest_lng, o.dest_lat, f.quote_id,
+                   sim.order_id AS simulation_id, r.* FROM ride_orders o
             JOIN fare_order_quotes f ON f.order_id=o.id
             JOIN fare_quotes q ON q.id=f.quote_id JOIN fare_rules r ON r.id=q.rule_id
+            LEFT JOIN ride_simulations sim ON sim.order_id=o.id
             WHERE o.id=?
             """, id).stream().findFirst().orElse(null);
     }
@@ -194,7 +196,20 @@ public class TripMeter {
     public Reading read(long id) {
         var rule = binding(id);
         require(rule != null, 404, "本单没有计价规则");
-        return measure(id, rule, 0);
+        var reading = measure(id, rule, 0);
+        if (reading.endedAt() == null) {
+            long now = System.currentTimeMillis(), bucket = now / 15000;
+            try {
+                db.update("""
+                    INSERT INTO ride_meter_samples(order_id,sample_bucket,at_ms,meters,amount)
+                    SELECT ?,?,?,?,? WHERE NOT EXISTS (
+                      SELECT 1 FROM ride_meter_samples WHERE order_id=? AND sample_bucket=?)
+                    """, id, bucket, now, reading.distanceMeters(), reading.amount(), id, bucket);
+            } catch (org.springframework.dao.DuplicateKeyException concurrentRead) {
+                // 同一个时间段只保留司乘任一方读取的首份快照。
+            }
+        }
+        return reading;
     }
 
     private Reading measure(long id, Map<String, Object> rule, long finish) {
@@ -215,20 +230,22 @@ public class TripMeter {
         } else {
             long now = end == 0 ? Instant.now().toEpochMilli() : end;
             seconds = Math.max(0, now - start) / 1000;
-            var track = new Track(first, ((Number)row.get("start_lng")).doubleValue(),
-                ((Number)row.get("start_lat")).doubleValue());
+            var track = new Track(first, new Sample(((Number)row.get("start_lng")).doubleValue(),
+                ((Number)row.get("start_lat")).doubleValue(), 0, start), rule.get("simulation_id") == null);
             db.query("""
-                SELECT seq,lng,lat,accuracy_m FROM t_driver_location
+                SELECT seq,lng,lat,accuracy_m,collected_at FROM t_driver_location
                 WHERE driver_id=? AND order_id=? AND seq>?
                 AND received_at BETWEEN ? AND ?
                 AND (accuracy_m IS NULL OR accuracy_m BETWEEN 0 AND ?) ORDER BY seq
                 """, rs -> {
-                track.append(rs.getLong("seq"), rs.getDouble("lng"), rs.getDouble("lat"), rs.getInt("accuracy_m"));
+                track.append(rs.getLong("seq"),
+                    new Sample(rs.getDouble("lng"), rs.getDouble("lat"), rs.getInt("accuracy_m"),
+                        Times.fromDb(rs.getObject("collected_at", LocalDateTime.class)).toEpochMilli()));
             }, rule.get("driver_id").toString(), Long.toString(id), first, Times.toDb(Instant.ofEpochMilli(start)),
                 Times.toDb(Instant.ofEpochMilli(now)), LocationFix.MAX_ACCURACY_METERS);
             samples = track.samples;
             last = track.seq;
-            meters = Math.round(track.distance);
+            meters = track.meters(now, end != 0);
         }
         var km = BigDecimal.valueOf(meters, 3).setScale(2, RoundingMode.HALF_UP);
         var minutes = BigDecimal.valueOf(seconds).divide(BigDecimal.valueOf(60), 2, RoundingMode.HALF_UP);
@@ -239,27 +256,65 @@ public class TripMeter {
             ((Number)rule.get("version")).intValue(), samples, meters, seconds, first, last);
     }
 
+    private record Sample(double lng, double lat, int accuracy, long at) {
+        double distanceTo(Sample point) {
+            return GeoMath.distanceMeters(lng, lat, point.lng, point.lat);
+        }
+    }
+
     private static final class Track {
+        // 仅过滤短时间内跳远、下一点立即回到原处的孤立点。原始轨迹和采样序号始终保留。
+        private static final long JUMP_WINDOW_MS = 5_000;
+        private static final int JUMP_METERS = 300;
+        private static final int RETURN_METERS = 60;
+        private final boolean checkJumps;
         private long seq;
         private int samples = 1;
-        private double lng, lat, distance;
+        private double distance;
+        private Sample anchor, previous, pending;
 
-        private Track(long seq, double lng, double lat) {
+        private Track(long seq, Sample origin, boolean checkJumps) {
             this.seq = seq;
-            this.lng = lng;
-            this.lat = lat;
+            anchor = previous = origin;
+            this.checkJumps = checkJumps;
         }
 
-        private void append(long seq, double lng, double lat, int accuracy) {
-            double segment = GeoMath.distanceMeters(this.lng, this.lat, lng, lat);
-            // 小于定位误差的移动不累计，也不移动锚点，避免静止时持续加费。
-            if (segment >= Math.max(5, accuracy)) {
-                distance += segment;
-                this.lng = lng;
-                this.lat = lat;
-            }
+        private void append(long seq, Sample next) {
             samples++;
             this.seq = seq;
+            if (pending != null) {
+                if (!rapid(pending, next) || previous.distanceTo(next) > RETURN_METERS) {
+                    accept(pending);
+                }
+                pending = null;
+            }
+            if (checkJumps && rapid(previous, next) && previous.distanceTo(next) >= JUMP_METERS) {
+                pending = next;
+            } else {
+                accept(next);
+            }
+        }
+
+        private static boolean rapid(Sample from, Sample to) {
+            return to.at >= from.at && to.at - from.at <= JUMP_WINDOW_MS;
+        }
+
+        private void accept(Sample next) {
+            previous = next;
+            double segment = anchor.distanceTo(next);
+            // 小于定位误差的移动不累计，也不移动锚点，避免静止时持续加费。
+            if (segment >= Math.max(5, next.accuracy)) {
+                distance += segment;
+                anchor = next;
+            }
+        }
+
+        private long meters(long now, boolean finished) {
+            // 结单时保留只有一次远距离上报的真实末点。模拟行程可以在几秒内跑完全程。
+            if (pending != null && (finished || now - pending.at > JUMP_WINDOW_MS)) {
+                accept(pending);
+            }
+            return Math.round(distance);
         }
     }
 }

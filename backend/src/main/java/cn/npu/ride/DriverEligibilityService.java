@@ -255,18 +255,18 @@ public class DriverEligibilityService {
     }
 
     @Transactional
-    public Map<String, Object> approveAndBind(long driverId, String plateNo, String vehicleType) {
-        return approveAndBind(driverId, plateNo, vehicleType, null, null);
+    Map<String, Object> approveAndBind(long driverId, String plateNo, String vehicleType) {
+        return approveAndBind(driverId, plateNo, vehicleType, null, null, DriverDocuments.legacyApplication(driverId));
     }
 
     @Transactional
     public Map<String, Object> approveAndBind(long driverId, String plateNo, String vehicleType, Long reviewer,
-        String feedback) {
+        String feedback, String applicationId) {
         lockDriver(driverId);
         if (plateNo != null || vehicleType != null) {
             require(validVehicle(plateNo, vehicleType), 400, "请输入有效车牌和车型");
         }
-        documents.review(driverId, reviewer, true, feedback);
+        documents.review(driverId, reviewer, true, feedback, applicationId);
         if (plateNo != null) {
             require(!db.queryForList(
                 "SELECT driver_id FROM driver_applications WHERE driver_id=? AND plate_no=? AND vehicle_type=?",
@@ -280,9 +280,9 @@ public class DriverEligibilityService {
     }
 
     @Transactional
-    public Map<String, Object> reject(long driverId, long reviewer, String feedback) {
+    public Map<String, Object> reject(long driverId, long reviewer, String feedback, String applicationId) {
         lockDriver(driverId);
-        documents.review(driverId, reviewer, false, feedback);
+        documents.review(driverId, reviewer, false, feedback, applicationId);
         return detail(driverId);
     }
 

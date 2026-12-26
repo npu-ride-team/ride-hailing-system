@@ -1,130 +1,214 @@
-import assert from 'node:assert/strict'
+import assert from 'node:assert/strict';
 
 // 使用 browser-accounts 的内存库和分离的角色会话，避免将联调资料写入共享数据库。
-export async function verifyDesk({admin,rider,driver,url,shot}) {
-  if(process.argv.includes('--guide-tour')){
-    for(const [p,role,count] of [[rider,'乘客',5],[driver,'司机',5],[admin,'管理员',6]]){
-      const origin=p.url()
-      await p.goto(url+'/guides.html')
-      await p.locator('#handbook h2').filter({hasText:role}).waitFor()
-      assert.equal(await p.locator('#lessons summary').count(),18)
-      assert.equal(await p.locator('.walk-nav button').count(),count)
-      await p.locator('#topics button').nth(1).click()
-      await p.waitForFunction(()=>document.querySelector('#resultNote').textContent==='')
-      assert.ok(await p.locator('#lessons summary').count()<18)
-      await p.click('#resetGuide')
-      await p.waitForSelector('#resetGuide',{state:'hidden'})
-      assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
-      await shot(p,'guide-'+role)
-      await p.click('.walk-detail a')
-      for(let i=1;i<=count;i++){
-        await p.locator('#rideTour strong').filter({hasText:i+' / '+count}).waitFor()
-        await p.locator('.tour-target').waitFor({timeout:9000})
-        if(i===1)await shot(p,'guide-step-'+role)
-        await p.click('#rideTour button:last-child')
+export async function verifyDesk({ admin, rider, driver, url, shot }) {
+  if (process.argv.includes('--guide-tour')) {
+    for (const [p, role, count] of [
+      [rider, '乘客', 5],
+      [driver, '司机', 5],
+      [admin, '管理员', 6],
+    ]) {
+      const origin = p.url();
+      await p.goto(url + '/guides.html');
+      await p.locator('#handbook h2').filter({ hasText: role }).waitFor();
+      assert.equal(await p.locator('#lessons summary').count(), 18);
+      assert.equal(await p.locator('.walk-nav button').count(), count);
+      await p.locator('#topics button').nth(1).click();
+      await p.waitForFunction(() => document.querySelector('#resultNote').textContent === '');
+      assert.ok((await p.locator('#lessons summary').count()) < 18);
+      await p.click('#resetGuide');
+      await p.waitForSelector('#resetGuide', { state: 'hidden' });
+      assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await shot(p, 'guide-' + role);
+      await p.click('.walk-detail a');
+      for (let i = 1; i <= count; i++) {
+        await p
+          .locator('#rideTour strong')
+          .filter({ hasText: i + ' / ' + count })
+          .waitFor();
+        await p.locator('.tour-target').waitFor({ timeout: 9000 });
+        if (i === 1) await shot(p, 'guide-step-' + role);
+        await p.click('#rideTour button:last-child');
       }
-      await p.getByText('已看完全部步骤',{exact:true}).waitFor()
-      await p.click('.walk-detail a')
-      await p.click('#rideTour button:first-child')
-      assert.equal(await p.locator('#rideTour,.tour-target').count(),0)
-      await p.goto(origin)
-      await p.waitForSelector('#appHeader #logout')
-      console.log('PASS '+role+'指南、分类、逐步引导、完成及退出')
+      await p.getByText('已看完全部步骤', { exact: true }).waitFor();
+      await p.click('.walk-detail a');
+      await p.click('#rideTour button:first-child');
+      assert.equal(await p.locator('#rideTour,.tour-target').count(), 0);
+      await p.goto(origin);
+      await p.waitForSelector('#appHeader #logout');
+      console.log('PASS ' + role + '指南、分类、逐步引导、完成及退出');
     }
   }
-  const wait = (p,selector,hasText) => p.locator(selector).filter({hasText}).first().waitFor()
-  await admin.goto(url+'/operations.html')
-  await admin.waitForSelector('#metrics .metric')
-  assert.equal(await admin.locator('#trend div').count(),7)
-  await admin.click('#health summary')
-  await wait(admin,'#runtime','慢请求')
-  await admin.click('#health summary')
-  await admin.locator('#queue a').filter({hasText:'司机待审核'}).click()
-  await admin.waitForSelector('.review .toolbar')
-  assert.equal(await admin.inputValue('[aria-label="审核状态"]'),'PENDING')
-  await admin.goto(url+'/operations.html')
-  await admin.locator('#metrics a').first().click()
-  await admin.waitForSelector('#historyFrom',{state:'attached'})
-  await admin.waitForFunction(()=>document.querySelector('#historyFrom').value!=='')
-  assert.equal(await admin.inputValue('#historyFrom'),await admin.inputValue('#historyTo'))
-  await admin.goto(url+'/operations.html')
-  await admin.waitForSelector('#metrics .metric')
-  assert.equal(await admin.locator('#metrics .metric').count(),6)
-  await shot(admin,'80-operations')
-  await admin.goto(url+'/guides.html')
-  await admin.click('#add')
-  await admin.fill('#edit [name=category]','行程服务')
-  await admin.fill('#edit [name=title]','如何联络接单司机')
-  await admin.fill('#edit [name=content]','在当前行程中打开行程联系。')
-  await admin.check('#edit [name=faq]')
-  await admin.check('#edit [name=published]')
-  await admin.click('#edit button:not([type=button])')
-  await wait(admin,'#articles summary','联络接单司机')
-  await rider.goto(url+'/guides.html')
-  await rider.fill('#query input','联络')
-  await rider.selectOption('#query [name=faq]','true')
-  await rider.click('#query button')
-  await rider.locator('summary').filter({hasText:'联络接单司机'}).click()
-  await wait(rider,'.prose','打开行程联系')
-  assert.equal(await rider.locator('#add:visible').count(),0)
-  await shot(rider,'80-rider-guide')
-  await admin.goto(url+'/pricing.html')
-  await admin.click('#newCity')
-  for(const [field,value] of Object.entries({code:'CDTEST',name:'成都',lng:'104.06',lat:'30.67'}))
-    await admin.fill('#city [name='+field+']',value)
-  await admin.click('#city button:not([type])')
-  const city=admin.locator('#cities .entry').filter({hasText:'CDTEST'})
-  await city.getByText('管理价格').click()
-  await admin.click('#preview')
-  await wait(admin,'#prediction','¥14.00')
-  await shot(admin,'80-rule-preview')
-  admin.once('dialog', dialog=>dialog.accept())
-  await admin.locator('#rule button').filter({hasText:'发布新版本'}).click()
-  await admin.waitForSelector('#rules table')
-  await city.getByText('编辑').click()
-  await admin.selectOption('#city [name=enabled]','true')
-  await admin.click('#city button:not([type])')
-  await city.filter({hasText:'已开通'}).waitFor()
-  await rider.goto(url+'/passenger/')
-  await rider.waitForSelector('#fare-city')
-  await rider.click('.shortcuts summary')
-  await rider.fill('.shortcuts input[type=search]','成都')
-  await rider.getByRole('button',{name:'成都',exact:true}).click()
-  await rider.waitForFunction(()=>document.getElementById('fare-city').value==='CDTEST')
-  await rider.reload()
-  await rider.waitForFunction(()=>document.getElementById('fare-city')?.value==='CDTEST')
-  await rider.selectOption('#fare-city','XIAN')
-  await rider.waitForSelector('#fare-vehicle:enabled')
-  await admin.goto(url+'/admin/drivers/review')
-  await admin.waitForSelector('#appHeader #logout')
-  console.log('PASS 城市发布与持久选择、计价试算、用户指南和运营概览')
+  const wait = (p, selector, hasText) => p.locator(selector).filter({ hasText }).first().waitFor();
+  await admin.goto(url + '/operations.html');
+  await admin.waitForSelector('#metrics .metric');
+  assert.equal(await admin.locator('#trend div').count(), 7);
+  await admin.click('#health summary');
+  await wait(admin, '#runtime', '慢请求');
+  await admin.click('#health summary');
+  await admin.locator('#queue a').filter({ hasText: '司机待审核' }).click();
+  await admin.waitForSelector('.review .toolbar');
+  assert.equal(await admin.inputValue('[aria-label="审核状态"]'), 'PENDING');
+  await admin.goto(url + '/operations.html');
+  await admin.locator('#metrics a').first().click();
+  await admin.waitForSelector('#historyFrom', { state: 'attached' });
+  await admin.waitForFunction(() => document.querySelector('#historyFrom').value !== '');
+  assert.equal(await admin.inputValue('#historyFrom'), await admin.inputValue('#historyTo'));
+  await admin.goto(url + '/operations.html');
+  await admin.waitForSelector('#metrics .metric');
+  assert.equal(await admin.locator('#metrics .metric').count(), 6);
+  await shot(admin, '80-operations');
+  await admin.click('.ops-nav a[href="#report"]');
+  await admin.waitForSelector('#businessTable tbody');
+  assert.equal(await admin.locator('#dailyBars div').count(), 7);
+  await admin.click('#reportRanges [data-days="30"]');
+  await admin.waitForFunction(() => document.querySelectorAll('#dailyBars div').length === 30);
+  await admin.selectOption('#groupMode', 'city');
+  const download = admin.waitForEvent('download');
+  await admin.click('#exportReport');
+  const exportFile = await download;
+  assert.match(exportFile.suggestedFilename(), /经营分析.*csv$/);
+  const csv = await (await import('node:fs/promises')).readFile(await exportFile.path(), 'utf8');
+  assert.ok(csv.includes('平台净收入') && csv.includes('合计'));
+  await shot(admin, 'business-report');
+  await admin.click('.ops-nav a[href="#map"]');
+  await wait(admin, '#liveTime', '每 10 秒');
+  await admin.selectOption('#mapLayer', 'idle');
+  await wait(admin, '#regionHelp', '空闲运力');
+  await shot(admin, 'operations-map');
+  console.log('PASS 运营地图、供需图层、经营分析和 CSV 导出');
+  await admin.goto(url + '/guides.html');
+  await admin.click('#add');
+  await admin.fill('#edit [name=category]', '行程服务');
+  await admin.fill('#edit [name=title]', '如何联络接单司机');
+  await admin.fill('#edit [name=content]', '在当前行程中打开行程联系。');
+  await admin.check('#edit [name=faq]');
+  await admin.check('#edit [name=published]');
+  await admin.click('#edit button:not([type=button])');
+  await wait(admin, '#articles summary', '联络接单司机');
+  await rider.goto(url + '/guides.html');
+  await rider.fill('#query input', '联络');
+  await rider.selectOption('#query [name=faq]', 'true');
+  await rider.click('#query button');
+  await rider.locator('summary').filter({ hasText: '联络接单司机' }).click();
+  await wait(rider, '.prose', '打开行程联系');
+  assert.equal(await rider.locator('#add:visible').count(), 0);
+  await shot(rider, '80-rider-guide');
+  await admin.goto(url + '/pricing.html');
+  await admin.click('#newCity');
+  for (const [field, value] of Object.entries({ code: 'CDTEST', name: '成都', lng: '104.06', lat: '30.67' }))
+    await admin.fill('#city [name=' + field + ']', value);
+  await admin.click('#city button:not([type])');
+  const city = admin.locator('#cities .entry').filter({ hasText: 'CDTEST' });
+  await city.getByText('管理价格').click();
+  await admin.click('#preview');
+  await wait(admin, '#prediction', '¥14.00');
+  await shot(admin, '80-rule-preview');
+  admin.once('dialog', (dialog) => dialog.accept());
+  await admin.locator('#rule button').filter({ hasText: '发布新版本' }).click();
+  await admin.waitForSelector('#rules table');
+  await city.getByText('编辑').click();
+  await admin.selectOption('#city [name=enabled]', 'true');
+  await admin.click('#city button:not([type])');
+  await city.filter({ hasText: '已开通' }).waitFor();
+  await rider.goto(url + '/passenger/');
+  await rider.waitForSelector('#fare-city');
+  await rider.click('.shortcuts summary');
+  await rider.fill('.shortcuts input[type=search]', '成都');
+  await rider.getByRole('button', { name: '成都', exact: true }).click();
+  await rider.waitForFunction(() => document.getElementById('fare-city').value === 'CDTEST');
+  await rider.reload();
+  await rider.waitForFunction(() => document.getElementById('fare-city')?.value === 'CDTEST');
+  await rider.selectOption('#fare-city', 'XIAN');
+  await rider.waitForSelector('#fare-vehicle:enabled');
+  await admin.goto(url + '/admin/drivers/review');
+  await admin.waitForSelector('#appHeader #logout');
+  console.log('PASS 城市发布与持久选择、计价试算、用户指南和运营概览');
 }
 
-export async function verifyAftercare({admin,rider,driver,url,shot,id}) {
-  const path=url+'/journey.html?id='+id
-  await rider.goto(path)
-  await rider.selectOption('#review [name=rating]','4')
-  await rider.fill('#review [name=comment]','服务不错')
-  await rider.click('#review button')
-  await rider.getByText('服务不错').waitFor()
-  await rider.selectOption('#report [name=category]','COMPLAINT')
-  await rider.fill('#report [name=note]','请核对上车点')
-  await rider.click('#report button')
-  await rider.locator('#cases').filter({hasText:'待处理'}).waitFor()
-  await admin.goto(url+'/operations.html')
-  await admin.locator('#issues .entry').filter({hasText:'请核对上车点'}).locator('a').click()
-  await admin.fill('#cases textarea','已核对行程记录并回复')
-  admin.once('dialog',dialog=>dialog.accept())
-  await admin.click('#cases button')
-  await admin.locator('#cases').filter({hasText:'已核对行程记录并回复'}).waitFor()
-  await shot(admin,'80-order-audit')
-  await rider.goto(url+'/inbox.html')
-  await rider.locator('#letters').filter({hasText:'售后回复'}).waitFor()
-  await rider.getByRole('button',{name:'全部已读'}).click()
-  await rider.locator('#messageBadge').filter({hasText:/^消息$/}).waitFor()
-  await driver.goto(path)
-  await driver.getByText('服务不错').waitFor()
-  assert.equal(await driver.locator('#chatPanel:visible').count(),0)
-  await shot(driver,'80-closed-journey')
-  console.log('PASS 评价、投诉、管理员处理、操作审计、消息已读和关闭行程联系')
+export async function verifyAftercare({ admin, rider, driver, url, shot, id }) {
+  const path = url + '/journey.html?id=' + id;
+  await rider.goto(path);
+  await rider.selectOption('#review [name=rating]', '4');
+  await rider.fill('#review [name=comment]', '服务不错');
+  await rider.click('#review button');
+  await rider.getByText('服务不错').waitFor();
+  await rider.selectOption('#report [name=category]', 'COMPLAINT');
+  await rider.fill('#report [name=note]', '请核对上车点');
+  await rider.click('#report button');
+  await rider.locator('#cases').filter({ hasText: '待处理' }).waitFor();
+  await admin.goto(url + '/operations.html');
+  await admin.locator('#issues .entry').filter({ hasText: '请核对上车点' }).locator('a').click();
+  await admin.fill('#cases textarea', '已核对行程记录并回复');
+  admin.once('dialog', (dialog) => dialog.accept());
+  await admin.click('#cases button');
+  await admin.locator('#cases').filter({ hasText: '已核对行程记录并回复' }).waitFor();
+  await shot(admin, '80-order-audit');
+  if (process.argv.includes('--inbox-flow')) {
+    // 通过真实行程创建带订单号的客服工单，检查客服消息不再跳转到行程页。
+    await rider.locator('#tang-xiaotian #orb').click();
+    await rider
+      .locator('#tang-xiaotian #scope')
+      .filter({ hasText: '#' + id })
+      .waitFor();
+    await rider.locator('#tang-xiaotian #human').click();
+    const desk = (p) => p.locator('#tang-xiaotian #desk');
+    await desk(rider).getByText('＋ 新建咨询').click();
+    await desk(rider).locator('textarea').fill('请说明本单的费用明细');
+    await desk(rider).getByText('确认提交').click();
+    await desk(rider).getByText('请说明本单的费用明细').waitFor();
+    await admin.goto(url + '/inbox.html');
+    await admin.locator('#letters li').filter({ hasText: '客服咨询' }).getByText('查看工单').first().click();
+    await desk(admin).getByText('请说明本单的费用明细').waitFor();
+    await desk(admin).locator('textarea').fill('可在本单账单中核对明细');
+    await desk(admin).getByText('发送消息', { exact: true }).click();
+    await desk(admin).getByText('可在本单账单中核对明细').waitFor();
+  }
+  await rider.goto(url + '/inbox.html');
+  await rider.locator('#letters').filter({ hasText: '售后回复' }).waitFor();
+  if (process.argv.includes('--inbox-flow')) {
+    const ticket = rider.locator('#letters li').filter({ hasText: '客服回复' }).first();
+    await ticket.getByText('查看工单').click();
+    await rider.locator('#tang-xiaotian #desk').getByText('可在本单账单中核对明细').waitFor();
+    await rider.locator('#tang-xiaotian #close').click();
+    const feedback = rider.locator('#letters li').filter({ hasText: '售后回复' }).first();
+    assert.equal(await feedback.locator('a').getAttribute('href'), '/journey.html?id=' + id + '#casePanel');
+    const size = rider.viewportSize();
+    for (const width of [1280, 390, 320]) {
+      await rider.setViewportSize({ width, height: 820 });
+      // 等待媒体查询把助手从浮窗移入移动端导航，再核对整页和列表的实际宽度。
+      await rider.waitForFunction(
+        (w) => innerWidth === w && document.getElementById('tang-xiaotian')?.hasAttribute('docked') === w <= 740,
+        width,
+      );
+      await rider.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth, undefined, {
+        timeout: 3000,
+      });
+      await shot(rider, 'inbox-' + width);
+      assert.ok(await rider.locator('.mailbox').evaluate((box) => box.scrollWidth <= box.clientWidth));
+    }
+    await rider.setViewportSize(size);
+    await rider.click('#mailCategories [data-category=WALLET]');
+    await rider.waitForSelector('[data-category=WALLET][aria-pressed=true]');
+    await rider.fill('#mailSearch', String(id));
+    await rider.press('#mailSearch', 'Enter');
+    await rider.locator('#letters mark').first().waitFor();
+    assert.equal(await rider.locator('#letters a').first().getAttribute('href'), '/finance.html?orderId=' + id);
+    await shot(rider, 'inbox-bill');
+    await rider.click('#readAll');
+    await rider.locator('#mailScope').filter({ hasText: '匹配未读 0 条' }).waitFor();
+    await rider.click('#clearMailFilters');
+    await rider.locator('#letters li.unread').filter({ hasText: '客服回复' }).waitFor();
+    console.log('PASS 带订单号的客服工单双向直达、售后与资金跳转、窄屏显示及按订单筛选已读');
+  }
+  await rider.getByRole('button', { name: '全部已读' }).click();
+  await rider
+    .locator('#messageBadge')
+    .filter({ hasText: /^消息$/ })
+    .waitFor();
+  await driver.goto(path);
+  await driver.getByText('服务不错').waitFor();
+  assert.equal(await driver.locator('#chatPanel:visible').count(), 0);
+  await shot(driver, '80-closed-journey');
+  console.log('PASS 评价、投诉、管理员处理、操作审计、消息已读和关闭行程联系');
 }

@@ -5,7 +5,7 @@ export function horse(canvas) {
   const gl = canvas.getContext('webgl2', { alpha: true, antialias: true, powerPreference: 'low-power' });
   if (!gl) throw Error('WebGL2 unavailable');
   const renderer = new T.WebGLRenderer({ canvas, context: gl, alpha: true, antialias: true });
-  const size = Math.min(320, Math.max(176, Math.ceil(110 * devicePixelRatio)));
+  const size = canvas.id === 'fittingHorse' ? 512 : Math.min(320, Math.max(176, Math.ceil(110 * devicePixelRatio)));
   renderer.setSize(size, size, false);
   renderer.outputColorSpace = T.SRGBColorSpace;
   const scene = new T.Scene();
@@ -180,6 +180,47 @@ export function horse(canvas) {
   egg(tassel, jade, 0, -0.128, 0, 0.063);
   egg(tassel, vermilion, 0, -0.275, 0.01, 0.073, 0.146, 0.065);
   egg(tassel, gold, 0, -0.205, 0.013, 0.077, 0.028, 0.068);
+  const flower = group(head, 0.55, 0.84, 0.55),
+    party = group(head, 0, 0.87, 0),
+    crown = group(head, 0, 0.82, 0.01);
+  for (let i = 0; i < 6; i++) {
+    const a = (i * Math.PI) / 3;
+    egg(flower, 0xff7290, 0.17 * Math.cos(a), 0.17 * Math.sin(a), 0.08, 0.137, 0.104, 0.072, a);
+  }
+  egg(flower, gold, 0, 0, 0.16, 0.108);
+  egg(flower, 0x349674, -0.27, -0.09, 0, 0.225, 0.076, 0.06, 0.4);
+  mesh(party, new T.ConeGeometry(0.46, 0.765, 36), 0x5996d6, 0, 0.34, 0);
+  for (let i = 0; i < 3; i++)
+    band(party, i === 1 ? pink : pale, 0.06 + 0.18 * i, 0.41 - 0.105 * i, 0.41 - 0.105 * i, 0.037);
+  egg(party, gold, 0, 0.75, 0, 0.105);
+  band(crown, gold, 0.07, 0.63, 0.55, 0.085);
+  for (let i = -2; i <= 2; i++) {
+    const z = 0.54 * Math.cos(i * 0.54),
+      x = 0.63 * Math.sin(i * 0.54);
+    mesh(crown, new T.ConeGeometry(0.17, 0.43 - 0.055 * Math.abs(i), 6), gold, x, 0.22, z);
+    egg(crown, jade, x, 0.43 - 0.028 * Math.abs(i), z, 0.065);
+  }
+  let motion = true,
+    turn = 0;
+  const palettes = {
+    red: [vermilion, ruby],
+    jade: [0x048b86, 0x004b56],
+    blue: [0x3769b6, 0x19265a],
+    purple: [0x9e58ae, 0x592569],
+    honey: [0xffa526, 0x984118],
+  };
+  function dress(style = {}) {
+    const [a, b] = palettes[style.outfit] || palettes.red;
+    material(vermilion).color.setHex(a);
+    material(ruby).color.setHex(b);
+    const hat = style.hat || 'court';
+    cap.visible = hat === 'court';
+    flower.visible = hat === 'flower';
+    party.visible = hat === 'party';
+    crown.visible = hat === 'crown';
+    motion = style.motion !== false;
+  }
+  dress();
   const tail = group(body, 0.36, -0.25, -0.34);
   for (let i = 0; i < 3; i++)
     egg(
@@ -214,7 +255,7 @@ export function horse(canvas) {
     shown = true;
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
   function draw(now) {
-    const t = reduce.matches ? 0 : now / 1000,
+    const t = reduce.matches || !motion ? 0 : now / 1000,
       age = (now - since) / 1000;
     const wave = state === 'wave' && age < 2.2,
       happy = state === 'happy' && age < 1.6;
@@ -222,7 +263,7 @@ export function horse(canvas) {
       listen = state === 'listen',
       drag = state === 'drag';
     const k = Math.sin(t * 2.7),
-      shake = reduce.matches ? 0 : Math.sin(age * 8);
+      shake = reduce.matches || !motion ? 0 : Math.sin(age * 8);
     root.position.y = -0.022 + 0.044 * k + (happy ? 0.14 * Math.abs(shake) : 0);
     root.rotation.y = -0.2 + 0.078 * Math.sin(t * 1.2);
     root.rotation.z = drag ? 0.2 * shake : 0.025 * k;
@@ -252,6 +293,26 @@ export function horse(canvas) {
     );
     tassel.rotation.z = 0.23 * Math.sin(t * 3.6);
     tail.rotation.z = 0.28 * Math.sin(t * 3.49);
+    const progress = Math.min(1, age / 1.7),
+      arc = reduce.matches || !motion ? 0 : Math.sin(progress * Math.PI);
+    root.rotation.y += turn;
+    if (state === 'spin' && motion && !reduce.matches)
+      root.rotation.y += Math.PI * 2 * progress * progress * (3 - 2 * progress);
+    if (state === 'sleep') {
+      head.rotation.x += arc * 0.38;
+      eyes.forEach((e) => (e.scale.y = Math.max(0.04, e.scale.y - arc)));
+      mouth.scale.y += arc * 2;
+    }
+    if (state === 'pet') {
+      head.rotation.z += arc * 0.24;
+      head.rotation.x += arc * Math.sin(age * 12) * 0.11;
+      tail.rotation.z += arc * Math.sin(age * 15) * 0.42;
+    }
+    if (state === 'stretch') {
+      hand.rotation.z -= arc * 1.6;
+      rest.rotation.z += arc * 1.6;
+      head.rotation.x -= arc * 0.22;
+    }
     renderer.render(scene, camera);
   }
   function frame(n) {
@@ -260,7 +321,7 @@ export function horse(canvas) {
       draw(n);
       next = n + (state === 'idle' ? 80 : 42);
     }
-    if (!reduce.matches) raf = requestAnimationFrame(frame);
+    if (!(reduce.matches || !motion)) raf = requestAnimationFrame(frame);
   }
   function restart() {
     cancelAnimationFrame(raf);
@@ -276,13 +337,21 @@ export function horse(canvas) {
   }).observe(canvas);
   restart();
   return {
+    dress(style) {
+      dress(style);
+      restart();
+    },
+    turn(angle) {
+      turn = angle;
+      restart();
+    },
     pose(name) {
       state = name;
       since = performance.now();
       restart();
     },
     look(x, y) {
-      if (!reduce.matches) {
+      if (!(reduce.matches || !motion)) {
         px = x;
         py = y;
       }

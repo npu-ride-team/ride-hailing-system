@@ -66,3 +66,12 @@ CREATE TABLE IF NOT EXISTS money_refund_splits (
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (refund_id) REFERENCES money_refunds (id) ON DELETE CASCADE
 );
+
+-- 已支付但订单仍待支付时独立轮转，不覆盖支付结果复核人的记录。
+CREATE TABLE IF NOT EXISTS money_payment_sync_retries (
+  payment_id VARCHAR(36) PRIMARY KEY,
+  attempts INT NOT NULL DEFAULT 0,
+  next_check TIMESTAMP(3) NULL,
+  alerted BOOLEAN NOT NULL DEFAULT FALSE,
+  FOREIGN KEY (payment_id) REFERENCES money_payments (id) ON DELETE CASCADE
+);

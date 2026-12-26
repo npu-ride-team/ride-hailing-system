@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 260" fill="none">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#204861"/><stop offset=".55" stop-color="#6b979c"/><stop offset=".81" stop-color="#f2b180"/>
+    </linearGradient>
+    <linearGradient id="shade">
+      <stop stop-color="#142e42"/><stop offset=".65" stop-color="#142e42" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="sun" x2="0" y2="1"><stop stop-color="#ffdc9d"/><stop offset="1" stop-color="#f36c48"/></linearGradient>
+    <linearGradient id="car" x2="0" y2="1"><stop stop-color="#ff9667"/><stop offset=".48" stop-color="#ef5235"/><stop offset="1" stop-color="#a73123"/></linearGradient>
+    <pattern id="light" width="14" height="12" patternUnits="userSpaceOnUse">
+      <path d="M1 0v5M6 0v5" stroke="#a3c9c3" stroke-width="2.4"/><path d="M11 0v5" stroke="#f7c089" stroke-width="2"/>
+    </pattern>
+    <pattern id="wall" width="26" height="15" patternUnits="userSpaceOnUse">
+      <path d="M0 0h26M0 8h26M1 0v8m13 0v7" stroke="#5c7e82" opacity=".35"/>
+    </pattern>
+    <g id="wheel"><circle r="10" fill="#0d2233"/><circle r="6" stroke="#c3d0ca" stroke-width="2"/><path d="M0-5V5M-5 0H5M-4-4l8 8m0-8-8 8" stroke="#829ba6"/></g>
+    <g id="roof">
+      <path d="M-45 13Q-16 10-10 0H10Q20 11 45 13L39 16H-39Z" fill="#132e40"/>
+      <path d="M-48 11Q-42 16-12 14H12Q42 16 48 11M-10 0H10" stroke="#ffcd86" stroke-width="1.3"/>
+      <path d="M-29 16H29V30H-29Z" fill="#924837"/><path d="M-24 18H24V29H-24Z" fill="#ffc682"/>
+      <path d="M-18 18V30M-10 18V30M0 18V30M10 18V30M18 18V30" stroke="#583635" stroke-width="3"/>
+    </g>
+  </defs>
+  <path fill="url(#sky)" d="M0 0H680V260H0Z"/>
+  <circle cx="493" cy="117" r="71" fill="#fbc286" opacity=".12"/>
+  <circle cx="493" cy="117" r="58" fill="url(#sun)"/>
+  <g stroke="#ffdead" stroke-linecap="round">
+    <path d="M269 87h105m9 0h11m-27 4h89m53 26h117m-124-4h-22m-76 7h39m95-54h52m9 0h21" opacity=".6"/>
+    <path d="M453 26h2m-91 24h1m206-14h2m68 50h1M304 18h2"/>
+  </g>
+  <path fill="#517780" d="M0 148 91 116l53 26 104-32 37 19 32-10 38 18 39-10 25 8 30-8 56 24 71-26 33 12 52-40 19 5v100H0Z"/>
+  <path fill="#37586b" d="M130 191v-86h36v15h51V72h24v40h31v34h20V89h24v32h18V99h24v25h13V84h16v60h64v24h60v-44h18v32h63V92h28v30h15V75h12v-8h20v35h13v90Z"/>
+  <path fill="url(#light)" d="M223 78h12v65h-12zm77 19h11v61h-11zm40 4h12v46h-12zm36-12h8v39h-8zm222 9h16v52h-16zm45-19h20v69h-20Z"/>
+  <path fill="#203d50" d="M166 176v-32h83v-14h24v-30h14v44h35v-16h38v15h60v-41h19v34h34v21h116v-17h33v-19h30v20h28v51H166Z"/>
+  <g transform="translate(555 33)">
+    <path d="M0 10V-9M-3-2H3" stroke="#ffd891" stroke-width="2"/>
+    <use href="#roof" transform="translate(0 1) scale(.48 .78)"/>
+    <use href="#roof" transform="translate(0 18) scale(.6 .82)"/>
+    <use href="#roof" transform="translate(0 36) scale(.72 .89)"/>
+    <use href="#roof" transform="translate(0 56) scale(.84 .97)"/>
+    <use href="#roof" transform="translate(0 78) scale(1 1.04)"/>
+    <use href="#roof" transform="translate(0 102) scale(1.22 1.23)"/>
+  </g>
+  <path d="M0 168H680V205H0Z" fill="#1c3649"/>
+  <path d="M0 169H680V205H0Z" fill="url(#wall)"/>
+  <path d="M0 165H680" stroke="#233e4b" stroke-width="9" stroke-dasharray="11 5"/>
+  <path d="M0 170H680M0 199H680" stroke="#e2a06b" stroke-width="1.5"/>
+  <path fill="#102939" d="M0 201H680V260H0Z"/>
+  <path d="M0 207H680M0 249H680" stroke="#496372" stroke-width="2"/>
+  <path d="M285 233H680" stroke="#c9ae7c" stroke-width="2" stroke-dasharray="48 40"/>
+  <path d="M199 207h135m-92 6h69m-95-12h110" stroke="#f9855d" stroke-width="2"/>
+  <g transform="translate(329 171)">
+    <ellipse cx="84" cy="58" rx="90" ry="5" fill="#071c2e"/>
+    <path fill="#ffd983" d="M65 9l2-6h11l3 7Z"/>
+    <path fill="url(#car)" d="M2 48 4 30l24-6Q52 7 67 7H89Q100 7 125 24L152 29Q164 32 166 44V51L13 52Z"/>
+    <path fill="#152f42" d="M35 24Q54 10 68 10H88Q100 10 119 24Z"/>
+    <path fill="#72949b" d="M44 22 62 11H74L59 22Zm40 0 13-10 8 5-8 5Z"/>
+    <path d="M78 9V25" stroke="#172f3f" stroke-width="5"/>
+    <path d="M6 29H132M47 46H119" stroke="#ffb078"/>
+    <path d="M5 34H20" stroke="#ad2221" stroke-width="6"/><path d="M146 34H160" stroke="#ffecae" stroke-width="4"/>
+    <use href="#wheel" x="32" y="49"/><use href="#wheel" x="133" y="49"/>
+  </g>
+  <path fill="url(#shade)" d="M0 0H680V260H0Z"/>
+</svg>

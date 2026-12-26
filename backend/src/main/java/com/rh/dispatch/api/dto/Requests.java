@@ -5,6 +5,7 @@ import java.util.List;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 
 /** 请求体。校验只做"格式/必填"，业务规则校验在 service 层（便于单测与复用）。 */
 public final class Requests {
@@ -19,7 +20,12 @@ public final class Requests {
 
     public record UploadRequest(String orderId, @NotNull(message = "lng 不能为空") Double lng,
         @NotNull(message = "lat 不能为空") Double lat, Integer accuracyM, String collectedAt,
-        @NotNull(message = "seq 不能为空") Long seq) {
+        @NotNull(message = "seq 不能为空") Long seq,
+        @Pattern(regexp = "DEVICE|SIMULATION", message = "定位来源无效") String source,
+        @Pattern(regexp = "[A-Za-z0-9_-]{1,64}", message = "定位窗口标识无效") String reporterId, Boolean takeover) {
+        public UploadRequest(String orderId, Double lng, Double lat, Integer accuracyM, String collectedAt, Long seq) {
+            this(orderId, lng, lat, accuracyM, collectedAt, seq, null, null, null);
+        }
     }
 
     public record RejectRequest(String reasonCode) {

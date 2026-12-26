@@ -1,0 +1,109 @@
+#earnings {
+  margin: 16px 0 30px;
+}
+#earnSummary,
+#earnDay {
+  display: flex;
+  align-items: center;
+  gap: 12px 24px;
+  flex-wrap: wrap;
+}
+#earnings .section-title {
+  align-items: center;
+}
+#earnings .section-title h2 {
+  margin: 0;
+}
+#earnSummary,
+#earnDay {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+#earnSummary strong {
+  font-size: 26px;
+}
+#earnDays {
+  width: auto;
+}
+.earn-chart {
+  overflow-x: auto;
+  margin: 14px 0;
+}
+#earnBars {
+  display: flex;
+  min-width: 100%;
+  width: max-content;
+  position: relative;
+  gap: 6px;
+}
+#earnBars button {
+  min-width: 85px;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: end;
+  gap: 6px;
+  padding: 12px 6px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+  border: 0;
+}
+#earnBars i {
+  width: 42%;
+  border-bottom: 2px solid #92aaa9;
+  border-radius: 5px 5px 0 0;
+  background: #34877e;
+  transition: height 0.25s;
+}
+#earnBars .negative {
+  background: var(--primary);
+}
+#earnBars button:is(:hover, [aria-pressed='true']) {
+  background: #f0f6f5;
+}
+#earnBars button[aria-pressed='true'] {
+  box-shadow: inset 0 -3px #207065;
+}
+#cashHint {
+  margin: 4px 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+#cashHint.over {
+  color: var(--primary);
+}
+#cashAll {
+  width: auto;
+  margin: 0;
+  justify-self: start;
+}
+:is(#payoutForm, #withdrawForm, #withdrawalPanel, #ledgerPanel, #driverSplits) {
+  scroll-margin-top: 145px;
+}
+.wallet-masked :is(#earnSummary, .earn-chart, #earnDay, #cashHint) {
+  display: none;
+}
+.wallet-masked #earnings .section-title::after {
+  content: '金额已隐藏';
+  color: var(--muted);
+}
+#earnings ~ article,
+#withdrawalPanel,
+#ledgerPanel,
+#forms article {
+  scroll-margin-top: 90px;
+}
+@media (prefers-reduced-motion: reduce) {
+  #earnBars i {
+    transition: none;
+  }
+}
+@media (max-width: 620px) {
+  #earnDay {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+}

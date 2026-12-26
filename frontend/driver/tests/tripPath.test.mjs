@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildTripPath } from '../src/services/tripPath.ts';
+import { buildTripPath, remainingLine } from '../src/services/tripPath.ts';
 
 const start = { lng: 108.9, lat: 34.2 };
 const end = { lng: 108.91, lat: 34.23 };
@@ -46,4 +46,16 @@ test('重合端点保持静止，拒绝无效订单坐标', () => {
   assert.equal(path.lengthMeters, 0);
   assert.deepEqual(path.pointAt(0.5), start);
   assert.throws(() => buildTripPath(start, { lng: NaN, lat: 0 }, []), RangeError);
+});
+
+test('刷新后从途中位置继续，经过剩余途经点，不回起点重复计费', () => {
+  const turn = [end.lng, start.lat],
+    line = [a, turn, b];
+  const whole = buildTripPath(start, end, line);
+  for (const progress of [0.12, 0.27, 0.65, 0.99]) {
+    const here = whole.pointAt(progress);
+    const rest = buildTripPath(here, end, remainingLine(here, line, progress));
+    assert.ok(Math.abs(whole.lengthMeters * (1 - progress) - rest.lengthMeters) < 1);
+    assert.deepEqual(rest.pointAt(1), end);
+  }
 });

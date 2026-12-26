@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="zh-CN"
+  ><head
+    ><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><title
+      >行间演示中心</title
+    >
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        font: 16px/1.65 system-ui;
+        background: #f5f4ef;
+        color: #13323b;
+        margin: auto;
+        padding: 5vw;
+        max-width: 1250px;
+      }
+      header,
+      .controls,
+      nav {
+        display: flex;
+        gap: 12px;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+      }
+      b,
+      a {
+        color: #a83c24;
+      }
+      h1 {
+        font-size: clamp(28px, 4vw, 50px);
+        margin: 12px 0;
+      }
+      article,
+      form {
+        background: white;
+        border-radius: 22px;
+        padding: 24px;
+        margin: 18px 0;
+      }
+      select,
+      input,
+      button {
+        font: inherit;
+        padding: 10px;
+        border-radius: 10px;
+        border: 1px solid #ddd;
+        background: #faf9f6;
+        display: block;
+      }
+      input {
+        width: 105px;
+      }
+      button {
+        background: #0b7564;
+        color: white;
+        border: 0;
+        padding: 10px 22px;
+        cursor: pointer;
+      }
+      button:disabled {
+        opacity: 0.5;
+      }
+      nav {
+        justify-content: start;
+        margin-top: 24px;
+      }
+      #stop {
+        background: #af4327;
+      }
+      section {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+        gap: 16px;
+      }
+      #log {
+        max-height: 350px;
+        overflow: auto;
+      }
+      h2 {
+        margin-top: 0;
+      }
+      #progress {
+        width: 100%;
+        accent-color: #0b7564;
+      }
+      #report {
+        white-space: pre-line;
+      }
+    </style></head
+  ><body>
+    <header
+      ><b>行间　独立内存沙箱</b><a href="/operations.html#map" target="_blank" rel="opener">打开实时运营大屏 ↗</a
+      ><a href="/history.html" target="_blank" rel="opener">订单追踪与回放 ↗</a></header
+    >
+    <h1>城市出行演示中心</h1>
+    <div>独立测试账号，模拟路线和支付结果。重启演示服务后清空。每位乘客发出一单。</div>
+    <form id="controls"
+      ><div class="controls">
+        <label>运营城市<select id="city"></select></label>
+        <label
+          >场景<select id="scene"
+            ><option value="normal">完整行程</option
+            ><option value="race">双司机并发抢单</option
+            ><option value="retry">拒单改派</option
+            ><option value="cancel">乘客取消</option
+            ><option value="pay">支付失败重试</option
+            ><option value="network">定位漏报</option
+            ><option value="short">无可用司机</option></select
+          ></label
+        >
+        <label>乘客<input id="users" type="number" min="1" max="30" value="3" required /></label
+        ><label>司机<input id="cars" type="number" min="0" max="10" value="2" required /></label>
+        <label>每分钟发单<input id="rate" type="number" min="1" max="60" value="12" required /></label>
+        <label
+          >演示速度<select id="speed"
+            ><option>1</option
+            ><option>2</option
+            ><option>4</option></select
+          ></label
+        ></div
+      >
+      <nav
+        ><button id="start" disabled>开始演示</button><button type="button" id="pause" disabled>暂停</button
+        ><button type="button" id="stop" disabled>结束演示</button><span id="state" role="status">正在连接</span></nav
+      >
+      <small>暂停仅暂停模拟动作，派单超时照常计时。结束会取消待接订单并完成已接行程。</small></form
+    >
+    <section
+      ><article
+        ><h2>唐小天演示报告</h2><progress id="progress" value="0"></progress
+        ><p id="report">开始一轮演示，查看订单进度与异常。</p></article
+      ><article><h2>实时事件</h2><div id="log"></div></article
+    ></section>
+    <script type="module">
+      const $ = (id) => document.getElementById(id);
+      if (location.origin !== 'http://127.0.0.1:8085') location.replace('http://127.0.0.1:8085/lab.html');
+      else {
+        let running = false,
+          paused = false,
+          closing = false,
+          busy = false,
+          issuedAt = 0;
+        async function call(cmd, params = {}) {
+          const r = await fetch('/lab/' + cmd + '?' + new URLSearchParams(params), { method: 'POST' });
+          const d = await r.json();
+          if (!r.ok) throw Error(d.message || '操作失败');
+          return d;
+        }
+        function render(d) {
+          const done = d.issued - d.active,
+            paid = d.feed.filter((x) => x.includes('支付成功')).length;
+          $('progress').max = d.total || 1;
+          $('progress').value = done;
+          $('report').textContent =
+            '已发 ' +
+            d.issued +
+            ' 单，处理中 ' +
+            d.active +
+            ' 单。\n已支付 ' +
+            paid +
+            ' 单，已取消 ' +
+            (done - paid) +
+            ' 单。\n' +
+            (d.active
+              ? '可在大屏观察区域变化和当前订单。'
+              : paid === done
+                ? '本轮已结束的订单均支付成功。'
+                : '请在订单回放中核对取消原因。');
+          $('log').replaceChildren(
+            ...d.feed
+              .slice()
+              .reverse()
+              .map((x) => {
+                const n = document.createElement('div');
+                n.textContent = x;
+                return n;
+              }),
+          );
+          if (!d.active && (closing || d.issued === d.total)) {
+            running = closing = paused = false;
+            $('state').textContent = '本轮结束';
+            $('start').disabled = false;
+            $('pause').disabled = $('stop').disabled = true;
+            for (const el of document.querySelectorAll('.controls :is(input,select)')) el.disabled = false;
+          }
+        }
+        async function tick() {
+          if (busy || paused || !running) return;
+          busy = true;
+          try {
+            const issue = Date.now() - issuedAt >= 60000 / Number($('rate').value) / Number($('speed').value);
+            const d = await call(closing ? 'stop' : 'tick', { issue, scene: $('scene').value });
+            if (issue) issuedAt = Date.now();
+            render(d);
+          } catch (e) {
+            paused = true;
+            $('state').textContent = e.message;
+            $('pause').textContent = '继续';
+          } finally {
+            busy = false;
+          }
+        }
+        $('controls').onsubmit = async (e) => {
+          e.preventDefault();
+          if (running || busy) return;
+          $('start').disabled = true;
+          $('state').textContent = '准备测试账号';
+          try {
+            const scene = $('scene').value;
+            if (['retry', 'race'].includes(scene) && Number($('cars').value) < 2) throw Error('该场景需要至少两名司机');
+            await call('start', {
+              code: $('city').value,
+              cars: scene === 'short' ? 0 : $('cars').value,
+              users: $('users').value,
+            });
+            for (const el of document.querySelectorAll('.controls :is(input,select)')) el.disabled = true;
+            issuedAt = 0;
+            running = true;
+            paused = closing = false;
+            $('pause').disabled = $('stop').disabled = false;
+            $('pause').textContent = '暂停';
+            $('state').textContent = '运行中';
+            await tick();
+          } catch (err) {
+            $('state').textContent = err.message;
+            $('start').disabled = false;
+          }
+        };
+        $('pause').onclick = () => {
+          paused = !paused;
+          $('pause').textContent = paused ? '继续' : '暂停';
+          $('state').textContent = paused ? '已暂停' : '运行中';
+        };
+        $('stop').onclick = () => {
+          closing = true;
+          paused = false;
+          $('state').textContent = '正在结束';
+          tick();
+        };
+        try {
+          const { token } = await call('session');
+          sessionStorage.setItem('ride.token', token);
+          const cities = await (
+            await fetch('/api/pricing/cities', { headers: { Authorization: 'Bearer ' + token } })
+          ).json();
+          for (const c of cities.filter((c) => c.enabled && !c.archived)) $('city').add(new Option(c.name, c.code));
+          $('state').textContent = '已连接独立测试库';
+          $('start').disabled = false;
+          const current = await call('status');
+          if (current.active) {
+            running = paused = true;
+            $('state').textContent = '检测到未结束演示，请点击结束';
+            $('stop').disabled = false;
+            $('start').disabled = true;
+            render(current);
+          }
+          setInterval(() => {
+            if (closing || Date.now() - last >= 1000 / Number($('speed').value)) {
+              last = Date.now();
+              tick();
+            }
+          }, 250);
+          let last = 0;
+        } catch (e) {
+          $('state').textContent = e.message;
+        }
+      }
+    </script></body
+  ></html
+>

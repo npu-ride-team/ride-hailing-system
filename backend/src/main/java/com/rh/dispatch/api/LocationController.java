@@ -44,9 +44,10 @@ public class LocationController {
             throw new BizException(ErrorCode.FORBIDDEN, "仅司机账号可上报位置");
         }
 
-        LocationService.UploadResult result =
-            locationService.upload(auth.userId(), new LocationService.UploadCommand(request.orderId(), request.lng(),
-                request.lat(), request.accuracyM(), parseTime(request.collectedAt()), request.seq()));
+        LocationService.UploadResult result = locationService.upload(auth.userId(),
+            new LocationService.UploadCommand(request.orderId(), request.lng(), request.lat(), request.accuracyM(),
+                parseTime(request.collectedAt()), request.seq(), auth.sessionRef(), request.source(),
+                request.reporterId(), Boolean.TRUE.equals(request.takeover())));
 
         // 只为当前司机、当前会话、服务端确认归属且成功写入的轨迹续期。
         if (result.accepted() && result.onTrip()) {

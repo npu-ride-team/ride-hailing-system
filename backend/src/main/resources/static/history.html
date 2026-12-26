@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>订单记录 - 行间</title>
     <link rel="stylesheet" href="/app.css?v=20261221b" />
-    <link rel="stylesheet" href="/history.css?v=20261223a" />
+    <link rel="stylesheet" href="/history.css?v=20261226c" />
   </head>
   <body>
     <header id="appHeader" hidden></header>
@@ -80,7 +80,12 @@
           <p class="muted" id="historyRange">最近 12 个月的订单，按下单时间从新到旧排列（北京时间）</p>
           <div id="historyList" aria-label="订单列表"></div>
           <div id="orderEmpty" hidden>
-            <svg aria-hidden="true" viewBox="0 0 64 56"><path d="M9 11l15-6 16 6 15-6v27M9 11v37l15-6 13 5M24 5v37M40 11v10"/><path d="M15 31q6-17 16-7l5 4" stroke-dasharray="3 4"/><circle cx="45" cy="35" r="11"/><path d="M53 43l8 8"/></svg>
+            <svg aria-hidden="true" viewBox="0 0 64 56">
+              <path d="M9 11l15-6 16 6 15-6v27M9 11v37l15-6 13 5M24 5v37M40 11v10" />
+              <path d="M15 31q6-17 16-7l5 4" stroke-dasharray="3 4" />
+              <circle cx="45" cy="35" r="11" />
+              <path d="M53 43l8 8" />
+            </svg>
             <strong>没有符合条件的订单</strong>
             <button type="button" class="secondary" id="clearOrders">清除筛选</button>
           </div>
@@ -93,6 +98,10 @@
             <form method="dialog"><button class="plain" autofocus>关闭</button></form>
           </div>
           <p id="detailStatus" role="status"></p>
+          <details id="orderTrace" hidden>
+            <summary>全链路追踪</summary>
+            <div id="traceBody"></div>
+          </details>
           <dl id="historyFacts"></dl>
           <details id="historyShare" hidden>
             <summary>分享行程摘要</summary>
@@ -135,6 +144,6 @@
       </section>
     </main>
     <script src="/ui.js?v=20261221b"></script>
-    <script src="/history.js?v=20261226a"></script>
+    <script src="/history.js?v=20261226c"></script>
   </body>
 </html>

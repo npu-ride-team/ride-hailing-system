@@ -2,8 +2,57 @@
   max-width: 960px;
 }
 .inbox h1 {
-  font-size: 21px;
-  margin: 0 0 18px;
+  font-size: 24px;
+  margin: 0;
+  letter-spacing: 0.02em;
+}
+.mail-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin: 0 0 20px;
+}
+.inbox #findMail {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 4px 5px 4px 14px;
+  width: min(390px, 60%);
+  background: white;
+  border: 1px solid #dcdcd6;
+  border-radius: 13px;
+}
+#findMail:focus-within {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--tint);
+}
+#findMail input {
+  min-width: 0;
+  flex: 1;
+  width: 0;
+  min-height: 36px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  box-shadow: none;
+  background: none;
+}
+#findMail #mailSearch:focus-visible {
+  box-shadow: none;
+}
+#findMail button {
+  min-height: 36px;
+  width: auto;
+  padding: 5px 17px;
+}
+#findMail svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.8;
 }
 .mailbox {
   background: white;
@@ -58,16 +107,81 @@
   outline-offset: 1px;
 }
 .inbox #tools,
-.filters {
+.mail-tabs {
   display: flex;
   align-items: center;
 }
 .inbox #tools {
   gap: 6px;
-  padding: 14px 20px;
+  padding: 14px 20px 10px;
+  border-bottom: 1px solid #f2f2ef;
+}
+#mailCategories {
+  display: flex;
+  gap: 12px;
+  padding: 0 20px;
   border-bottom: 1px solid var(--line);
 }
-.filters {
+#mailCategories button {
+  position: relative;
+  font-size: 15px;
+  min-height: 56px;
+  padding-inline: 14px;
+}
+#mailCategories [aria-pressed='true'] {
+  color: var(--pressed);
+  font-weight: 650;
+}
+#mailCategories [aria-pressed='true']::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 12%;
+  right: 12%;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: var(--primary);
+}
+#mailCategories button:hover {
+  background: var(--paper);
+}
+#mailScope,
+#mailError {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px;
+  margin: 10px 20px 2px;
+  font-size: 13px;
+  background: #f4f6f9;
+  border-radius: 10px;
+  color: #415267;
+}
+#mailScope button,
+#mailError button {
+  font-size: 13px;
+  flex: none;
+  color: var(--pressed);
+  font-weight: 600;
+}
+#mailError {
+  background: #fff2e9;
+  color: #943526;
+}
+.mailbox #updateMail {
+  display: flex;
+  margin: 8px auto;
+  background: var(--tint);
+  color: var(--pressed);
+}
+.mailbox #readAll {
+  color: var(--pressed);
+}
+.mailbox #readAll:disabled {
+  color: var(--muted);
+}
+.mail-tabs {
   position: relative;
   background: #f4f4f2;
   padding: 4px;
@@ -75,7 +189,7 @@
   margin-right: auto;
   isolation: isolate;
 }
-.filters::before {
+.mail-tabs::before {
   content: '';
   position: absolute;
   inset: 4px auto 4px 4px;
@@ -86,15 +200,16 @@
   z-index: -1;
   transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
 }
-.filters:has(#unreadMail[aria-pressed='true'])::before {
+.mail-tabs:has(#unreadMail[aria-pressed='true'])::before {
   transform: translateX(100%);
 }
-.filters button {
+.mail-tabs button {
   width: 96px;
   padding: 0;
   font-weight: 600;
+  white-space: nowrap;
 }
-.filters button[aria-pressed='true'] {
+.mail-tabs button[aria-pressed='true'] {
   color: var(--pressed);
 }
 #mailCount {
@@ -156,19 +271,19 @@
 .mail-row:hover .mail-icon {
   transform: translateY(-2px) rotate(-6deg);
 }
-.mail-icon.trip {
+.mail-icon.mail-trip {
   background: #ffede5;
   color: #bc4229;
 }
-.mail-icon.wallet {
+.mail-icon.mail-wallet {
   background: #e5f5ef;
   color: #167761;
 }
-.mail-icon.account {
+.mail-icon.mail-account {
   background: #eaf1ff;
   color: #3864ac;
 }
-.mail-icon.notice {
+.mail-icon.mail-notice {
   background: #f1edfb;
   color: #6857a1;
 }
@@ -200,9 +315,18 @@
 .mail-body p {
   width: 100%;
   margin: 0;
-  color: #58687b;
+  color: #47596e;
   font-size: 14px;
-  line-height: 1.6;
+  line-height: 1.65;
+}
+.mail-body small {
+  color: #667689;
+  font-size: 12px;
+}
+.mail-body mark {
+  border-radius: 3px;
+  background: #ffe5ab;
+  color: #643608;
 }
 .mail-row a {
   gap: 2px;
@@ -231,9 +355,14 @@
   display: grid;
   justify-items: center;
   gap: 12px;
-  padding: 80px 0;
+  padding: 72px 20px;
   color: var(--muted);
+  text-align: center;
   animation: mail-enter 0.3s;
+}
+#mailStatus strong {
+  font-size: 16px;
+  color: var(--ink);
 }
 #mailStatus svg {
   width: 42px;
@@ -251,13 +380,47 @@
   }
 }
 @media (max-width: 620px) {
+  .mail-heading {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 12px;
+    margin: 0 0 14px;
+  }
+  .inbox h1 {
+    font-size: 22px;
+  }
+  .inbox #findMail {
+    width: 100%;
+  }
+  #findMail input {
+    font-size: 16px;
+  }
+  #mailCategories {
+    padding: 0 6px;
+    gap: 0;
+  }
+  #mailCategories button {
+    flex: 1;
+    font-size: 14px;
+    padding: 0;
+    min-height: 48px;
+  }
+  #mailCategories svg {
+    display: none;
+  }
+  #mailScope,
+  #mailError {
+    margin: 8px 8px 0;
+    padding: 5px 8px;
+  }
   .inbox #tools {
     padding: 10px 8px;
     gap: 0;
   }
-  .filters button {
-    width: 72px;
+  .mail-tabs button {
+    width: 68px;
     font-size: 13px;
+    gap: 3px;
   }
   .inbox #readAll {
     font-size: 13px;
@@ -267,9 +430,9 @@
     padding: 0 6px;
   }
   .mail-row {
-    grid-template-columns: 32px 54px 1fr;
-    gap: 6px 10px;
-    padding: 14px 58px 10px 14px;
+    grid-template-columns: 32px 1fr 40px;
+    gap: 7px 10px;
+    padding: 14px 14px 10px;
     align-items: start;
   }
   .mail-body {
@@ -287,8 +450,12 @@
   }
   .mail-row button {
     grid-area: 2/3;
-    justify-self: start;
-    width: 36px;
+    justify-self: end;
+    width: 40px;
+    height: 40px;
+  }
+  .mail-row a {
+    min-height: 40px;
   }
   .mail-row.unread:after {
     top: 19px;
@@ -297,9 +464,21 @@
     left: 56px;
   }
 }
-@media (max-width: 380px) {
+@media (max-width: 400px) {
   .inbox #readAll svg {
     display: none;
+  }
+}
+@media (max-width: 355px) {
+  .mail-tabs button {
+    width: 61px;
+  }
+  #mailCount {
+    font-size: 11px;
+    padding: 0 3px;
+  }
+  .inbox #refreshMail {
+    padding: 0 3px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

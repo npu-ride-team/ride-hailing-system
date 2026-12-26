@@ -64,7 +64,7 @@ async function openReview(driver, title, action, reload) {
   byId('disableReason').hidden = action !== 'disable';
   const submitted = byId('submitted');
   submitted.replaceChildren();
-  let vehicle;
+  let vehicle, applicationId;
   const urls = [];
   dialog.onclose = () => {
     urls.forEach((url) => URL.revokeObjectURL(url));
@@ -72,6 +72,8 @@ async function openReview(driver, title, action, reload) {
   };
   if (review) {
     const data = await ui.api(path + '/documents');
+    if (data.state !== 'PENDING' || !data.applicationId) throw Error('申请状态已更新，请刷新后重新查看资料。');
+    applicationId = data.applicationId;
     vehicle = data.vehicle;
     submitted.append(
       node('p', data.realName + '　' + data.identityNumber + '　' + data.identityExpiry),
@@ -130,9 +132,10 @@ async function openReview(driver, title, action, reload) {
     const body = { plateNo: fields.plateNo.value, vehicleType: fields.plateNo.selectedOptions[0]?.dataset.type };
     const feedback = fields.feedback.value.trim();
     try {
-      if (event.submitter === byId('rejectReview')) await ui.api(path + '/reject', 'POST', { feedback });
+      if (event.submitter === byId('rejectReview')) await ui.api(path + '/reject', 'POST', { applicationId, feedback });
       else if (review)
         await ui.api(path + '/approve', 'POST', {
+          applicationId,
           plateNo: vehicle.plateNo,
           vehicleType: vehicle.vehicleType,
           feedback,

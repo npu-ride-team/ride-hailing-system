@@ -136,6 +136,91 @@
   font-variant-numeric: tabular-nums;
   color: var(--green);
 }
+#admin .impact {
+  margin-block: 22px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+#admin .impact :is(h3, p, select) {
+  margin: 0;
+}
+.impact .strip {
+  margin-bottom: 8px;
+}
+.impact label {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  white-space: nowrap;
+}
+.impact select {
+  width: auto;
+  min-height: 36px;
+  padding-block: 5px;
+}
+#admin #impactStatus:not(:empty) {
+  margin-top: 14px;
+  font-weight: 600;
+}
+#impactResult {
+  font-variant-numeric: tabular-nums;
+  overflow-x: auto;
+}
+#impactBar {
+  display: flex;
+  height: 8px;
+  gap: 0;
+  margin: 12px 0 6px;
+  overflow: hidden;
+  border-radius: 5px;
+}
+#impactResult .lower {
+  color: var(--green);
+}
+#impactResult .same {
+  color: #687687;
+}
+#impactResult .higher {
+  color: #ad5023;
+}
+#impactBar span {
+  background: currentColor;
+}
+#impactCounts {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+  font-size: 13px;
+}
+#impactCounts span::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 5px;
+  background: currentColor;
+}
+#impactTotals :is(th, td):not(:first-child) {
+  text-align: right;
+}
+#impactTotals tr:first-child td {
+  font-weight: 600;
+}
+@media (max-width: 560px) {
+  #admin .impact {
+    padding: 12px;
+  }
+  .impact .actions {
+    gap: 8px;
+  }
+  #impactTotals :is(th, td) {
+    padding: 8px 5px;
+    font-size: 12px;
+  }
+}
 @media (max-width: 880px) {
   #cities .service-table {
     display: block;

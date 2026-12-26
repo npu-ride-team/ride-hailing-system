@@ -172,7 +172,9 @@ class DispatchReassignTest extends CachedRouteTestSupport {
         long id = auth.register(name, PASSWORD, "DRIVER").id();
         IdentityFixture.submit(db, id, "陕D" + String.format("%05d", id), "ECONOMY", city);
         call(admin, post("/api/admin/drivers/" + id + "/approve"),
-            Map.of("plateNo", "陕D" + String.format("%05d", id), "vehicleType", "ECONOMY"), 200);
+            Map.of("applicationId", DriverDocuments.legacyApplication(id), "plateNo", "陕D" + String.format("%05d", id),
+                "vehicleType", "ECONOMY"),
+            200);
         String token = login(name);
         call(token, put("/api/city/setting"), Map.of("cityCodes", new String[] {city}, "expectedVersion", 0), 200);
         call(token, post("/api/point/upload"), Map.of("lng", lng, "lat", LAT, "accuracyM", 20, "seq", 1), 200);

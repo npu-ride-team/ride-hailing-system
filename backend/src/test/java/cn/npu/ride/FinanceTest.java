@@ -2,8 +2,10 @@ package cn.npu.ride;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -18,15 +20,19 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest(
-    properties = {"spring.datasource.url=jdbc:h2:mem:money_test;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1"})
+    properties = {"spring.datasource.url=jdbc:h2:mem:money_test;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
+        "spring.data.redis.port=1", "ride.finance.recovery-ms=3600000"})
 @AutoConfigureMockMvc
 class FinanceTest extends CachedRouteFixture {
     @Autowired
@@ -134,6 +140,104 @@ class FinanceTest extends CachedRouteFixture {
         assertThrows(ApiError.Failure.class, () -> money.refund(admin, id, n("14"), "refund2", "超额", password));
         assertThrows(ApiError.Failure.class, () -> money.refund(passenger, id, n("1"), "refund3", "越权", password));
         assertEquals(1, db.queryForObject("SELECT COUNT(*) FROM money_refunds", Integer.class));
+    }
+
+    @Test
+    void concurrentReplayAndLostResponseReturnOneWithdrawal() throws Exception {
+        money.pay(passenger, id, "income", "WECHAT", "SUCCESS");
+        money.bindPayoutAccount(driver, "DEMO", password);
+        var gate = new CountDownLatch(1);
+        try (var pool = Executors.newFixedThreadPool(4)) {
+            Callable<Object> submit = () -> {
+                gate.await();
+                return money.withdraw(driver, n("10"), "DEMO", "same-request", password);
+            };
+            var calls = java.util.stream.IntStream.range(0, 4).mapToObj(i -> pool.submit(submit)).toList();
+            gate.countDown();
+            var first = (Map<?, ?>)calls.getFirst().get(15, TimeUnit.SECONDS);
+            for (var call : calls) {
+                assertEquals(first, call.get(15, TimeUnit.SECONDS));
+            }
+            String path = "/api/finance/withdrawals/lookup";
+            String body = "{\"requestKey\":\"same-request\"}";
+            String bearer = "Bearer " + auth.login(driver.username(), password).get("token");
+            http.perform(post(path).header("Authorization", bearer).contentType("application/json").content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.withdrawal.id").value(first.get("id")))
+                .andExpect(jsonPath("$.withdrawal.account_label").doesNotExist())
+                .andExpect(jsonPath("$.withdrawal.request_key").doesNotExist());
+            var second = auth.register("separate_wallet", password, "DRIVER");
+            http.perform(
+                post(path).header("Authorization", "Bearer " + auth.login(second.username(), password).get("token"))
+                    .contentType("application/json").content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.found").value(false));
+            http.perform(
+                post(path).header("Authorization", "Bearer " + token).contentType("application/json").content(body))
+                .andExpect(status().isForbidden());
+            assertThrows(ApiError.Failure.class,
+                () -> money.withdraw(driver, n("1"), "DEMO", "same-request", password));
+            assertEquals(n("4.40"), balance(driver));
+            assertEquals(1,
+                db.queryForObject("SELECT COUNT(*) FROM money_ledger WHERE kind='WITHDRAW_HOLD'", Integer.class));
+        }
+    }
+
+    @Test
+    void competingReviewsCommitOneDecision() throws Exception {
+        money.pay(passenger, id, "income", "WECHAT", "SUCCESS");
+        money.bindPayoutAccount(driver, "DEMO", password);
+        var w = (Map<?, ?>)money.withdraw(driver, n("10"), "DEMO", "audit", password);
+        var gate = new CountDownLatch(1);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var calls = List.of(true, false).stream().map(approve -> pool.submit(() -> {
+                gate.await();
+                try {
+                    money.reviewWithdrawal(admin, w.get("id").toString(), approve, password, "复核完成");
+                    return true;
+                } catch (ApiError.Failure conflict) {
+                    assertTrue(conflict.getMessage().contains("已处理"));
+                    return false;
+                }
+            })).toList();
+            gate.countDown();
+            boolean paid = calls.getFirst().get(15, TimeUnit.SECONDS);
+            assertNotEquals(paid, calls.getLast().get(15, TimeUnit.SECONDS));
+            var result = (Map<?, ?>)money.lookupWithdrawal(driver, "audit").get("withdrawal");
+            assertEquals(paid ? "PAID" : "REJECTED", result.get("status"));
+            assertEquals(n(paid ? "4.40" : "14.40"), balance(driver));
+            assertEquals(paid ? 0 : 1,
+                db.queryForObject("SELECT COUNT(*) FROM money_ledger WHERE kind='WITHDRAW_RELEASE'", Integer.class));
+        }
+    }
+
+    @Test
+    void largeWithdrawalHistoryKeepsStablePagesAndOwnerScope() throws Exception {
+        db.update("""
+            INSERT INTO money_withdrawals(id,owner_id,amount,account_label,status,request_key,created_at)
+            SELECT CONCAT('bulk-',x),?,1,'TEST','PAID',CONCAT('key-',x),CURRENT_TIMESTAMP
+            FROM SYSTEM_RANGE(1,5000) AS series(x)
+            """, driver.id());
+        var second = auth.register("history_other", password, "DRIVER");
+        db.update("""
+            INSERT INTO money_withdrawals(id,owner_id,amount,account_label,status,request_key)
+            VALUES('other-id',?,1,'OTHER','PAID','key-1')
+            """, second.id());
+        var bearer = "Bearer " + auth.login(driver.username(), password).get("token");
+        var seen = new HashSet<String>();
+        for (int page : List.of(1, 2, 50)) {
+            var result = http
+                .perform(get("/api/finance/withdrawals?page=" + page + "&size=100&status=PAID").header("Authorization",
+                    bearer))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(5000))
+                .andExpect(jsonPath("$.items.length()").value(100)).andReturn().getResponse();
+            var items = new com.fasterxml.jackson.databind.ObjectMapper().readTree(result.getContentAsByteArray())
+                .path("items");
+            for (var row : items) {
+                assertTrue(seen.add(row.path("id").asText()));
+            }
+        }
+        assertFalse(seen.contains("other-id"));
+        http.perform(get("/api/finance/withdrawals?page=1&size=101").header("Authorization", bearer))
+            .andExpect(status().isBadRequest());
     }
 
     @Test
@@ -358,6 +462,49 @@ class FinanceTest extends CachedRouteFixture {
         assertEquals(n("4.00"), balance(passenger));
         assertEquals(n("11.20"), balance(driver));
         assertEquals(1, db.queryForObject("SELECT COUNT(*) FROM money_refunds WHERE order_id=?", Integer.class, id));
+    }
+
+    @Test
+    void successfulPaymentsRotatePastConflictsWithoutDoubleCredit() {
+        var route = cacheRoute(5000, 600);
+        var earlier = java.sql.Timestamp.from(java.time.Instant.now().minusSeconds(3600));
+        for (int i = 0; i < 50; i++) {
+            var quote = (Map<?, ?>)pricing.quote(passenger.id(), "XIAN", "STANDARD", route, n("5"), n("10"));
+            var q = quote.get("id").toString();
+            long order = ((Number)orders.createQuoted(passenger, q, "学校", "车站", q).get("id")).longValue();
+            db.update("UPDATE ride_orders SET driver_id=?,status='FINISHED' WHERE id=?", driver.id(), order);
+            var bill = (Map<?, ?>)pricing.settle(driver, order, q, n("7"), n("20"));
+            db.update("UPDATE ride_orders SET status='PAYMENT_REQUESTED' WHERE id=?", order);
+            // 隔离库模拟只恢复了支付记录、缺少原始流水和分账的旧订单。
+            db.update(
+                """
+                    INSERT INTO money_payments(id,order_id,bill_id,passenger_id,driver_id,amount,channel,status,request_key,created_at)
+                    VALUES (?,?,?,?,?,18,'WECHAT','SUCCESS','missing',?)
+                    """,
+                "missing-" + i, order, bill.get("id"), passenger.id(), driver.id(), earlier);
+        }
+        money.pay(passenger, id, "valid", "WECHAT", "SUCCESS");
+        db.update("UPDATE ride_orders SET status='PAYMENT_REQUESTED' WHERE id=?", id);
+        recovery.recover();
+        assertEquals("PAYMENT_REQUESTED", orders.detail(passenger, id).get("status"));
+        assertEquals(50, db.queryForObject("""
+            SELECT COUNT(*) FROM money_payment_sync_retries
+            WHERE attempts=1 AND next_check>CURRENT_TIMESTAMP AND alerted=TRUE
+            """, Integer.class));
+        recovery.recover();
+        assertEquals("PAID", orders.detail(passenger, id).get("status"));
+        assertEquals(50,
+            db.queryForObject("SELECT COUNT(*) FROM money_payment_sync_retries WHERE attempts=1", Integer.class));
+        db.update("UPDATE money_payment_sync_retries SET next_check=?", earlier);
+        recovery.recover();
+        assertEquals(50,
+            db.queryForObject("SELECT COUNT(*) FROM money_payment_sync_retries WHERE attempts=2", Integer.class));
+        assertEquals(50, db.queryForObject("SELECT COUNT(*) FROM ride_messages WHERE recipient=? AND topic='支付同步待核对'",
+            Integer.class, admin.id()));
+        assertEquals(50,
+            db.queryForObject("SELECT COUNT(*) FROM ride_orders WHERE status='PAYMENT_REQUESTED'", Integer.class));
+        assertEquals(1, db.queryForObject("SELECT COUNT(*) FROM money_ledger WHERE kind='INCOME'", Integer.class));
+        assertEquals(n("14.40"), balance(driver));
     }
 
     @Test

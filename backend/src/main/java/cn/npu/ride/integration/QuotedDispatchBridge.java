@@ -95,6 +95,14 @@ public class QuotedDispatchBridge {
     }
 
     DispatchEngine.CreateResult offer(Map<String, Object> order) {
+        return engine.getObject().createTask(command(order));
+    }
+
+    public void claim(Map<String, Object> order, String driver) {
+        engine.getObject().claim(command(order), driver);
+    }
+
+    private DispatchEngine.CreateCommand command(Map<String, Object> order) {
         // 只使用已提交的订单、原始报价和快照金额，重试时不能改写位置或金额。
         var quote = db.queryForMap("""
             SELECT r.city_code, q.duration_minutes FROM fare_order_quotes b
@@ -103,13 +111,12 @@ public class QuotedDispatchBridge {
             """, order.get("id"));
         int seconds = ((BigDecimal)quote.get("duration_minutes")).multiply(BigDecimal.valueOf(60))
             .setScale(0, RoundingMode.HALF_UP).intValueExact();
-        return engine.getObject().createTask(
-            new DispatchEngine.CreateCommand(order.get("id").toString(), ((Number)order.get("version")).longValue(),
-                (String)quote.get("city_code"), order.get("passenger_id").toString(), coordinate(order, "origin_lng"),
-                coordinate(order, "origin_lat"), (String)order.get("origin_name"), coordinate(order, "dest_lng"),
-                coordinate(order, "dest_lat"), (String)order.get("destination_name"),
-                ((BigDecimal)order.get("distance_km")).movePointRight(3).intValueExact(), seconds,
-                ((BigDecimal)order.get("amount")).movePointRight(2).longValueExact(), null));
+        return new DispatchEngine.CreateCommand(order.get("id").toString(), ((Number)order.get("version")).longValue(),
+            (String)quote.get("city_code"), order.get("passenger_id").toString(), coordinate(order, "origin_lng"),
+            coordinate(order, "origin_lat"), (String)order.get("origin_name"), coordinate(order, "dest_lng"),
+            coordinate(order, "dest_lat"), (String)order.get("destination_name"),
+            ((BigDecimal)order.get("distance_km")).movePointRight(3).intValueExact(), seconds,
+            ((BigDecimal)order.get("amount")).movePointRight(2).longValueExact(), null);
     }
 
     private static double coordinate(Map<String, Object> order, String field) {

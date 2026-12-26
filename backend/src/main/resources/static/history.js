@@ -80,24 +80,24 @@ function nextStep(order) {
 function renderRow(order) {
   const row = document.createElement('section');
   row.dataset.state = order.status;
-  const meta = node('div','','order-meta');
-  meta.append(node('strong','#' + order.id),node('time', date(order.createdAt)),node('span',order.city));
-  const trip = node('div','','order-route');
+  const meta = node('div', '', 'order-meta');
+  meta.append(node('strong', '#' + order.id), node('time', date(order.createdAt)), node('span', order.city));
+  const trip = node('div', '', 'order-route');
   trip.append(
-    node('p',ui.displayStop(order.origin),'pickup'),
-    node('p',ui.displayStop(order.destination),'dropoff'),
+    node('p', ui.displayStop(order.origin), 'pickup'),
+    node('p', ui.displayStop(order.destination), 'dropoff'),
   );
-  const people = node('div','','order-people');
-  if(role!=='PASSENGER')people.append(node('p','乘客　'+order.passenger));
-  if(role!=='DRIVER')people.append(node('p','司机　'+(order.driver || '未接单')));
-  if(order.serviceType)people.append(node('small',vehicles[order.serviceType] || order.serviceType));
+  const people = node('div', '', 'order-people');
+  if (role !== 'PASSENGER') people.append(node('p', '乘客　' + order.passenger));
+  if (role !== 'DRIVER') people.append(node('p', '司机　' + (order.driver || '未接单')));
+  if (order.serviceType) people.append(node('small', vehicles[order.serviceType] || order.serviceType));
   const cost = document.createElement('div');
   cost.className = 'history-cost';
   const amount = order.billAmount ?? order.quoteAmount ?? order.amount;
   const label = order.billId ? '账单 ' : order.quoteAmount != null ? '预估 ' : '订单金额 ';
-  const state=node('span',orderStates[order.status] || order.status,'order-state');
-  const price=node('strong',order.status==='CANCELLED'?'未收费':money(amount));
-  if(order.status!=='CANCELLED')price.prepend(node('small',label));
+  const state = node('span', orderStates[order.status] || order.status, 'order-state');
+  const price = node('strong', order.status === 'CANCELLED' ? '未收费' : money(amount));
+  if (order.status !== 'CANCELLED') price.prepend(node('small', label));
   cost.append(price);
   const payment = refund(order) || paymentStates[order.paymentStatus];
   if (payment) cost.append(node('p', payment, 'muted'));
@@ -113,7 +113,7 @@ function renderRow(order) {
     controls.append(link);
   }
   controls.append(button);
-  row.append(meta,trip,people,state,cost,controls);
+  row.append(meta, trip, people, state, cost, controls);
   return row;
 }
 
@@ -201,8 +201,41 @@ function prepareCancellation(order, version) {
   };
 }
 
+// 只有管理员展开追踪时才请求全链路记录。关闭、刷新或换单后丢弃旧请求。
+function prepareTrace(id, version) {
+  const panel = $('orderTrace');
+  const body = $('traceBody');
+  let loading = false;
+  let ready = false;
+  panel.hidden = false;
+  panel.ontoggle = async () => {
+    if (!panel.open || loading || ready || !detail.open || version !== detailVersion) return;
+    loading = true;
+    body.replaceChildren(node('p', '正在核对订单记录…', 'muted'));
+    try {
+      const [{ renderTrace }, trace] = await Promise.all([
+        import('/order-trace.js?v=20261226c'),
+        api('/admin/orders/' + id + '/trace'),
+      ]);
+      if (!detail.open || version !== detailVersion) return;
+      if (trace.orderId !== String(id)) throw Error('订单编号不一致，请刷新再试。');
+      renderTrace(body, trace, { node, date, money, actions, orderStates, paymentStates, vehicles });
+      ready = true;
+    } catch (error) {
+      if (!detail.open || version !== detailVersion) return;
+      body.replaceChildren(node('p', '追踪记录暂时不可用，可收起后重试。' + error.message, 'muted'));
+    } finally {
+      loading = false;
+    }
+  };
+}
+
 async function openDetail(id) {
   const version = ++detailVersion;
+  $('orderTrace').ontoggle = null;
+  $('orderTrace').open = false;
+  $('orderTrace').hidden = true;
+  $('traceBody').replaceChildren();
   $('detailHeading').textContent = '订单 #' + id;
   $('detailStatus').textContent = '正在查询…';
   $('journeyLink').hidden = true;
@@ -227,6 +260,7 @@ async function openDetail(id) {
     const current = list.querySelector('[data-order-id="' + id + '"]');
     current?.closest('section').replaceWith(renderRow(order));
     $('detailStatus').textContent = orderStates[order.status] || order.status;
+    if (role === 'ADMIN') prepareTrace(id, version);
     fact('下单时间', date(order.createdAt));
     fact('行程', order.city + '　' + ui.displayStop(order.origin) + ' → ' + ui.displayStop(order.destination));
     if (order.serviceType) fact('下单车型', vehicles[order.serviceType] ?? order.serviceType);
@@ -314,8 +348,8 @@ async function load() {
   observer?.unobserve(more);
   more.hidden = true;
   $('historyInfo').textContent = '正在查询…';
-  $('orderEmpty').hidden=true;
-  list.setAttribute('aria-busy','true');
+  $('orderEmpty').hidden = true;
+  list.setAttribute('aria-busy', 'true');
   try {
     const result = await api('/order-history?' + params);
     if (version !== queryVersion) return;
@@ -324,8 +358,8 @@ async function load() {
     $('historyInfo').textContent = list.childElementCount
       ? '已显示 ' + list.childElementCount + ' 条' + (next ? '' : '，已全部加载')
       : '';
-    $('orderEmpty').hidden=!!list.childElementCount;
-    $('clearOrders').hidden=![...filters].some(([k,v])=>k!=='status'||v!=='ALL');
+    $('orderEmpty').hidden = !!list.childElementCount;
+    $('clearOrders').hidden = ![...filters].some(([k, v]) => k !== 'status' || v !== 'ALL');
     if (next) {
       more.textContent = '加载更多';
       more.hidden = false;
@@ -339,7 +373,7 @@ async function load() {
   } finally {
     if (version === queryVersion) {
       loading = false;
-      list.setAttribute('aria-busy','false');
+      list.setAttribute('aria-busy', 'false');
     }
   }
 }
@@ -377,9 +411,8 @@ function search() {
   ui.notice('');
   filters = new URLSearchParams();
   for (const [key, value] of new FormData(form)) if (value.trim()) filters.set(key, value.trim());
-  const selected=filters.get('status')||'ALL';
-  for(const tab of $('orderTabs').children)
-    tab.setAttribute('aria-pressed',String(tab.dataset.filter===selected));
+  const selected = filters.get('status') || 'ALL';
+  for (const tab of $('orderTabs').children) tab.setAttribute('aria-pressed', String(tab.dataset.filter === selected));
   ++queryVersion;
   next = null;
   loading = false;
@@ -397,21 +430,26 @@ async function setup() {
   $('historyTitle').textContent = title;
   document.title = title + ' - 行间';
   $('historyRefresh').onclick = search;
-  const shortcuts=[['ALL','全部'],['ACTIVE','进行中'],['PAYMENT_REQUESTED','待支付'],
-    ['COMPLETED','已完成'],['CANCELLED','已取消']];
-  if(role==='ADMIN') shortcuts.splice(1,0,['WAITING','等待接单']);
-  for(const [value,label] of shortcuts){
-    const tab=node('button',label);
-    tab.type='button';
-    tab.dataset.filter=value;
-    tab.onclick=()=>{
-      if(!form.reportValidity())return;
-      $('historyStatus').value=value;
+  const shortcuts = [
+    ['ALL', '全部'],
+    ['ACTIVE', '进行中'],
+    ['PAYMENT_REQUESTED', '待支付'],
+    ['COMPLETED', '已完成'],
+    ['CANCELLED', '已取消'],
+  ];
+  if (role === 'ADMIN') shortcuts.splice(1, 0, ['WAITING', '等待接单']);
+  for (const [value, label] of shortcuts) {
+    const tab = node('button', label);
+    tab.type = 'button';
+    tab.dataset.filter = value;
+    tab.onclick = () => {
+      if (!form.reportValidity()) return;
+      $('historyStatus').value = value;
       form.requestSubmit();
     };
     $('orderTabs').append(tab);
   }
-  $('clearOrders').onclick=()=>form.reset();
+  $('clearOrders').onclick = () => form.reset();
   $('driverToday').hidden = user.role !== 'DRIVER';
   if (user.role === 'ADMIN') {
     $('passengerFilter').hidden = false;

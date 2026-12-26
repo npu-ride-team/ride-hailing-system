@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 
 // 一体化入口使用 Spring 静态财务页。此处只替换网络和公共表格，使用真实模板、表单与交互。
 const html = readFileSync(resolve('../../backend/src/main/resources/static/finance.html'), 'utf8');
-const scripts = ['finance-admin.js', 'finance.js']
+const scripts = ['finance-admin.js', 'earnings.js', 'wallet-book.js', 'finance.js']
   .map((name) => readFileSync(resolve('../../backend/src/main/resources/static', name), 'utf8'))
   .join('\n');
 const get = (id) => document.getElementById(id);
@@ -60,7 +60,7 @@ async function open(role, handler) {
     table,
     money: (n) => '¥' + Number(n).toFixed(2),
   });
-  // 两份经典脚本共享同一个页面作用域，测试时仅执行仓库中的脚本。
+  // 按财务页的加载顺序共享同一页面作用域。
   new Function(scripts)();
   await vi.waitFor(() => expect(get('balance').children.length).toBeGreaterThan(0));
   if (role === 'DRIVER') await vi.waitFor(() => expect(get('withdrawalPages').textContent).toContain('共'));
@@ -143,7 +143,17 @@ test('管理员在待处理对账行核对退款，提现驳回要求填写意�
 test('司机页预留待退款余额，能翻页查看驳回时间与原因', async () => {
   await open('DRIVER', (path) => {
     if (path === '/finance/wallet')
-      return { balance: 18, withdrawable: 15, pending_refunds: 3, today_income: 18, today_refunds: 0, today_net: 18 };
+      return {
+        balance: 18,
+        withdrawable: 15,
+        pending_refunds: 3,
+        withdrawal_hold: 0,
+        today_income: 18,
+        today_refunds: 0,
+        today_net: 18,
+      };
+    if (path.startsWith('/finance/reports/daily?'))
+      return [{ date: '2026-12-20', paymentCount: 1, driverFen: 1800, driverRefundFen: 0 }];
     if (path === '/finance/payout-account') return { accountLabel: '教学账户' };
     if (path.startsWith('/finance/withdrawals?')) {
       const page = Number(new URL(path, location.origin).searchParams.get('page'));
@@ -166,6 +176,9 @@ test('司机页预留待退款余额，能翻页查看驳回时间与原因', as
     throw Error(path);
   });
   expect(get('balance').textContent).toContain('可提现余额¥15.00');
+  expect(get('earnSummary').textContent).toContain('¥18.00');
+  get('cashAll').click();
+  expect(get('withdrawForm').elements.amount.value).toBe('15.00');
   expect(get('reconciliation').hidden).toBe(true);
   expect(get('withdrawalList').textContent).toContain('复核原因1');
   get('withdrawalPages').querySelector('button:last-child').click();

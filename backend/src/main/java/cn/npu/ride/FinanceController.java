@@ -121,6 +121,16 @@ public class FinanceController {
         return money.resolve(auth.user(a), id, r.approved(), r.password());
     }
 
+    public record WithdrawalLookup(@NotBlank @Size(max = 80) String requestKey) {
+    }
+
+    // 仅查询，使用请求体以免请求键进入 URL 和访问日志。
+    @PostMapping("/withdrawals/lookup")
+    public Object lookup(@RequestHeader(value = "Authorization", required = false) String token,
+        @Valid @RequestBody WithdrawalLookup request) {
+        return money.lookupWithdrawal(auth.user(token), request.requestKey());
+    }
+
     @PostMapping("/withdrawals")
     public Object withdraw(@RequestHeader(value = "Authorization", required = false) String a,
         @Valid @RequestBody Withdrawal r) {

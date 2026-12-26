@@ -617,3 +617,10 @@ footer > small {
 :host([docked]) #orb:hover {
   filter: drop-shadow(0 2px 2px #52210b44);
 }
+
+:host([data-scale='small']:not([docked])) #orb:not(.tiny) {
+  scale: 0.78;
+}
+:host([data-scale='large']:not([docked])) #orb:not(.tiny) {
+  scale: 1.15;
+}

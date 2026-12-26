@@ -26,6 +26,8 @@ import com.rh.dispatch.domain.model.LocationFix;
 import com.rh.dispatch.domain.model.TaskStatus;
 import com.rh.dispatch.domain.model.WorkStatus;
 import com.rh.dispatch.infra.persistence.DispatchTaskRepository;
+import com.rh.dispatch.infra.persistence.LocationLeaseRepository;
+import com.rh.dispatch.infra.persistence.LocationLeaseRepository.Reporter;
 import com.rh.dispatch.infra.persistence.LocationRepository;
 import com.rh.dispatch.infra.persistence.WorkStatusRepository;
 import com.rh.dispatch.infra.redis.DriverGeoIndex;
@@ -53,7 +55,10 @@ public class LocationService {
     private static final long SEQUENCE_TTL_SECONDS = 3600L;
 
     public record UploadCommand(String orderId, double lng, double lat, Integer accuracyM, Instant collectedAt,
-        long seq) {
+        long seq, String sessionRef, String source, String reporterId, boolean takeover) {
+        public UploadCommand(String orderId, double lng, double lat, Integer accuracyM, Instant collectedAt, long seq) {
+            this(orderId, lng, lat, accuracyM, collectedAt, seq, null, null, null, false);
+        }
     }
 
     public record UploadResult(boolean accepted, String reason, long lastSeq, boolean onTrip) {
@@ -63,6 +68,7 @@ public class LocationService {
     }
 
     private final LocationRepository locationRepository;
+    private final LocationLeaseRepository leases;
     private final WorkStatusRepository workStatusRepository;
     private final DispatchTaskRepository taskRepository;
     private final SeqGuard seqGuard;
@@ -76,7 +82,8 @@ public class LocationService {
     public LocationService(LocationRepository locationRepository, WorkStatusRepository workStatusRepository,
         DispatchTaskRepository taskRepository, SeqGuard seqGuard, DriverGeoIndex geoIndex, PushThrottle pushThrottle,
         OutboxService outboxService, DispatchProperties properties, ApplicationEventPublisher events,
-        DriverPresence presence) {
+        DriverPresence presence, LocationLeaseRepository leases) {
+        this.leases = leases;
         this.presence = presence;
         this.locationRepository = locationRepository;
         this.workStatusRepository = workStatusRepository;
@@ -110,10 +117,24 @@ public class LocationService {
             && (status.workStatus() != WorkStatus.BUSY || !command.orderId().equals(status.currentOrderId()))) {
             throw new BizException(ErrorCode.RESOURCE_NOT_OWNED, "只能上报当前承接订单的位置");
         }
+        // 旧客户端可省略来源，但不能越过其他窗口仍有效的租期。
+        String orderId = status.workStatus() == WorkStatus.BUSY ? status.currentOrderId() : null;
+        if ((command.source() == null) != (command.reporterId() == null)
+            || (command.takeover() && command.reporterId() == null)
+            || (("SIMULATION".equals(command.source()) || (command.takeover() && orderId != null))
+                && (orderId == null || !orderId.equals(command.orderId())))) {
+            throw BizException.ofField(ErrorCode.INVALID_PARAM, "source", "请核对定位来源和当前订单");
+        }
+        Reporter reporter =
+            command.reporterId() == null ? null : new Reporter(command.sessionRef() == null ? "" : command.sessionRef(),
+                command.reporterId(), command.source());
         // 以司机行锁串行检查上报，即使 Redis 不可用也不能用重放或迟到的坐标覆盖当前位置。
         var previous = locationRepository.findLastByDriver(driverId).orElse(null);
         if (!LocationFix.usable(command.accuracyM())) {
             return new UploadResult(false, "INACCURATE", previous == null ? 0L : previous.seq());
+        }
+        if (!command.takeover() && leases.occupied(driverId, orderId, reporter)) {
+            return new UploadResult(false, "SOURCE_IN_USE", previous == null ? 0L : previous.seq());
         }
         if (previous != null && command.seq() <= previous.seq()) {
             return new UploadResult(false, "SEQ_OUT_OF_ORDER", previous.seq());
@@ -124,13 +145,14 @@ public class LocationService {
 
         String cityCode = status.hasOperatingCity() ? status.operatingCityCodes().get(0) : null;
 
-        // 旧客户端上传时可能缺少订单号。只以服务端记录的在途订单作为轨迹归属。
-        String orderId = status.workStatus() == WorkStatus.BUSY ? status.currentOrderId() : null;
         boolean inserted = locationRepository.insert(new LocationFix(driverId, orderId, cityCode, command.lng(),
             command.lat(), command.accuracyM(), collectedAt, command.seq()));
 
         if (!inserted) {
             return new UploadResult(false, "SEQ_OUT_OF_ORDER", command.seq());
+        }
+        if (reporter != null) {
+            leases.renew(driverId, orderId, reporter);
         }
         workStatusRepository.updateLastFix(driverId, command.lng(), command.lat(), collectedAt);
         seqGuard.remember(driverId, command.seq(), Duration.ofSeconds(SEQUENCE_TTL_SECONDS));

@@ -104,6 +104,9 @@ class SplitServiceTest extends CachedRouteFixture {
         assertThrows(ApiError.Failure.class, () -> refund("0.01", "over"));
     }
 
+    @Autowired
+    OperationsAnalytics analytics;
+
     @Test
     void operationsSeparatesPassengerTurnoverFromPlatformNet() {
         prepareBill();
@@ -116,6 +119,12 @@ class SplitServiceTest extends CachedRouteFixture {
         assertEquals(0, n("1.03").compareTo((BigDecimal)stats.get("refunded")));
         assertEquals(0, n("3.39").compareTo((BigDecimal)stats.get("platform_net")));
         assertEquals(n("13.58"), balance(driver));
+        var report = (Map<?, ?>)analytics.business(token, null, null);
+        var row = (Map<?, ?>)((java.util.List<?>)report.get("rows")).getFirst();
+        for (String field : java.util.List.of("gross", "refunded", "platform_net")) {
+            assertEquals(0, ((BigDecimal)stats.get(field)).compareTo(n(row.get(field).toString())));
+        }
+        assertEquals(0, n("13.58").compareTo(n(row.get("driver_net").toString())));
     }
 
     @Test
@@ -127,6 +136,7 @@ class SplitServiceTest extends CachedRouteFixture {
         assertEquals(n("12.00"), balance(driver));
         money.bindPayoutAccount(driver, "DEMO", PASSWORD);
         String hold = id(money.withdraw(driver, n("12"), "DEMO", "hold", PASSWORD));
+        assertEquals(n("12.00"), ((Map<?, ?>)money.wallet(driver)).get("withdrawal_hold"));
         String first = refund("0.01", "p1");
         String second = refund("0.01", "p2");
         String rejected = refund("0.01", "p3");

@@ -5,6 +5,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.UUID;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -45,9 +46,17 @@ public class DriverDocuments {
         return date != null && !date.isBefore(LocalDate.now(SHANGHAI));
     }
 
+    // 升级前每个司机最多有一份当前申请。无需重写旧库，重提后始终改用独立 UUID。
+    static String legacyApplication(long driverId) {
+        return "legacy-" + driverId;
+    }
+
+    @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public Map<String, Object> read(long id) {
         var rows = db.query("SELECT * FROM driver_applications WHERE driver_id=?", (r, n) -> {
             Map<String, Object> answer = new LinkedHashMap<>();
+            String applicationId = r.getString("application_id");
+            answer.put("applicationId", applicationId == null ? legacyApplication(id) : applicationId);
             answer.put("state", r.getString("state"));
             answer.put("realName", r.getString("real_name"));
             answer.put("identityNumber", decrypt(id, "identity", r.getBytes("identity_number")));
@@ -108,27 +117,29 @@ public class DriverDocuments {
         db.update("DELETE FROM driver_applications WHERE driver_id=?", id);
         db.update(
             """
-                INSERT INTO driver_applications(driver_id,real_name,identity_number,licence_number,registration_number,
+                INSERT INTO driver_applications(application_id,driver_id,real_name,identity_number,licence_number,registration_number,
                   identity_expiry,licence_expiry,registration_expiry,plate_no,vehicle_type,city_code,brand,model,color,state)
-                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,'PENDING')
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'PENDING')
                 """,
-            id, name, encrypt(id, "identity", form.identityNumber()), encrypt(id, "licence", form.licenceNumber()),
-            encrypt(id, "registration", form.registrationNumber()), form.identityExpiry(), form.licenceExpiry(),
-            form.registrationExpiry(), v.plateNo(), v.vehicleType(), v.cityCode(), v.brand(), v.model(), v.color());
+            UUID.randomUUID().toString(), id, name, encrypt(id, "identity", form.identityNumber()),
+            encrypt(id, "licence", form.licenceNumber()), encrypt(id, "registration", form.registrationNumber()),
+            form.identityExpiry(), form.licenceExpiry(), form.registrationExpiry(), v.plateNo(), v.vehicleType(),
+            v.cityCode(), v.brand(), v.model(), v.color());
         db.update("UPDATE ride_users SET approved=FALSE WHERE id=?", id);
         inbox.admins("资质审核", "司机 #" + id + " 已提交证件，请核对照片、车辆和有效期", null);
         return Map.of("state", "PENDING");
     }
 
-    void review(long id, Long reviewer, boolean approve, String feedback) {
+    void review(long id, Long reviewer, boolean approve, String feedback, String applicationId) {
         String note = feedback == null ? "" : feedback.strip();
         require(note.length() <= 240 && (approve || !note.isEmpty()), 400, "驳回时须填写原因，审核意见最多 240 字");
         String state = approve ? "APPROVED" : "REJECTED";
+        require(applicationId != null && !applicationId.isBlank(), 409, "请刷新页面，重新查看本次申请后再审核");
         int changed = db.update("""
             UPDATE driver_applications SET state=?,reviewer=?,feedback=?,reviewed_at=CURRENT_TIMESTAMP
-            WHERE driver_id=? AND state='PENDING'
-            """, state, reviewer, note, id);
-        require(changed == 1, 409, "请先由司机提交完整证件，或刷新审核状态");
+            WHERE driver_id=? AND state='PENDING' AND COALESCE(application_id,?)=?
+            """, state, reviewer, note, id, legacyApplication(id), applicationId);
+        require(changed == 1, 409, "申请已变更或已处理，请关闭窗口并重新查看最新资料");
         if (approve) {
             require(db.queryForList("SELECT purpose FROM ride_images WHERE owner_id=?", String.class, id)
                 .containsAll(IdentityImages.PAGES), 409, "证件照片不完整，请驳回后重新提交");

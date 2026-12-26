@@ -251,6 +251,45 @@ class WaitingOrderMatcherTest extends CachedRouteTestSupport {
     }
 
     @Test
+    void onlyOneLocationSourceCanWriteUntilExplicitTakeoverOrExpiry() throws Exception {
+        String city = city("LEASE");
+        String order = book(register("lease_passenger", "PASSENGER"), city);
+        String driver = driver("lease_driver", city, "ECONOMY");
+        online(driver);
+        upload(driver, 1, 10, true);
+        long version = accept(driver, order);
+        version = act(driver, order, version, "DEPART_PICKUP", 200);
+        assertTrue(report(driver, order, 2, "DEVICE", "phone", false).path("accepted").asBoolean());
+        version = act(driver, order, version, "ARRIVE_PICKUP", 200);
+        act(driver, order, version, "BOARD", 200);
+
+        String second = "Bearer " + auth.login("lease_driver", "Test-match-742!").get("token");
+        // 同一窗口标识不跨会话授权，模拟来源也不自动抢占。
+        assertEquals("SOURCE_IN_USE", report(second, order, 3, "DEVICE", "phone", false).path("reason").asText());
+        assertEquals("SOURCE_IN_USE", report(driver, order, 3, "SIMULATION", "demo", false).path("reason").asText());
+        assertEquals("SEQ_OUT_OF_ORDER", report(second, order, 2, "SIMULATION", "demo", true).path("reason").asText());
+        assertTrue(report(driver, order, 3, "DEVICE", "phone", false).path("accepted").asBoolean());
+        assertTrue(report(second, order, 4, "SIMULATION", "demo", true).path("accepted").asBoolean());
+        assertEquals("SOURCE_IN_USE", report(driver, order, 5, "DEVICE", "phone", false).path("reason").asText());
+        assertEquals("SOURCE_IN_USE",
+            call(driver, post("/api/point/upload"), Map.of("lng", LNG, "lat", LAT, "accuracyM", 10, "seq", 5), 200)
+                .at("/data/reason").asText());
+        assertTrue(report(second, order, 5, "SIMULATION", "demo", false).path("accepted").asBoolean());
+        assertTrue(report(driver, order, 6, "DEVICE", "phone", true).path("accepted").asBoolean());
+        assertEquals("SOURCE_IN_USE", report(driver, order, 7, "DEVICE", "other", false).path("reason").asText());
+        db.update("UPDATE t_driver_location_lease SET expires_ms=0 WHERE driver_id=?", uid(driver));
+        assertTrue(report(driver, order, 7, "DEVICE", "other", false).path("accepted").asBoolean());
+        assertEquals(6,
+            db.queryForObject("SELECT COUNT(*) FROM t_driver_location WHERE order_id=?", Integer.class, order));
+    }
+
+    private JsonNode report(String driver, String order, int seq, String source, String window, boolean takeover)
+        throws Exception {
+        return call(driver, post("/api/point/upload"), Map.of("orderId", order, "lng", LNG, "lat", LAT, "accuracyM", 10,
+            "seq", seq, "source", source, "reporterId", window, "takeover", takeover), 200).path("data");
+    }
+
+    @Test
     void rejectsCoarseFixIncludingOldRowsAndMatchesOnlyAfterAccurateUpload() throws Exception {
         String city = city("FIX");
         String pax = register("fix_passenger", "PASSENGER");

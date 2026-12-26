@@ -162,6 +162,15 @@ export function createCloud({ backendPort, readKey = localKey(), request = fetch
         previous: topics.has(data.previous) ? data.previous : null,
         facts: facts(order),
       };
+      if (me.role === 'ADMIN' && data.operationsConsent === true) {
+        const stats = (await get('operations'))?.stats;
+        if (!stats) return local('offline');
+        input.operations = Object.fromEntries(
+          ['online', 'busy', 'waiting', 'warnings', 'unpaid', 'cancelled', 'total']
+            .filter((k) => Number.isSafeInteger(stats[k]))
+            .map((k) => [k, stats[k]]),
+        );
+      }
       const r = await request(endpoint, {
         method: 'POST',
         redirect: 'error',

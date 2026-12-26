@@ -138,3 +138,13 @@ CREATE TABLE IF NOT EXISTS t_notify_delivery (
   created_at DATETIME(3) NOT NULL,
   CONSTRAINT uk_notify_target UNIQUE (event_id, target_user_id, target_role)
 );
+
+-- IF-09 每名司机只保留当前定位来源，原始登录令牌不入库。
+CREATE TABLE IF NOT EXISTS t_driver_location_lease (
+  driver_id VARCHAR(64) PRIMARY KEY,
+  order_scope VARCHAR(64) NOT NULL,
+  session_ref VARCHAR(64) NOT NULL,
+  reporter_id VARCHAR(64) NOT NULL,
+  location_source VARCHAR(16) NOT NULL,
+  expires_ms BIGINT NOT NULL
+);

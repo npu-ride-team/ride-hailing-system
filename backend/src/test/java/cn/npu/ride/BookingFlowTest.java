@@ -73,6 +73,91 @@ class BookingFlowTest extends CachedRouteTestSupport {
         return call(d, put("/api/order"), Map.of("orderId", id, "action", action, "expectedVersion", version), status);
     }
 
+    @Autowired
+    cn.npu.ride.integration.BookingService service;
+
+    @org.springframework.transaction.annotation.Transactional
+    @Test
+    void hallClaim() throws Exception {
+        String p = user("PASSENGER"), d = user("DRIVER"), other = user("DRIVER");
+        online(d);
+        online(other);
+        var b = booking(p);
+        long id = service
+            .create(auth.user(p), "hall", new cn.npu.ride.integration.BookingService.Booking((String)b.get("quoteId"),
+                (String)b.get("routeId"), "ECONOMY", "西安起点", "西安终点"))
+            .id();
+        var rows = direct(d, get("/api/travel/hall"), null, 200);
+        assertTrue(
+            java.util.stream.StreamSupport.stream(rows.spliterator(), false).anyMatch(r -> r.get("id").asLong() == id));
+        String path = "/api/travel/hall/" + id + "?version=1";
+        direct(p, post(path), null, 403);
+        direct(d, post(path), null, 200);
+        direct(other, post(path), null, 409);
+        assertEquals(auth.user(d).id(), orders.detail(auth.user(p), id).get("driver_id"));
+    }
+
+    @org.springframework.test.annotation.DirtiesContext(
+        methodMode = org.springframework.test.annotation.DirtiesContext.MethodMode.AFTER_METHOD)
+    @Test
+    void safeTrip() throws Exception {
+        String p = user("PASSENGER"), d = user("DRIVER"), a = user("ADMIN");
+        online(d);
+        var body = new java.util.HashMap<>(booking(p));
+        body.put("usePin", true);
+        String id = create(p, body, 200).get("orderId").asText();
+        String path = "/api/travel/" + id;
+        action(d, id, "ACCEPT", 1, 200);
+        action(d, id, "DEPART_PICKUP", 2, 200);
+        action(d, id, "ARRIVE_PICKUP", 3, 200);
+        var pin = direct(p, post(path + "/pin"), null, 200).get("pin").asText();
+        assertFalse(direct(d, post(path + "/pin"), null, 200).has("pin"));
+        var key = direct(p, post(path + "/share?revoke=false"), null, 200).get("secret").asText();
+        direct("", post("/api/travel/shared"), Map.of("secret", key), 200);
+        direct(p, post(path + "/share?revoke=true"), null, 200);
+        direct("", post("/api/travel/shared"), Map.of("secret", key), 404);
+        direct(d, get("/api/travel/board?city=XIAN"), null, 403);
+        direct(a, get("/api/travel/board?city=XIAN"), null, 200);
+        direct(a, get("/api/travel/track/" + id), null, 200);
+        direct(d, get("/api/travel/hall"), null, 200);
+        direct(d, get("/api/travel/area?city=XIAN"), null, 200);
+        action(d, id, "BOARD", 4, 409);
+        for (int i = 0; i < 5; i++) {
+            assertFalse(direct(d, post(path + "/verify"), Map.of("pin", "bad"), 200).get("ok").asBoolean());
+        }
+        direct(d, post(path + "/verify"), Map.of("pin", pin), 409);
+        pin = direct(p, post(path + "/pin?reset=true"), null, 200).get("pin").asText();
+        assertTrue(direct(d, post(path + "/verify"), Map.of("pin", pin), 200).get("ok").asBoolean());
+        action(d, id, "BOARD", 4, 200);
+        assertFalse(direct(p, post(path + "/pin"), null, 200).has("pin"));
+    }
+
+    JsonNode direct(String token, MockHttpServletRequestBuilder req, Object data, int expected) throws Exception {
+        return json.readTree(http
+            .perform(req.header("Authorization", token).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsBytes(data)))
+            .andExpect(status().is(expected)).andReturn().getResponse().getContentAsByteArray());
+    }
+
+    @Autowired
+    Reservations reservations;
+
+    @org.springframework.transaction.annotation.Transactional
+    @Test
+    void reserveAndRoute() throws Exception {
+        String p = user("PASSENGER");
+        var b = booking(p);
+        String leg = cacheRoute(108.948, 34.334, 108.962, 34.332, 1600, 340);
+        var route = call(p, get("/api/travel/via?city=XIAN&legs=" + b.get("routeId") + "," + leg), null, 200);
+        assertEquals(3100, route.get("distanceMeters").asInt());
+        String path = "/api/travel/reservations";
+        direct(p, post(path + "?due=" + (System.currentTimeMillis() + 130000)), b, 200);
+        db.update("UPDATE ride_reservation SET due_ms=? WHERE quote_id=?", System.currentTimeMillis() - 1,
+            b.get("quoteId"));
+        reservations.tick();
+        assertEquals("SENT", direct(p, get(path), null, 200).get(0).get("state").asText());
+    }
+
     @Test
     void passengerToPaymentAndRefund() throws Exception {
         String p = user("PASSENGER"), d = user("DRIVER"), other = user("DRIVER"), admin = user("ADMIN");
