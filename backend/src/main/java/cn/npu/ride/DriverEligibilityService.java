@@ -11,6 +11,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.LinkedHashSet;
 import org.springframework.beans.factory.ObjectProvider;
 
 import static cn.npu.ride.ApiError.require;
@@ -21,11 +23,16 @@ public class DriverEligibilityService {
     private static final String SELECT = """
             SELECT u.id,u.username,u.approved,u.online,e.plate_no,e.vehicle_type,e.disabled,e.disabled_reason,
                    v.city_code,v.brand,v.model,v.color,v.archived,v.vehicle_type AS registered_type,
+                   eco.service_type AS extra_economy, std.service_type AS extra_standard,
                    a.state,a.feedback,a.licence_expiry,a.identity_expiry,
                    a.registration_expiry,i.phone,i.registered_at,i.real_name,i.enabled,a.submitted_at,
                    EXISTS(SELECT 1 FROM ride_orders o WHERE o.driver_id=u.id AND o.status IN ('ACCEPTED','PICKING_UP','ARRIVED','IN_PROGRESS')) AS busy
             FROM ride_users u LEFT JOIN driver_eligibility e ON e.driver_id=u.id
             LEFT JOIN ride_vehicles v ON v.plate_no=e.plate_no
+            LEFT JOIN driver_additional_services eco ON eco.driver_id=e.driver_id AND eco.service_type='ECONOMY'
+                AND eco.plate_no=e.plate_no AND eco.vehicle_type=e.vehicle_type
+            LEFT JOIN driver_additional_services std ON std.driver_id=e.driver_id AND std.service_type='STANDARD'
+                AND std.plate_no=e.plate_no AND std.vehicle_type=e.vehicle_type
             LEFT JOIN driver_applications a ON a.driver_id=u.id
             LEFT JOIN ride_identity i ON i.user_id=u.id
             WHERE u.role='DRIVER'
@@ -59,6 +66,11 @@ public class DriverEligibilityService {
         String type = row.getString("vehicle_type");
         data.put("plateNo", plate);
         data.put("vehicleType", type);
+        var extra = new LinkedHashSet<String>();
+        if (row.getString("extra_economy") != null) extra.add("ECONOMY");
+        if (row.getString("extra_standard") != null) extra.add("STANDARD");
+        extra.retainAll(allowedExtras(type));
+        data.put("additionalServiceTypes", List.copyOf(extra));
         // 历史审核结果保留。左连接未匹配时 getBoolean 会把 NULL 当作 false，不能据此确认车辆有效。
         String problem = null;
         if (plate != null) {
@@ -77,13 +89,15 @@ public class DriverEligibilityService {
     private final VehicleArchive vehicles;
     private final ObjectProvider<DriverPresence> presence;
     private final Inbox inbox;
+    private final ServiceAreas areas;
 
     public DriverEligibilityService(JdbcTemplate db, DriverDocuments documents, VehicleArchive vehicles,
-                                    ObjectProvider<DriverPresence> presence, Inbox inbox) {
+                                    ObjectProvider<DriverPresence> presence, Inbox inbox, ServiceAreas areas) {
         this.documents = documents;
         this.vehicles = vehicles;
         this.presence = presence;
         this.inbox = inbox;
+        this.areas = areas;
         this.db = db;
     }
 
@@ -129,6 +143,60 @@ public class DriverEligibilityService {
         return find(driverId).orElseThrow(() -> new ApiError.Failure(404, "司机不存在"));
     }
 
+    private static Set<String> allowedExtras(String type) {
+        if ("PREMIUM".equals(type)) return Set.of("ECONOMY", "STANDARD");
+        if ("STANDARD".equals(type)) return Set.of("ECONOMY");
+        return Set.of();
+    }
+
+    public Set<String> serviceTypes(long driverId) {
+        return serviceTypes(detail(driverId));
+    }
+
+    /** 保留真实车型作为车辆信息。可接服务档位只用于订单匹配，价格始终取乘客报价。 */
+    public static Set<String> serviceTypes(Map<String, Object> driver) {
+        if (!Boolean.TRUE.equals(driver.get("eligible"))) return Set.of();
+        var result = new LinkedHashSet<String>();
+        String type = (String)driver.get("vehicleType");
+        result.add(type);
+        if (driver.get("additionalServiceTypes") instanceof List<?> extra) {
+            for (String allowed : allowedExtras(type)) if (extra.contains(allowed)) result.add(allowed);
+        }
+        return Set.copyOf(result);
+    }
+
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
+    public Map<String,Object> setAdditionalServices(long id, String plate, String type, List<String> requested) {
+        lockDriver(id);
+        requireIdle(id);
+        var driver = detail(id);
+        require(Boolean.TRUE.equals(driver.get("eligible")), 403, "请先通过审核并绑定有效车辆");
+        require(plate.equals(driver.get("plateNo")) && type.equals(driver.get("vehicleType")),
+                409, "绑定车辆已变化，请刷新后重新选择");
+        var extras = new LinkedHashSet<>(requested);
+        require(extras.size() == requested.size() && allowedExtras(type).containsAll(extras),
+                400, "只能勾选比绑定车辆低的服务档位");
+        var current = (List<?>)driver.get("additionalServiceTypes");
+        // 即使城市已停用，也允许司机撤销已有偏好。
+        if (!current.containsAll(extras)) {
+            String city = (String)driver.get("cityCode");
+            db.queryForList("SELECT code FROM fare_cities WHERE code=? FOR UPDATE", city);
+            var area = areas.one(city);
+            require(area.open() && extras.stream().allMatch(t -> current.contains(t) || area.carTypes().contains(t)),
+                    409, "车辆所在城市尚未开通该服务，请刷新后重选");
+        }
+        clearAdditionalServices(id);
+        for (String extra : extras) {
+            db.update("INSERT INTO driver_additional_services(driver_id,plate_no,vehicle_type,service_type) VALUES (?,?,?,?)",
+                    id, plate, type, extra);
+        }
+        return detail(id);
+    }
+
+    private void clearAdditionalServices(long id) {
+        db.update("DELETE FROM driver_additional_services WHERE driver_id=?", id);
+    }
+
     public void requireEligible(long driverId) {
         requireEligible(driverId, null);
     }
@@ -146,7 +214,11 @@ public class DriverEligibilityService {
         require(Boolean.TRUE.equals(driver.get("approved")), 403, "司机尚未审核通过");
         require(!"MISSING".equals(driver.get("vehicleProblem")), 403, "请联系管理员补建车辆档案");
         require(Boolean.TRUE.equals(driver.get("eligible")), 403, "请先由管理员绑定有效车辆");
-        require(vehicleType == null || vehicleType.equals(driver.get("vehicleType")), 403, "车辆类型与订单要求不符");
+        require(vehicleType == null || serviceTypes(driver).contains(vehicleType), 403, "司机未开通该订单的服务档位");
+        if (cityCode != null && vehicleType != null) {
+            var city = areas.one(cityCode);
+            require(city.open() && city.carTypes().contains(vehicleType), 403, "运营城市已停用该服务");
+        }
     }
 
     @Transactional
@@ -165,6 +237,7 @@ public class DriverEligibilityService {
                     driverId,plateNo,vehicleType).isEmpty(),409,"绑定车辆必须与本次审核资料一致");
             saveVehicle(driverId,plateNo,vehicleType,reviewer);
         } else {
+            clearAdditionalServices(driverId);
             db.update("UPDATE driver_eligibility SET plate_no=NULL,vehicle_type=NULL WHERE driver_id=?",driverId);
         }
         return detail(driverId);
@@ -194,6 +267,7 @@ public class DriverEligibilityService {
             vehicles.log(old,reviewer,"UNBIND","解绑司机 #"+driverId);
             inbox.send(driverId,"车辆档案","车辆 "+old+" 已解绑",null);
         }
+        clearAdditionalServices(driverId);
         db.update("""
                 UPDATE driver_eligibility SET plate_no=NULL,vehicle_type=NULL,updated_at=CURRENT_TIMESTAMP
                 WHERE driver_id=?
@@ -249,6 +323,7 @@ public class DriverEligibilityService {
         require(vehicle!=null && vehicle.vehicleType().equals(type),409,"请先核对现有车辆档案和车型");
         vehicles.validateCity(vehicle);
         if (sameBinding) return;
+        clearAdditionalServices(id);
         if (driver.get("plateNo")!=null) vehicles.log((String)driver.get("plateNo"),reviewer,"UNBIND","换车解绑司机 #"+id);
         ensureRecord(id);
         try {

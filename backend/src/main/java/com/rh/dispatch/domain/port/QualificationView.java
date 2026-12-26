@@ -14,11 +14,16 @@ public record QualificationView(
         String carId,
         String plateNo,
         String carType,
+        Set<String> serviceTypes,
         Set<String> operableCityCodes,
         long version) {
 
     public boolean permitsCity(String code) {
         return operableCityCodes.isEmpty() || operableCityCodes.contains(code);
+    }
+
+    public boolean acceptsAny(OpenCityView city) {
+        return city.opened() && city.carTypes() != null && city.carTypes().stream().anyMatch(serviceTypes::contains);
     }
 
     public boolean approved() {

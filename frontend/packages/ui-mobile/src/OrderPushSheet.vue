@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { fenToYuan, formatDistance } from '@rh/tokens';
-import type { DispatchTask } from '@rh/api';
+import { serviceTypeLabels, type DispatchTask } from '@rh/api';
 import RhStops from './RhStops.vue';
 import RhButton from './RhButton.vue';
 import RhCountdown from './RhCountdown.vue';
@@ -22,7 +22,9 @@ const tripDistance = computed(() => formatDistance(props.task?.distanceMeters));
         <div class="push-card" role="dialog" aria-modal="true" aria-label="新订单">
           <div class="push-head">
             <div>
-              <p class="push-head__eyebrow">新订单 · 第 {{ task.round }} 轮</p>
+              <p class="push-head__eyebrow">新订单 · 第 {{ task.round }} 轮
+                <span v-if="task.serviceType"> · 按{{ serviceTypeLabels[task.serviceType] || task.serviceType }}计费</span>
+              </p>
               <p class="push-head__amount">
                 <span class="push-head__symbol">¥</span>{{ amount }}
               </p>

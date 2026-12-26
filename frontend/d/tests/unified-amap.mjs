@@ -34,7 +34,10 @@ export async function planRoute(visitor, shot) {
   const routeBody = await route.json()
   assert.equal(routeBody.data?.provider, 'AMAP', routeBody.message)
   await visitor.waitForSelector('#quote-trip:enabled')
-  const [responseQuote] = await Promise.all([response('/api/order/quote'), visitor.click('#quote-trip')])
+  const [responseQuote] = await Promise.all([
+    visitor.waitForResponse(r => new URL(r.url()).pathname==='/api/order/quote' && r.request().postDataJSON()?.carType==='ECONOMY'),
+    visitor.click('#quote-trip'),
+  ])
   const quote = (await responseQuote.json()).data
   assert.ok(quote?.amountFen > 0)
   await visitor.locator('.breakdown').filter({hasText:'起步'}).waitFor()
@@ -50,5 +53,5 @@ export async function planRoute(visitor, shot) {
     await shot(visitor, 'unified-amap')
     console.log('PASS AMap JS, address search, driving route and quote')
   }
-  return { origin, destination, expectedQuote }
+  return { origin, destination, expectedQuote, quote }
 }

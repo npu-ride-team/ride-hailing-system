@@ -10,7 +10,6 @@ import com.rh.dispatch.domain.model.DriverWorkStatus;
 import com.rh.dispatch.domain.model.WorkStatus;
 import com.rh.dispatch.domain.port.DriverQualificationPort;
 import com.rh.dispatch.domain.port.CityCatalogPort;
-import com.rh.dispatch.domain.port.OpenCityView;
 import com.rh.dispatch.domain.port.OrderBrief;
 import com.rh.dispatch.domain.port.OrderPort;
 import com.rh.dispatch.domain.port.QualificationView;
@@ -82,10 +81,8 @@ public class WorkStatusService {
         if (!current.hasOperatingCity()) throw new BizException(ErrorCode.CITY_NOT_SET);
         repository.lockCities(current.operatingCityCodes());
         if (current.operatingCityCodes().stream().anyMatch(code ->
-                !qualification.permitsCity(code) || !cityCatalog.get(code)
-                        .filter(OpenCityView::opened)
-                        .filter(city -> city.carTypes().contains(qualification.carType())).isPresent())) {
-            throw new BizException(ErrorCode.CITY_NOT_OPEN, "运营城市已停用或与当前车辆、车型不匹配，请重新选择");
+                !qualification.permitsCity(code) || cityCatalog.get(code).filter(qualification::acceptsAny).isEmpty())) {
+            throw new BizException(ErrorCode.CITY_NOT_OPEN, "当前城市没有可接的服务，请到运营城市核对车辆和兼接设置");
         }
 
         if (current.workStatus() == WorkStatus.ONLINE) {

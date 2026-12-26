@@ -53,9 +53,10 @@ public final class DispatchDtos {
             Integer distanceMeters,
             Integer durationSeconds,
             Long estimatedAmountFen,
+            String serviceType,
             long version) {
 
-        public static TaskView from(DispatchTask task) {
+        public static TaskView from(DispatchTask task, String serviceType) {
             long expiresIn = Math.max(0L, task.expiresAt().getEpochSecond() - Instant.now().getEpochSecond());
             return new TaskView(
                     task.attemptId(),
@@ -72,6 +73,7 @@ public final class DispatchDtos {
                     task.distanceMeters(),
                     task.durationSeconds(),
                     task.estimatedAmountFen(),
+                    serviceType,
                     task.version());
         }
     }

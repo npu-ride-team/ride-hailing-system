@@ -24,8 +24,9 @@ interface Passenger { id?: number; username: string; role: string; nickname?: st
 interface City { code: string; name: string; lng: number; lat: number; carTypes: string[] }
 interface Charges { base:number; includedKm:number; mileage:number; time:number; ruleVersion:number }
 export interface SavedPlace { id:number; label:string; city_code:string; address:string; lng:number; lat:number }
-interface Quote { details:Charges; id: string; amount: number; expires_at: string; routeId: string }
-interface CachedQuote { details:Charges; quoteId: string; amountFen: number; expiresAt: string; routeId: string }
+interface Quote { details:Charges; id: string; amount: number; expires_at: string; routeId: string; carType: string }
+export type FareOption = { quote: Quote; issue?: never } | { issue: string; quote?: never };
+interface CachedQuote { details:Charges; quoteId: string; amountFen: number; expiresAt: string; routeId: string; carType: string }
 interface CreatedOrder { dispatchUntilMs?:number; orderId: string; dispatchStatus?: string; routeId?: string }
 export interface Order {
   id: number;
@@ -94,9 +95,14 @@ export function useBooking(route: Ref<RouteInfo | null>, origin: Ref<PlaceItem>,
   const passenger = ref<Passenger | null>(null);
   const cities = ref<City[]>([]);
   const city = ref('');
-  const vehicles = ref<string[]>([]);
+  // 按服务等级展示当前城市已开通的车型。历史价格中可能包含已停用的车型。
+  const vehicles = computed(() => {
+    const enabled = cities.value.find(c => c.code === city.value)?.carTypes;
+    return Object.keys(vehicleNames).filter(type => Array.isArray(enabled) && enabled.includes(type));
+  });
   const vehicle = ref('');
-  const quote = ref<Quote | null>(null);
+  const fares = ref<Record<string, FareOption>>({});
+  const quote = computed(() => fares.value[vehicle.value]?.quote ?? null);
   const current = ref<Order | null>(null);
   const waitingPlan = ref<RouteInfo | null>(null);
   let plannedOrderId: number | undefined;
@@ -119,10 +125,20 @@ export function useBooking(route: Ref<RouteInfo | null>, origin: Ref<PlaceItem>,
   let token = sessionStorage.getItem('ride.token') || '';
   const canBook = computed(() => !busy.value && canEstimate());
 
-  watch([route, origin, destination, city, vehicle], () => {
+  function clearFares() {
     ++revision;
-    quote.value = null;
-  }, { flush: 'sync' });
+    fares.value = {};
+  }
+  // 同一路线切换车型时仅切换所选报价，保持各自的价格版本和有效期。
+  watch([route, origin, destination, city, passenger], clearFares, { flush: 'sync' });
+
+  function expireFares() {
+    const now = Date.now();
+    for (const [type, option] of Object.entries(fares.value)) {
+      if (option.quote && Date.parse(option.quote.expires_at) <= now)
+        fares.value[type] = { issue: '报价已过期，请重新预估' };
+    }
+  }
 
   watch(current, (order, previous) => {
     if (!order || order.id !== previous?.id || order.status !== 'WAITING') planRetries = 0;
@@ -139,13 +155,12 @@ export function useBooking(route: Ref<RouteInfo | null>, origin: Ref<PlaceItem>,
     polling = false;
     if (token === sessionStorage.getItem('ride.token')) sessionStorage.removeItem('ride.token');
     token = '';
-    passenger.value = current.value = quote.value = null;
+    passenger.value = current.value = null;
     cancelledByOther.value = null;
     track.value = null;
     city.value = vehicle.value = syncError.value = '';
     setDispatch();
     cities.value = [];
-    vehicles.value = [];
     unpaid.value = [];
     hasSession.value = false;
   }
@@ -241,7 +256,7 @@ export function useBooking(route: Ref<RouteInfo | null>, origin: Ref<PlaceItem>,
         if(old.status==='CANCELLED')cancelledByOther.value=old.id;
       }
       if (next?.id !== current.value?.id || next?.status !== 'WAITING') setDispatch();
-      if (next) quote.value = null;
+      if (next) clearFares();
       current.value = next;
       if (next?.driver_id) void loadTrack(next, seq);
       unpaid.value = rows.filter(o => ['FINISHED', 'PAYMENT_REQUESTED'].includes(o.status));
@@ -267,26 +282,25 @@ export function useBooking(route: Ref<RouteInfo | null>, origin: Ref<PlaceItem>,
     finally { busy.value = false; }
   }
 
-  async function loadVehicles() {
-    vehicle.value = '';
-    vehicles.value = [];
-    if (!city.value) throw Error('暂无已开通城市，请联系管理员');
-    const rules = await request<{ vehicle_type: string }[]>('pricing/rules?cityCode=' + encodeURIComponent(city.value));
-    vehicles.value = [...new Set(rules.map(r => r.vehicle_type))];
-    if (!vehicles.value.length) throw Error('本市尚未配置价格，请切换城市或联系管理员');
-    vehicle.value = vehicles.value.includes('ECONOMY') ? 'ECONOMY' : vehicles.value[0];
+  function setCities(latest: City[]) {
+    const preferred = city.value || localStorage.getItem('ride.city.' + passenger.value?.id) || 'XIAN';
+    const previousTypes = vehicles.value;
+    cities.value = latest;
+    city.value = latest.find(c => c.code === preferred)?.code || latest[0]?.code || '';
+    if (previousTypes.join() !== vehicles.value.join()) clearFares();
+    if (!vehicles.value.includes(vehicle.value)) vehicle.value = vehicles.value[0] || '';
+    if (!city.value) error.value = '暂无已开通城市，请联系管理员';
+    else if (!vehicle.value) error.value = '本市暂无可用车型，请切换城市或联系管理员';
   }
 
   async function loadFares() {
-    cities.value = await request<City[]>('pricing/cities');
-    const preferred = city.value || localStorage.getItem('ride.city.' + passenger.value?.id) || 'XIAN';
-    city.value = cities.value.find(c => c.code === preferred)?.code || cities.value[0]?.code || '';
-    await loadVehicles();
+    setCities(await request<City[]>('pricing/cities'));
   }
 
   function changeCity() {
     if (passenger.value?.id) localStorage.setItem('ride.city.' + passenger.value.id, city.value);
-    return run(loadVehicles);
+    vehicle.value = vehicles.value[0] || '';
+    error.value = vehicle.value ? '' : '本市暂无可用车型，请切换城市或联系管理员';
   }
 
   async function identify(user: Passenger, signedInHere = false) {
@@ -327,19 +341,30 @@ export function useBooking(route: Ref<RouteInfo | null>, origin: Ref<PlaceItem>,
   function estimate() {
     return run(async () => {
       if (!canEstimate() || !route.value || !destination.value) return;
-      const seq = revision;
+      clearFares();
       const { routeId } = tripInput(route.value, origin.value, destination.value);
-      const q = await request<CachedQuote>('order/quote', {
-        routeId, cityCode: city.value, carType: vehicle.value,
-      });
+      const seq = revision;
+      const cityCode = city.value;
+      const types = vehicles.value;
+      const options = await Promise.all(types.map(async (carType): Promise<FareOption> => {
+        try {
+          const q = await request<CachedQuote>('order/quote', { routeId, cityCode, carType });
+          if (q.routeId !== routeId || q.carType !== carType) throw Error('报价与路线或车型不符，请重新预估');
+          if (!q.quoteId || !Number.isSafeInteger(q.amountFen) || q.amountFen < 0 || !Number.isFinite(Date.parse(q.expiresAt)))
+            throw Error('报价无效，请重新预估');
+          return { quote: { id: q.quoteId, carType, amount: q.amountFen / 100, expires_at: q.expiresAt, details:q.details, routeId } };
+        } catch (e) {
+          return { issue: humanize(e) };
+        }
+      }));
       if (seq !== revision || !canEstimate()) return;
-      if (q.routeId !== routeId) throw Error('报价路线已变更，请重新规划');
-      quote.value = { id: q.quoteId, amount: q.amountFen / 100, expires_at: q.expiresAt, details:q.details, routeId };
+      fares.value = Object.fromEntries(types.map((type, i) => [type, options[i]]));
+      expireFares();
     });
   }
 
   function canEstimate() {
-    return !current.value && !syncError.value && !!vehicle.value && !!passenger.value;
+    return !current.value && !syncError.value && vehicles.value.includes(vehicle.value) && !!passenger.value;
   }
 
   function orderAction(action: 'book' | 'cancel' | 'redispatch') {
@@ -349,18 +374,15 @@ export function useBooking(route: Ref<RouteInfo | null>, origin: Ref<PlaceItem>,
       try {
         let order: Order;
         if (action === 'book') {
+          expireFares();
           if (!canEstimate() || !quote.value || !route.value || !destination.value) return;
-          if (Date.parse(quote.value.expires_at) <= Date.now()) {
-            quote.value = null;
-            throw Error('报价已过期，请重新预估');
-          }
-          const { id: quoteId, routeId } = quote.value;
+          const { id: quoteId, routeId, carType } = quote.value;
           const plan = route.value;
           // 页面挂起期间定位可能已经失效，发送之前再次核验。
           const input = tripInput(plan, origin.value, destination.value);
           if (input.routeId !== routeId) throw Error('路线已变更，请重新预估');
           const created = await request<CreatedOrder>('order/add', {
-            quoteId, carType: vehicle.value, ...input,
+            quoteId, carType, ...input,
           }, 'book-' + quoteId);
           order = await request<Order>('orders/' + created.orderId);
           order.dispatchStatus = created.dispatchStatus;
@@ -368,7 +390,7 @@ export function useBooking(route: Ref<RouteInfo | null>, origin: Ref<PlaceItem>,
             plannedOrderId = order.id;
             waitingPlan.value = plan;
           }
-          quote.value = null;
+          clearFares();
         } else {
           if (!current.value || (action === 'cancel' ? !canCancel(current.value.status) : current.value.status !== 'WAITING')) return;
           const path = action === 'cancel' ? cancelPath(current.value) : 'orders/' + current.value.id + '/redispatch';
@@ -383,7 +405,7 @@ export function useBooking(route: Ref<RouteInfo | null>, origin: Ref<PlaceItem>,
         setDispatch(order.dispatchStatus, order.dispatchMessage);
       } catch (e) {
         // 网络超时保留原报价，服务端按报价编号幂等。状态冲突要求重新预估。
-        if (e instanceof ApiError && e.isConflict) quote.value = null;
+        if (action === 'book' && e instanceof ApiError && (e.isConflict || e.httpStatus === 400)) clearFares();
         throw e;
       } finally { await refresh(dispatched); }
     });
@@ -412,14 +434,12 @@ export function useBooking(route: Ref<RouteInfo | null>, origin: Ref<PlaceItem>,
     if(globalThis.navigator?.onLine === false || !passenger.value || busy.value || current.value || document.hidden)return;
     try {
       const latest=await request<City[]>('pricing/cities');
-      if(JSON.stringify(latest)!==JSON.stringify(cities.value)) {
-        quote.value=null;
-        await run(loadFares);
-      }
+      if (!busy.value && !current.value && JSON.stringify(latest) !== JSON.stringify(cities.value)) setCities(latest);
     } catch { /* 重新联网后再同步 */ }
   }
   let lastCatalog=0;
   function poll() {
+    expireFares();
     if (globalThis.navigator?.onLine !== false && !document.hidden && !busy.value && !polling) {
       if ((sessionStorage.getItem('ride.token') || '') !== token) location.reload();
       else void refresh();
@@ -439,6 +459,7 @@ export function useBooking(route: Ref<RouteInfo | null>, origin: Ref<PlaceItem>,
   onMounted(() => {
     void restore();
     timer = window.setInterval(() => {
+      expireFares();
       if(Date.now()-lastCatalog>30000){
         lastCatalog=Date.now();
         poll();
@@ -451,6 +472,7 @@ export function useBooking(route: Ref<RouteInfo | null>, origin: Ref<PlaceItem>,
     window.addEventListener('pageshow', onShow);
   });
   onUnmounted(() => {
+    ++revision;
     ++pollRevision;
     window.clearInterval(timer);
     window.removeEventListener('focus', poll);
@@ -460,7 +482,7 @@ export function useBooking(route: Ref<RouteInfo | null>, origin: Ref<PlaceItem>,
   });
 
   return {
-    passenger, hasSession, busy, error, syncError, cities, city, vehicles, vehicle, quote, current, unpaid, waitingPlan,
+    passenger, hasSession, busy, error, syncError, cities, city, vehicles, vehicle, fares, quote, current, unpaid, waitingPlan,
     dispatchHint, cancelledByOther, track, canBook, login, logout, restore, refresh: () => refresh(), estimate, orderAction,
     reloadFares: () => run(loadFares), changeCity, saved,savePlace,removePlace,
   };

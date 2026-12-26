@@ -9,7 +9,9 @@ for (const file of [
   'login.html', 'login.js', 'ui.js', 'account-fields.js', 'app.css', 'xian.webp',
   'portal.css', 'portal.js', 'orders.html', 'driver-review.js',
   'finance.html', 'finance.css', 'finance.js', 'history.html', 'history.js', 'history.css',
-  'pricing.html', 'pricing.js', 'account.html', 'account.js', 'account.css',
+  'pricing.html', 'pricing.js', 'pricing.css', 'desk.js', 'desk.css',
+  'vehicles.html', 'vehicles.js', 'directory.js', 'directory.css',
+  'account.html', 'account.js', 'account.css',
 ]) {
   proxy['/' + file] = proxy['/api'];
 }

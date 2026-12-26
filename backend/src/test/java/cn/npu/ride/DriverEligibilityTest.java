@@ -18,6 +18,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -37,12 +38,70 @@ class DriverEligibilityTest {
     private static final String PASSWORD = "Test-car-only-753!";
     @Autowired AuthService auth;
     @Autowired DriverEligibilityService eligibility;
+    @Autowired PricingService pricing;
     @Autowired CitySettingService cities;
     @Autowired WorkStatusService work;
     @Autowired LocationService locations;
     @Autowired CandidateFilter candidates;
     @Autowired MockMvc http;
     @Autowired ObjectMapper json;
+
+    @Test
+    void additionalServicesAreVoluntaryAndBoundToAnIdleDriversCurrentCar() throws Exception {
+        String city = "TIERS", plate = "陕D71047", path = "/api/driver/additional-services";
+        pricing.city(city, "西安分级测试", true);
+        var one = java.math.BigDecimal.ONE;
+        pricing.rule(city,"ECONOMY",java.math.BigDecimal.TEN,one,one,one);
+        var user = auth.register("tier_premium", PASSWORD, "DRIVER");
+        long id = user.id();
+        String driver = token(user.username()), uid = Long.toString(id);
+        IdentityFixture.submit(db,id,plate,"PREMIUM",city);
+        eligibility.approveAndBind(id,plate,"PREMIUM");
+        assertEquals(Set.of("PREMIUM"), eligibility.serviceTypes(id));
+        assertThrows(BizException.class, () -> cities.setOperatingCities(uid,List.of(city),null));
+        var both = Map.of("plateNo",plate,"vehicleType","PREMIUM","additionalServiceTypes",List.of("ECONOMY","STANDARD"));
+        var economy = Map.of("plateNo",plate,"vehicleType","PREMIUM","additionalServiceTypes",List.of("ECONOMY"));
+        var none = Map.of("plateNo",plate,"vehicleType","PREMIUM","additionalServiceTypes",List.of());
+        auth.register("tier_passenger", PASSWORD, "PASSENGER");
+        call(token("tier_passenger"),put(path),economy,403);
+        call(driver,put(path),Map.of("plateNo","陕D00000","vehicleType","PREMIUM","additionalServiceTypes",List.of()),409);
+        call(driver,put(path),both,409); // 标准型还没有开通，整次修改均不生效
+        assertEquals(Set.of("PREMIUM"), eligibility.serviceTypes(id));
+        call(driver,put(path),economy,200);
+        cities.setOperatingCities(uid,List.of(city),null);
+        work.goOnline(uid,null);
+        call(driver,put(path),none,409);
+        work.goOffline(uid,null);
+        pricing.rule(city,"STANDARD",java.math.BigDecimal.TEN,one,one,one);
+        assertEquals(2,call(driver,put(path),both,200).get("additionalServiceTypes").size());
+        assertEquals(Set.of("PREMIUM","STANDARD","ECONOMY"), eligibility.serviceTypes(id));
+        call(driver,put(path),economy,200);
+        assertThrows(ApiError.Failure.class, () -> eligibility.requireEligible(id,"STANDARD",city));
+        eligibility.requireEligible(id,"ECONOMY",city);
+        assertThrows(ApiError.Failure.class, () -> eligibility.requireEligible(id,"ECONOMY","XIAN"));
+        call(driver,put(path),none,200);
+        assertThrows(BizException.class, () -> work.goOnline(uid,null));
+        call(driver,put(path),economy,200);
+        auth.bootstrapAdmin("tier_admin",PASSWORD);
+        long admin = auth.user(token("tier_admin")).id();
+        eligibility.unbind(id,admin);
+        eligibility.bind(id,plate,"PREMIUM",admin);
+        assertEquals(Set.of("PREMIUM"), eligibility.serviceTypes(id));
+    }
+
+    @Test
+    void standardCarCannotClaimPremiumService() throws Exception {
+        long id = auth.register("tier_standard",PASSWORD,"DRIVER").id();
+        String plate = "陕D71048", driver = token("tier_standard");
+        IdentityFixture.submit(db,id,plate,"STANDARD");
+        eligibility.approveAndBind(id,plate,"STANDARD");
+        call(driver,put("/api/driver/additional-services"),
+                Map.of("plateNo",plate,"vehicleType","STANDARD","additionalServiceTypes",List.of("PREMIUM")),400);
+        assertEquals(Set.of("STANDARD"), eligibility.serviceTypes(id));
+        call(driver,put("/api/driver/additional-services"),
+                Map.of("plateNo",plate,"vehicleType","STANDARD","additionalServiceTypes",List.of("ECONOMY")),200);
+        assertEquals(Set.of("STANDARD","ECONOMY"), eligibility.serviceTypes(id));
+    }
 
     @Test
     void legacyApprovalCannotBypassVehicleAndRestrictionChecks() throws Exception {

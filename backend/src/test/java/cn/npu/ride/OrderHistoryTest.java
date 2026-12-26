@@ -203,6 +203,7 @@ class OrderHistoryTest {
         paidOrderWithTwoRefunds();
         query(riderToken, "?orderId=1").andExpect(jsonPath("$.items", hasSize(1)));
         query(driverToken, "/1").andExpect(jsonPath("$.order.quoteAmount").value(14.0))
+                .andExpect(jsonPath("$.order.serviceType").value("ECONOMY"))
                 .andExpect(jsonPath("$.order.billAmount").value(15.0))
                 .andExpect(jsonPath("$.order.paymentStatus").value("SUCCESS"))
                 .andExpect(jsonPath("$.order.paidAmount").value(15.0))

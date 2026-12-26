@@ -36,10 +36,22 @@ public class ServiceAreas {
         return find(code).orElseThrow(() -> new ApiError.Failure(404,"城市不存在"));
     }
 
+    /** 调用方已取得城市行锁。当前读避免 MySQL 事务快照遗漏刚刚提交的停用操作。 */
+    public void requireActiveType(String city, String type) {
+        require(VehicleTypes.ALL.containsKey(type),400,"不支持该服务类型");
+        require(db.queryForList("""
+                SELECT vehicle_type FROM fare_paused_services WHERE city_code=? AND vehicle_type=? FOR UPDATE
+                """,city,type).isEmpty(),409,VehicleTypes.ALL.get(type)+"服务已停用，请重新选择车型");
+    }
+
     private List<Area> query(String code) {
         Object[] args = code==null ? new Object[]{} : new Object[]{code};
         Map<String,List<String>> types = new HashMap<>();
-        db.query("SELECT DISTINCT city_code,vehicle_type FROM fare_rules"+(code==null?"":" WHERE city_code=?"),
+        db.query("""
+                SELECT DISTINCT r.city_code, r.vehicle_type FROM fare_rules r
+                LEFT JOIN fare_paused_services p ON p.city_code=r.city_code AND p.vehicle_type=r.vehicle_type
+                WHERE p.city_code IS NULL
+                """+(code==null?"":" AND r.city_code=?"),
                 (org.springframework.jdbc.core.RowCallbackHandler) rs ->
                         types.computeIfAbsent(rs.getString(1), k->new ArrayList<>()).add(rs.getString(2)),args);
         return db.query("""
@@ -57,9 +69,20 @@ public class ServiceAreas {
 
     @Transactional
     public Area save(String code, String name, boolean enable, Double lng, Double lat, Integer radius, boolean archive) {
+        return save(code,name,enable,lng,lat,radius,archive,false);
+    }
+
+    @Transactional
+    public Area createDraft(String code, String name, Double lng, Double lat, Integer radius) {
+        return save(code,name,false,lng,lat,radius,false,true);
+    }
+
+    private Area save(String code, String name, boolean enable, Double lng, Double lat, Integer radius,
+                      boolean archive, boolean createOnly) {
         name=name.strip();
         var old = db.queryForList("SELECT name FROM fare_cities WHERE code=? FOR UPDATE",String.class,code);
         boolean existing=!old.isEmpty();
+        require(!createOnly || !existing,409,"城市编码已存在，请在原城市修改价格");
         require(!archive || existing,404,"没有可归档的城市");
         require(!archive || !enable,400,"请先停用城市");
         Area prior=existing?one(code):null;

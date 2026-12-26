@@ -28,6 +28,7 @@ public class OrderService {
     private final BookingRoutes bookingRoutes;
     private final WorkStatusRepository workStates;
     private final DriverEligibilityService eligibility;
+    private final ServiceAreas areas;
     private final PaymentUpdates payments;
     private final ObjectProvider<WorkStatusService> work;
     private static final String ORDER_WITH_FARE = """
@@ -50,8 +51,9 @@ public class OrderService {
     public OrderService(JdbcTemplate db, QuotedDispatchBridge dispatch, WorkStatusRepository workStates,
                         ObjectProvider<WorkStatusService> work, DriverEligibilityService eligibility,
                         PaymentUpdates payments, BookingRoutes bookingRoutes, TripMeter meter, OrderJournal journal,
-                        Clock clock) {
+                        Clock clock, ServiceAreas areas) {
         this.clock = clock;
+        this.areas = areas;
         this.meter = meter;
         this.journal = journal;
         this.bookingRoutes = bookingRoutes;
@@ -70,11 +72,11 @@ public class OrderService {
         // 管理员可能在请求通过鉴权后先获得用户行锁。等待结束后只接受当前可用的账号。
         require(db.queryForList("SELECT user_id FROM ride_identity WHERE user_id=? AND enabled=FALSE FOR UPDATE",
                 user.id()).isEmpty(),403,"账号已停用，请联系管理员");
-        var qs=db.queryForList("SELECT q.*,c.code,c.name,c.enabled FROM fare_quotes q JOIN fare_rules r ON q.rule_id=r.id JOIN fare_cities c ON r.city_code=c.code WHERE q.id=?",quoteId);
+        var qs=db.queryForList("SELECT q.*,r.city_code AS code,r.vehicle_type FROM fare_quotes q JOIN fare_rules r ON q.rule_id=r.id WHERE q.id=?",quoteId);
         require(!qs.isEmpty(),404,"报价不存在");var q=qs.get(0);
         require(((Number)q.get("owner_id")).longValue()==user.id(),403,"报价不属于当前乘客");
-        // Same city lock as pricing administration closes the disable/create race.
-        Boolean cityEnabled = db.queryForObject("SELECT enabled FROM fare_cities WHERE code=? FOR UPDATE",Boolean.class,q.get("code"));
+        // 在管理端共用的行锁内读取城市名和开关，避免并发改名时写入旧城市名。
+        var city = db.queryForMap("SELECT enabled,name FROM fare_cities WHERE code=? FOR UPDATE",q.get("code"));
         db.queryForMap("SELECT id FROM fare_quotes WHERE id=? FOR UPDATE",quoteId);
         var prior=db.queryForList("SELECT order_id FROM fare_order_quotes WHERE quote_id=? FOR UPDATE",quoteId);
         if(!prior.isEmpty()) {
@@ -82,7 +84,8 @@ public class OrderService {
             require(old.get("origin_name").equals(origin)&&old.get("destination_name").equals(destination),409,"重复建单参数不一致");return old;
         }
         require(((java.sql.Timestamp)q.get("expires_at")).toInstant().isAfter(clock.instant()),409,"报价已过期，请重新报价");
-        require(Boolean.TRUE.equals(cityEnabled),409,"城市已停用");
+        require(Boolean.TRUE.equals(city.get("enabled")),409,"城市已停用");
+        areas.requireActiveType((String)q.get("code"),(String)q.get("vehicle_type"));
         var verified = bookingRoutes.load(q.get("route_id").toString(), q.get("code").toString());
         require(verified.km().compareTo((BigDecimal) q.get("distance_km")) == 0
                 && verified.minutes().compareTo((BigDecimal) q.get("duration_minutes")) == 0,
@@ -99,7 +102,7 @@ public class OrderService {
                     && sameCoordinate(route.get("dest_lat"), actual.destLat()),
                     409, "报价坐标与规划路线不一致，请重新预估");
         }
-        long id = insert(user, q.get("name").toString(), origin, destination,
+        long id = insert(user, city.get("name").toString(), origin, destination,
                 (BigDecimal)q.get("distance_km"), (BigDecimal)q.get("amount"));
         db.update("UPDATE ride_orders SET origin_lng=?,origin_lat=?,dest_lng=?,dest_lat=?,version=1 WHERE id=?",
                 actual.originLng(), actual.originLat(), actual.destLng(), actual.destLat(), id);
@@ -169,7 +172,9 @@ public class OrderService {
         var cities = operatingCities(user.id());
         if (cities.isEmpty()) return List.of();
         var args = new ArrayList<Object>(cities);
-        args.add(eligibility.detail(user.id()).get("vehicleType"));
+        var types = eligibility.serviceTypes(user.id());
+        if (types.isEmpty()) return List.of();
+        args.addAll(types);
         args.add(Long.toString(user.id()));
         args.add(Times.toDb(clock.instant()));
         return db.queryForList("""
@@ -180,12 +185,14 @@ public class OrderService {
                 LEFT JOIN fare_quotes q ON f.quote_id=q.id
                 LEFT JOIN fare_rules r ON r.id=q.rule_id
                 WHERE o.status='WAITING' AND c.enabled=TRUE AND c.code IN (%s)
-                AND (f.quote_id IS NULL OR r.vehicle_type=?)
+                AND (f.quote_id IS NULL OR (r.vehicle_type IN (%s) AND NOT EXISTS (
+                    SELECT 1 FROM fare_paused_services p WHERE p.city_code=c.code AND p.vehicle_type=r.vehicle_type)))
                 AND (o.origin_lng IS NULL OR EXISTS (
                     SELECT 1 FROM t_dispatch_task t WHERE t.order_id=CONCAT('',o.id)
                     AND t.driver_id=? AND t.active_flag=1 AND t.status='PUSHED' AND t.expires_at>?
                 )) ORDER BY o.id LIMIT 100
-                """.formatted(String.join(",", Collections.nCopies(cities.size(), "?"))), args.toArray());
+                """.formatted(String.join(",", Collections.nCopies(cities.size(), "?")),
+                    String.join(",", Collections.nCopies(types.size(), "?"))), args.toArray());
     }
 
     private List<String> operatingCities(long driver) {

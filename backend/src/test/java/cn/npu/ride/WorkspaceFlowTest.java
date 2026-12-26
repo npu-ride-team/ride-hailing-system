@@ -192,6 +192,59 @@ class WorkspaceFlowTest {
         call(admin,post("/api/pricing/cities"),enable,200);
         assertTrue(areas.one("TESTCD").archived());
     }
+    private static Map<String,Object> tariff(String type, int base, boolean enabled) {
+        return Map.of("vehicleType",type,"baseAmount",base,"includedKm",3,"perKm",2,
+                "perMinute",0.4,"enabled",enabled);
+    }
+
+    @Test void independentServicesKeepHistoryAndExposeOnlyActiveTypes() throws Exception {
+        var setup=Map.of("code","MULTI","name","三档测试城","enabled",true,"lng",108.94,"lat",34.34,
+                "radius",50000,"rules",List.of(tariff("PREMIUM",22,false),tariff("ECONOMY",8,true),
+                tariff("STANDARD",12,true)));
+        call(rider,post("/api/pricing/cities/setup"),setup,403);
+        var city=call(admin,post("/api/pricing/cities/setup"),setup,200);
+        assertEquals("[\"ECONOMY\",\"STANDARD\"]",city.path("carTypes").toString());
+        var view=call(admin,get("/api/pricing/cities"),null,200);
+        var row=java.util.stream.StreamSupport.stream(view.spliterator(),false)
+                .filter(x->"MULTI".equals(x.path("code").asText())).findFirst().orElseThrow();
+        assertEquals(3,row.path("services").size());
+        assertEquals(22,row.at("/services/2/baseAmount").asInt());
+        assertFalse(row.at("/services/2/enabled").asBoolean(true));
+        var path="/api/pricing/rules?cityCode=MULTI";
+        assertEquals(2,call(rider,get(path),null,200).size());
+        var open=Map.of("cityCode","MULTI","vehicleType","PREMIUM","enabled",true);
+        call(driver,put("/api/pricing/services"),open,403);
+        call(admin,put("/api/pricing/services"),open,200);
+        call(admin,put("/api/pricing/services"),open,200);
+        assertEquals(3,call(rider,get(path),null,200).size());
+        var modified=new HashMap<>(tariff("PREMIUM",25,false));
+        modified.put("cityCode","MULTI");
+        call(admin,post("/api/pricing/rules"),modified,200);
+        modified.remove("enabled");
+        call(admin,post("/api/pricing/rules"),modified,200);
+        assertEquals(5,call(admin,get(path),null,200).size());
+        assertEquals(2,call(rider,get(path),null,200).size());
+        assertEquals(List.of("ECONOMY","STANDARD"),areas.one("MULTI").carTypes());
+        call(admin,post("/api/pricing/cities/setup"),setup,409);
+        assertEquals(5,fares.rules("MULTI").size());
+    }
+
+    @Test
+    @Transactional(propagation=org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    void invalidServiceRollsBackTheEntireSetup() throws Exception {
+        for (var types : List.of(List.of(tariff("STANDARD",10,true),tariff("STANDARD",20,false)),
+                                 List.of(tariff("STANDARD",10,true),tariff("UNKNOWN",20,true)),
+                                 List.of(tariff("ECONOMY",0,true)))) {
+            var input=Map.of("code","BADSETUP","name","无效城市","enabled",true,"lng",108.94,"lat",34.34,"rules",types);
+            call(admin,post("/api/pricing/cities/setup"),input,400);
+            assertTrue(areas.find("BADSETUP").isEmpty());
+            assertTrue(fares.rules("BADSETUP").isEmpty());
+        }
+        call(admin,post("/api/pricing/cities/setup"),Map.of("code","NOOPEN","name","未开通",
+                "enabled",true,"lng",108.94,"lat",34.34,"rules",List.of(tariff("ECONOMY",8,false))),409);
+        assertTrue(areas.find("NOOPEN").isEmpty());
+    }
+
     @Test void publishedGuidesAndPrivateSavedPlaces() throws Exception {
         assertFalse(call(rider,get("/api/guides?category=司机&faq=true"),null,200).path("items").isEmpty());
         var doc=new HashMap<String,Object>(Map.of("category","乘车","faq",true,"title","测试起点","content","点击上车点"));

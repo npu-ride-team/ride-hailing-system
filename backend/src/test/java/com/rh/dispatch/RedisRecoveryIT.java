@@ -114,7 +114,9 @@ class RedisRecoveryIT {
             var jdbc = new JdbcTemplate(source);
             var work = new WorkStatusRepository(jdbc, new ObjectMapper());
             var filter = new CandidateFilter(work, id -> Optional.of(new QualificationView(
-                    id, "APPROVED", false, "car", "test", "E", Set.of("XIAN"), 1)), geo, properties, metrics);
+                    id, "APPROVED", false, "car", "test", "E", Set.of("E"), Set.of("XIAN"), 1)),
+                    geo, properties, metrics, code -> Optional.of(new com.rh.dispatch.domain.port.OpenCityView(
+                    code, "西安", true, "1", Set.of("E"))));
             Instant now = Instant.now();
             var stamp = Times.toDb(now);
             jdbc.update("""

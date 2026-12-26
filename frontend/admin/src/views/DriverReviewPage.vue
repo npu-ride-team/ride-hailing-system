@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { http, humanize } from '@rh/api';
 import LineIcon from '../../../d/src/brand/LineIcon.vue';
 
@@ -8,6 +8,9 @@ const pages: Record<string,string> = { identityFront:'身份证人像面', ident
   licenceCopy:'驾驶证副页', registrationMain:'行驶证正页', registrationCopy:'行驶证副页' };
 interface Vehicle {
   plateNo:string; vehicleType:string; cityCode:string; color:string; brand:string; model:string;
+}
+interface ServiceCity {
+  code:string; name:string; enabled:boolean; archived:boolean; carTypes:string[];
 }
 interface Driver {
   vehicleProblem?: string | null;
@@ -42,6 +45,22 @@ const vehicleSearch=ref('');
 const plate=ref('');
 const types=ref<Record<string,string>>({});
 const areas=ref<Record<string,string>>({});
+const serviceCities=ref<ServiceCity[]>([]);
+const serviceStatus=computed(()=>{
+  const vehicle=mode.value==='bind' ? vehicles.value.find(v=>v.plateNo===plate.value) :
+    mode.value==='review' ? app.value?.vehicle : undefined;
+  if (!vehicle) return null;
+  const city=serviceCities.value.find(c=>c.code===vehicle.cityCode);
+  if (!city) return {ok:false, text:'无法核实运营状态，请在「城市计价」确认后再绑定。'};
+  if (!city.enabled || city.archived) return {ok:false, text:city.name+'暂未开通，当前不能在该市接单。'};
+  const type=types.value[vehicle.vehicleType] || vehicle.vehicleType;
+  if (city.carTypes.includes(vehicle.vehicleType)) return {ok:true, text:city.name+'已开通'+type+'服务。'};
+  const tiers=['ECONOMY','STANDARD','PREMIUM'];
+  const lower=tiers.slice(0,Math.max(0,tiers.indexOf(vehicle.vehicleType))).filter(t=>city.carTypes.includes(t));
+  const hint=lower.length ? '司机可自愿选择兼接'+lower.map(t=>types.value[t]).join('、')+'订单。'
+    : '当前无可接车型，请先在「城市计价」中开通。';
+  return {ok:false, text:city.name+'暂未开通'+type+'服务。'+hint};
+});
 const date=(value?:string) => value ? new Date(value).toLocaleString('zh-CN',{hour12:false}) : '历史账号';
 
 async function load(next=page.value) {
@@ -89,6 +108,10 @@ async function open(row:Driver, operation:Mode) {
         photos.value[key]=URL.createObjectURL(response.data);
       }
     } else if (operation==='bind') await searchCars();
+    if (operation==='review' || operation==='bind') {
+      serviceCities.value=await http.get<ServiceCity[]>('/api/pricing/cities')
+        .then(r=>r.data).catch(()=>[]);
+    }
     await nextTick();
     dialog.value?.showModal();
   } catch (e) { error.value=humanize(e);cleanup(); }
@@ -233,6 +256,9 @@ onBeforeUnmount(()=>{cleanup();document.removeEventListener('visibilitychange',r
           <label>原因（选填）<input name="reason" v-model="message" maxlength="120"/></label>
         </template>
         <p v-else>恢复运营后仍需有效证件、车辆、城市及上线状态。</p>
+        <p v-if="serviceStatus" class="service-status" :class="{ warn: !serviceStatus.ok }" role="status">
+          {{ serviceStatus.text }}
+        </p>
         <p class="error" v-if="formError" role="alert">{{ formError }}</p>
         <footer>
           <button type="button" :disabled="busy" @click="dialog?.close()">关闭</button>
@@ -292,6 +318,8 @@ td:last-child, th:last-child { text-align: right; }
 .success, .error { margin: 0; padding: 12px; font-size: 14px; background: #e8f6f1; border-radius: 8px; }
 .danger, .error { color: var(--rh-danger); }
 .error { background: var(--rh-primary-weak); }
+.service-status { padding:10px 12px; border-radius:8px; color:var(--rh-success); background:#e8f6f1 }
+.service-status.warn { color:var(--rh-primary-press); background:var(--rh-primary-weak) }
 .empty { padding-block: 28px; text-align: center; color: var(--rh-text-3); }
 dialog { width: min(92%, 400px); color: inherit; padding: 24px; }
 dialog::backdrop { background: var(--rh-bg-mask); }

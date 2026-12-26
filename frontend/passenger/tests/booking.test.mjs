@@ -74,8 +74,7 @@ test('乘客登录、路线报价、确认叫车、恢复、取消及待付账�
         if (failOpenOrders) throw Error('订单列表读取失败');
         return reply(structuredClone(orders.filter(o=>!['PAID','CANCELLED'].includes(o.status))));
       case '/api/orders/15': return reply(structuredClone(orders.find(o=>o.id===15)));
-      case '/api/pricing/cities': return reply([{ name: '西安', code: 'XIAN' }]);
-      case '/api/pricing/rules?cityCode=XIAN': return reply([{ vehicle_type: 'ECONOMY' }]);
+      case '/api/pricing/cities': return reply([{ name: '西安', code: 'XIAN', carTypes: ['ECONOMY'] }]);
       case '/api/orders/12': return reply(structuredClone(orders[0]));
       case '/api/orders/12/redispatch': return reply({ ...orders[0], dispatchStatus: 'PUSHED' });
       case '/api/order/12/detail':
@@ -87,7 +86,8 @@ test('乘客登录、路线报价、确认叫车、恢复、取消及待付账�
         return reply(null);
       case '/api/order/quote':
         return reply({ code: '0', data: {
-          quoteId: body.routeId === 'planned' ? 'fare-first' : 'fare-map', routeId: body.routeId, amountFen: 2035, expiresAt: '2099-01-01T00:00:00Z',
+          quoteId: body.routeId === 'planned' ? 'fare-first' : 'fare-map', routeId: body.routeId,
+          carType: body.carType, amountFen: 2035, expiresAt: '2099-01-01T00:00:00Z',
         } });
       case '/api/order/add':
         if (body.routeId === 'planned') {
@@ -292,6 +292,113 @@ test('乘客登录、路线报价、确认叫车、恢复、取消及待付账�
   await restored.login('driver', 'test-password');
   assert.equal(restored.passenger.value, null);
   assert.match(restored.error.value, /乘客账号/);
+});
+
+test('同城多车型按一条路线分别报价，切换、过期和重试只使用所选车型的报价', async t => {
+  const server = await createServer({
+    root: fileURLToPath(new URL('../', import.meta.url)),
+    configFile: false, envFile: false,
+    resolve: { alias: { '@rh/api': fileURLToPath(new URL('../../packages/api/src/index.ts', import.meta.url)) } },
+    server: { middlewareMode: true, hmr: false, watch: null },
+    optimizeDeps: { noDiscovery: true }, logLevel: 'error',
+  });
+  t.after(() => server.close());
+  const { useBooking } = await server.ssrLoadModule('/src/useBooking.ts');
+  const { http } = await server.ssrLoadModule('@rh/api');
+  const storage = new Map();
+  globalThis.localStorage = { getItem: () => null, setItem() {} };
+  globalThis.sessionStorage = {
+    setItem: (key, value) => storage.set(key, value),
+    removeItem: key => storage.delete(key),
+    getItem: key => storage.get(key),
+  };
+  globalThis.window = { addEventListener() {}, removeEventListener() {}, setInterval() {}, clearInterval() {} };
+  const route = ref({ provider: 'AMAP', routeId: 'route-1', distanceMeters: 3100,
+    durationSeconds: 500, polyline: [[108.91,34.28], [108.93,34.29]] });
+  const origin = ref({ name: '起点', address: '', lng: '108.91', lat: '34.28' });
+  const end = ref({ name: '终点', address: '', lng: '108.93', lat: '34.29' });
+  const requests = [], bookings = [];
+  const prices = { ECONOMY: 1200, STANDARD: 1530, PREMIUM: 2075 };
+  let types = ['PREMIUM', 'ECONOMY', 'LEGACY', 'STANDARD', 'ECONOMY'];
+  let override = () => ({});
+  let booked = false;
+  http.defaults.adapter = async config => {
+    const body = config.data && JSON.parse(config.data);
+    const reply = data => ({ data, status: 200, config });
+    switch (config.url) {
+      case '/api/auth/login': return reply({ user:{id:1,role:'PASSENGER'}, token:'fare-session' });
+      case '/api/places': return reply([]);
+      case '/api/orders?open=true': return reply(booked ? [{id:15,status:'WAITING'}] : []);
+      case '/api/orders/15': return reply({id:15,status:'WAITING'});
+      case '/api/pricing/cities': return reply([{ name:'西安', code:'XIAN', carTypes:types }]);
+      case '/api/order/quote': {
+        const { carType, routeId } = body;
+        requests.push(body);
+        const quoteId = carType + '-' + requests.length;
+        return reply({code:'0', data:{ quoteId, carType, routeId, amountFen:prices[carType],
+          expiresAt:'2099-01-01T00:00:00Z', ...await override(carType) }});
+      }
+      case '/api/order/add':
+        bookings.push({body,key:config.headers.get('Idempotency-Key')});
+        if (bookings.length === 1) throw Error('响应丢失');
+        booked = true;
+        return reply({code:'0',data:{orderId:'15'}});
+      default: throw Error('未预期的接口 ' + config.url);
+    }
+  };
+  let page;
+  const app = createRenderer({ createComment: () => ({}), insert() {}, remove() {} }).createApp({
+    setup() { page = useBooking(route, origin, end); return () => null; },
+  });
+  app.mount({});
+  t.after(() => app.unmount());
+  await page.login('test', 'test-password');
+  assert.deepEqual(page.vehicles.value, Object.keys(prices));
+  await page.estimate();
+  assert.deepEqual(requests, Object.keys(prices).map(carType => ({routeId:'route-1',cityCode:'XIAN',carType})));
+  assert.equal(page.quote.value.amount, 12);
+  page.vehicle.value = 'PREMIUM';
+  assert.equal(page.quote.value.amount, 20.75);
+  assert.equal(page.quote.value.id, 'PREMIUM-3');
+  assert.equal(requests.length, 3, '切换已报价车型无须再次请求');
+
+  types = ['ECONOMY', 'STANDARD'];
+  await page.reloadFares();
+  assert.equal(page.quote.value, null, '已停用车型不能继续下单');
+  assert.deepEqual(page.vehicles.value, types);
+  override = type => type === 'ECONOMY' ? {carType:'PREMIUM'} : {};
+  await page.estimate();
+  assert.equal(page.quote.value, null, '不能在首选车型失败时擅自切换');
+  assert.match(page.fares.value.ECONOMY.issue, /不符/);
+  page.vehicle.value = 'STANDARD';
+  assert.equal(page.quote.value.amount, 15.3, '其余有效报价仍然可选');
+  page.quote.value.expires_at = '2000-01-01T00:00:00Z';
+  await page.orderAction('book');
+  assert.match(page.fares.value.STANDARD.issue, /过期/);
+  assert.equal(bookings.length, 0);
+  override = type => type === 'STANDARD' ? {routeId:'wrong-route'} : {expiresAt:'invalid'};
+  await page.estimate();
+  assert.equal(page.quote.value, null);
+  assert.match(page.fares.value.ECONOMY.issue, /无效/);
+  assert.match(page.fares.value.STANDARD.issue, /不符/);
+
+  override = () => ({});
+  const stale = page.estimate();
+  route.value = { ...route.value, routeId:'route-2' };
+  await stale;
+  assert.deepEqual(page.fares.value, {}, '旧路线迟到的整组报价不能用于新路线');
+  await page.estimate();
+  const quoteId = page.quote.value.id;
+  await Promise.all([page.orderAction('book'), page.orderAction('book')]);
+  assert.equal(bookings.length, 1);
+  assert.equal(page.quote.value.id, quoteId, '请求超时时保留原报价');
+  await page.orderAction('book');
+  assert.deepEqual(bookings, [0,1].map(() => ({
+    body:{carType:'STANDARD',quoteId,routeId:'route-2',originAddress:'起点',destAddress:'终点'},
+    key:'book-' + quoteId,
+  })));
+  assert.equal(page.current.value.id, 15);
+  assert.deepEqual(page.fares.value, {});
 });
 
 test('司机 SSE 在离线时暂停，忽略迟到的票据、回调和近期重复事件', async t => {

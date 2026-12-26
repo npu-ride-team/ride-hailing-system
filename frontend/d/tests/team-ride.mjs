@@ -40,7 +40,7 @@ export async function teamRide({ browser, backendPort, password, adminPassword, 
     }
     const [rider, driver, admin] = await Promise.all([join(), join(true), join()])
     console.log('PASS T01/T13 三个独立浏览器会话分别通过证书校验入口和联调码')
-    await unifiedRide({rider, driver, admin, url, password, adminPassword, shot, checkMap:true,
+    await unifiedRide({rider, driver, admin, url, password, adminPassword, shot, checkMap:true, checkServices:true,
       afterAcceptance: verifyReconnect, afterBoarding: verifyPositionRetry})
     assert.deepEqual(errors, [])
   } finally {

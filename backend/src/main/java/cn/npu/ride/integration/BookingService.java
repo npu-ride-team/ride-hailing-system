@@ -45,7 +45,7 @@ public class BookingService {
         var r=routes.load(routeId,city);
         var q=(Map<?,?>) pricing.quote(user.id(),city,type,routeId,r.km(),r.minutes());
         return Map.of("quoteId",q.get("id"),"amountFen",((BigDecimal)q.get("amount")).movePointRight(2).longValueExact(),
-                "expiresAt",q.get("expires_at"),"routeId",routeId,"details",q.get("details"));
+                "expiresAt",q.get("expires_at"),"routeId",routeId,"carType",type,"details",q.get("details"));
     }
 
     @Transactional

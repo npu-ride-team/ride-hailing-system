@@ -18,6 +18,9 @@ dialog::backdrop { background:#18263680 }
 #pages { justify-content:flex-end; margin:16px 0 0; color:var(--muted) }
 #changes p { padding-block:10px; border-bottom:1px solid var(--line) }
 #carError,#submitStatus { color:var(--pressed) }
+#carAvailability { color:var(--green); background:#ebf7f2; padding:9px 12px; border-radius:8px; font-size:13px }
+#carAvailability.warn { color:var(--pressed); background:var(--tint) }
+#carAvailability:empty { display:none }
 #reviewState { color:var(--green) }
 #pastReviews { margin-top:24px }
 #personDialog form { margin-top:20px }

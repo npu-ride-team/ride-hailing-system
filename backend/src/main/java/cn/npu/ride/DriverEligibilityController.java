@@ -6,6 +6,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
 import java.util.Map;
 
 import static cn.npu.ride.AuthService.role;
@@ -23,12 +24,23 @@ public class DriverEligibilityController {
 
     public record Vehicle(@NotBlank String plateNo, @NotBlank String vehicleType, @Size(max=240) String feedback) {}
     public record Restriction(@NotNull Boolean disabled, @Size(max = 120) String reason) {}
+    public record ServicePreferences(@NotBlank String plateNo, @NotBlank String vehicleType,
+                                     @NotNull @Size(max=2) List<@NotBlank String> additionalServiceTypes) {}
 
     @GetMapping("/driver/eligibility")
     public Map<String, Object> own(@RequestHeader(value = "Authorization", required = false) String bearer) {
         var user = auth.user(bearer);
         role(user, "DRIVER");
         return eligibility.detail(user.id());
+    }
+
+    @PutMapping("/driver/additional-services")
+    public Map<String, Object> services(@RequestHeader(value = "Authorization", required = false) String bearer,
+                                        @Valid @RequestBody ServicePreferences request) {
+        var user = auth.user(bearer);
+        role(user, "DRIVER");
+        return eligibility.setAdditionalServices(user.id(), request.plateNo(), request.vehicleType(),
+                request.additionalServiceTypes());
     }
 
     @GetMapping("/admin/drivers/{id}/vehicle/archive")

@@ -37,7 +37,7 @@ public class LocalDriverQualificationPort implements DriverQualificationPort {
             String plate = (String) row.get("plateNo");
             return new QualificationView(driverId, approved ? "APPROVED" : "PENDING",
                     Boolean.TRUE.equals(row.get("disabled")), eligible ? plate : null, plate,
-                    (String) row.get("vehicleType"),
+                    (String) row.get("vehicleType"), DriverEligibilityService.serviceTypes(row),
                     row.get("cityCode") instanceof String city && !city.isBlank() ? Set.of(city) : Set.of(), eligible ? 1L : 0L);
         });
     }

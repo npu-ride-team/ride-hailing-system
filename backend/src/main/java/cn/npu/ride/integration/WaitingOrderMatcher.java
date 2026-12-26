@@ -113,14 +113,14 @@ public class WaitingOrderMatcher {
                 JOIN ride_users p ON p.id=o.passenger_id
                 JOIN t_dispatch_recovery rec ON rec.order_id=o.id AND rec.until_ms>:now
                 WHERE o.status='WAITING' AND o.driver_id IS NULL AND r.city_code IN (:cities)
-                  AND r.vehicle_type=:vehicle AND o.origin_lng IS NOT NULL AND o.origin_lat IS NOT NULL
+                  AND r.vehicle_type IN (:vehicles) AND o.origin_lng IS NOT NULL AND o.origin_lat IS NOT NULL
                   AND o.dest_lng IS NOT NULL AND o.dest_lat IS NOT NULL
                   AND p.username NOT LIKE '@demo-p:%'
                   AND NOT EXISTS (
                       SELECT 1 FROM t_dispatch_task t WHERE t.order_id=CONCAT('',o.id)
                         AND t.active_flag=1)
                 ORDER BY o.id
-                """, Map.of("cities", state.operatingCityCodes(), "vehicle", qualification.carType(),
+                """, Map.of("cities", state.operatingCityCodes(), "vehicles", qualification.serviceTypes(),
                         "now", Instant.now().toEpochMilli()),
                 (rs, i) -> new Waiting(rs.getLong("id"),
                         rs.getDouble("origin_lng"), rs.getDouble("origin_lat")));

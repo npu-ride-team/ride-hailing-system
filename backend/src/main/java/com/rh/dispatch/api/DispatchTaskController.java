@@ -37,7 +37,7 @@ public class DispatchTaskController {
             throw new BizException(ErrorCode.FORBIDDEN, "仅司机账号可查看派单任务");
         }
         DispatchDtos.TaskView view = taskRepository.findPushedForDriver(auth.userId())
-                .map(DispatchDtos.TaskView::from)
+                .map(this::view)
                 .orElse(null);
         return ApiResponse.ok(view);
     }
@@ -67,6 +67,10 @@ public class DispatchTaskController {
         if (!auth.isAdmin() && !task.driverId().equals(auth.userId())) {
             throw new BizException(ErrorCode.RESOURCE_NOT_OWNED);
         }
-        return ApiResponse.ok(DispatchDtos.TaskView.from(task));
+        return ApiResponse.ok(view(task));
+    }
+
+    private DispatchDtos.TaskView view(DispatchTask task) {
+        return DispatchDtos.TaskView.from(task, taskRepository.requiredVehicleType(task.orderId()));
     }
 }

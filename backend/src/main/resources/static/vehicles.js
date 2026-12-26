@@ -4,8 +4,25 @@ openDirectory('ADMIN', async () => {
   const { areas, types } = await vehicleOptions(form);
   setOptions(el('filters').elements.city, areas);
   setOptions(el('filters').elements.type, types);
-  let editing, repairPath;
-  function show(vehicle, repair) {
+  let editing, repairPath, cities, opening = 0;
+  const availability = el('carAvailability');
+  function showAvailability() {
+    const code = form.elements.cityCode.value;
+    const type = form.elements.vehicleType.value;
+    const city = cities?.find(c => c.code === code);
+    const active = city?.enabled && !city.archived && city.carTypes.includes(type);
+    availability.classList.toggle('warn', !active);
+    if (!code || !type) availability.textContent = '';
+    else if (!city) availability.textContent = '未能核实运营状态，请在「城市计价」确认后再绑定。';
+    else if (active) availability.textContent = city.name + '已开通' + types[type] + '服务。';
+    else availability.textContent = city.name + '暂未开通' + types[type] + '服务。可保存档案，开通前无法接此车型的订单。';
+  }
+  form.elements.cityCode.onchange = form.elements.vehicleType.onchange = showAvailability;
+  async function show(vehicle, repair) {
+    const attempt = ++opening;
+    const catalog = await ui.api('/pricing/cities').catch(() => null);
+    if (attempt !== opening || el('carDialog').open) return;
+    cities = catalog;
     editing = Boolean(vehicle);
     repairPath = repair?.path;
     form.reset();
@@ -20,6 +37,7 @@ openDirectory('ADMIN', async () => {
     el('carTitle').textContent = repair ? '补建车辆档案' : editing ? '修改车辆' : '新增车辆';
     el('carError').textContent = '';
     form.elements.plateNo.readOnly = editing || Boolean(repair);
+    showAvailability();
     el('carDialog').showModal();
   }
   async function changes(plate) {

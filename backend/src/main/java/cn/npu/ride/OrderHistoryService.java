@@ -31,6 +31,7 @@ public class OrderHistoryService {
             SELECT o.id, o.city, o.origin_name, o.destination_name, o.status, o.created_at, o.version,
                    o.passenger_id, o.driver_id, p.username passenger_name, d.username driver_name,
                    ps.display_name AS rider_display,ds.display_name AS driver_display,ds.plate_no,ds.vehicle_type,ds.vehicle_info,
+                   fare.vehicle_type AS service_type,
                    (SELECT COUNT(*) FROM money_refunds r WHERE r.order_id=o.id AND r.status='PENDING') pending_refunds,
                    o.distance_km, o.amount, q.amount quote_amount, b.id bill_id, b.amount bill_amount,
                    b.distance_km actual_km, b.duration_minutes actual_minutes, pay.status payment_status,
@@ -45,6 +46,7 @@ public class OrderHistoryService {
               LEFT JOIN fare_order_quotes oq ON oq.order_id=o.id
               LEFT JOIN fare_bills b ON b.order_id=o.id
               LEFT JOIN fare_quotes q ON q.id=COALESCE(oq.quote_id,b.quote_id)
+              LEFT JOIN fare_rules fare ON fare.id=q.rule_id
               LEFT JOIN money_payments pay ON pay.id=(
                   SELECT m.id FROM money_payments m WHERE m.order_id=o.id
                   ORDER BY CASE m.status WHEN 'SUCCESS' THEN 0 WHEN 'UNKNOWN' THEN 1
@@ -57,7 +59,7 @@ public class OrderHistoryService {
                       BigDecimal distanceKm, BigDecimal amount, BigDecimal quoteAmount,
                       String billId, BigDecimal billAmount, BigDecimal actualKm, BigDecimal actualMinutes,
                       String paymentStatus, BigDecimal paidAmount, BigDecimal refundedAmount,
-                      String plate, String vehicleType, String vehicleInfo, boolean pendingRefund) {}
+                      String plate, String vehicleType, String vehicleInfo, String serviceType, boolean pendingRefund) {}
     public record Page(List<Row> items, String nextBeforeId) {}
     public record Event(String action, String createdAt) {}
     public record Cancellation(String actorRole, String priorStatus, String reason) {}
@@ -217,7 +219,8 @@ public class OrderHistoryService {
                 rs.getString("bill_id"), rs.getBigDecimal("bill_amount"), rs.getBigDecimal("actual_km"),
                 rs.getBigDecimal("actual_minutes"), rs.getString("payment_status"),
                 rs.getBigDecimal("paid_amount"), rs.getBigDecimal("refunded_amount"),rs.getString("plate_no"),
-                rs.getString("vehicle_type"),rs.getString("vehicle_info"),rs.getInt("pending_refunds")>0);
+                rs.getString("vehicle_type"),rs.getString("vehicle_info"),rs.getString("service_type"),
+                rs.getInt("pending_refunds")>0);
     }
 
     /** IF-16 分别取接单事件、资金流水和在线区间，按上海自然日计算。 */

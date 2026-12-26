@@ -6,6 +6,7 @@ import { formatDistance, formatDuration } from '@rh/tokens';
 import { useBooking, tripStates, vehicleNames, canCancel, awaitingResult, historyUrl, canPay, paymentHint } from '../useBooking';
 import { useMapTrip } from '../useMapTrip';
 import LiveFare from './LiveFare.vue';
+import FareChoices from './FareChoices.vue';
 import type { SavedPlace } from '../useBooking';
 import TrackDiagram from './TrackDiagram.vue';
 
@@ -17,7 +18,7 @@ const { origin, destination, hasOrigin, center, routeInfo, routing, locating, lo
   editingOrigin, keyword, searchInput, results, searching, searchHint, sheetVisible, resetMap,
   relocate, openSearch, search, pick, swapStops, planRoute, clearDestination } = useMapTrip(locate);
 const {
-  passenger, hasSession, busy, error, syncError, cities, city, vehicles, vehicle, quote, current, unpaid, waitingPlan,
+  passenger, hasSession, busy, error, syncError, cities, city, vehicles, vehicle, fares, quote, current, unpaid, waitingPlan,
   dispatchHint, cancelledByOther, track, canBook, login, logout, restore, refresh, estimate, orderAction, reloadFares, changeCity, saved,savePlace,removePlace,
 } = useBooking(routeInfo, origin, destination);
 const searchCity=ref('');
@@ -46,6 +47,7 @@ const planned = computed(() => !current.value || current.value.status === 'WAITI
 const mapLine = computed(() => planned.value
   ? (current.value ? waitingPlan.value : routeInfo.value)?.polyline ?? [] : trace.value);
 const bookReady = computed(() => canBook.value && !!routeInfo.value && !locating.value);
+const compared = computed(() => Object.keys(fares.value).length > 1);
 const username = ref('');
 const password = ref('');
 const loginOpen = ref(false);
@@ -166,7 +168,7 @@ watch([passenger, busy, current], () => {
               <dd>{{ current.city }}</dd>
             </div>
             <div v-if="current.vehicle_type">
-              <dt>车型</dt>
+              <dt>服务</dt>
               <dd>{{ vehicleNames[current.vehicle_type] || current.vehicle_type }}</dd>
             </div>
             <div>
@@ -227,8 +229,9 @@ watch([passenger, busy, current], () => {
           <select id="fare-city" v-model="city" aria-label="出发城市" :disabled="busy" @change="changeCity">
             <option v-for="c in cities" :key="c.code" :value="c.code">{{ c.name }}</option>
           </select>
-          <select id="fare-vehicle" v-model="vehicle" aria-label="车型" :disabled="busy || !vehicle">
-            <option v-for="v in vehicles" :key="v" :value="v">{{ vehicleNames[v] || v }}</option>
+          <select v-if="!compared" id="fare-vehicle" v-model="vehicle" aria-label="首选车型" :disabled="busy || !vehicle">
+            <option v-if="!vehicles.length" value="">暂无可用车型</option>
+            <option v-for="v in vehicles" :key="v" :value="v">{{ vehicleNames[v] }}</option>
           </select>
         </div>
         <div class="row">
@@ -275,7 +278,9 @@ watch([passenger, busy, current], () => {
           </div>
         </div>
 
-        <div v-if="quote" class="row amount" aria-live="polite">
+        <FareChoices v-if="compared" v-model="vehicle" :fares="fares" :disabled="!bookReady" @retry="estimate" />
+        <p v-else-if="fares[vehicle]?.issue" role="alert">{{ fares[vehicle].issue }}</p>
+        <div v-else-if="quote" class="row amount" aria-live="polite">
           <strong>预估 {{ money(quote.amount) }}</strong>
           <small>有效至 {{ new Date(quote.expires_at).toLocaleTimeString('zh-CN', { hour12: false }) }}</small>
         </div>
@@ -288,8 +293,12 @@ watch([passenger, busy, current], () => {
             <RhButton v-if="!hasSession && !integrated" @click="loginOpen = true">登录后预估车费</RhButton>
             <RhButton v-else-if="!passenger" :loading="busy" @click="restore">恢复登录</RhButton>
             <RhButton v-else-if="!vehicle" :loading="busy" @click="reloadFares">重新获取车型</RhButton>
-            <RhButton v-else-if="!quote" id="quote-trip" :disabled="!bookReady" @click="estimate">预估车费</RhButton>
-            <RhButton v-else id="book-trip" :disabled="!bookReady" @click="orderAction('book')">确认叫车 · {{ money(quote.amount) }}</RhButton>
+            <RhButton v-else-if="!quote" id="quote-trip" :disabled="!bookReady" @click="estimate">
+              {{ fares[vehicle] ? '重新预估' : vehicles.length > 1 ? '预估车费 · 比较车型' : '预估车费' }}
+            </RhButton>
+            <RhButton v-else id="book-trip" :disabled="!bookReady" @click="orderAction('book')">
+              确认叫车 · {{ vehicleNames[quote.carType] }} {{ money(quote.amount) }}
+            </RhButton>
           </template>
           <RhButton v-else-if="!hasOrigin" :disabled="busy" @click="openSearch(true)">搜索上车点 <RhIcon name="arrow" /></RhButton>
           <RhButton v-else-if="destination && !routeInfo" :loading="routing" @click="planRoute">

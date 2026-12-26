@@ -24,7 +24,7 @@ spring:
   sql:
     init:
       mode: always
-      schema-locations: classpath:schema.sql,classpath:schema-c.sql,classpath:platform.sql,classpath:identity80.sql,classpath:dispatch80.sql,classpath:finance80.sql
+      schema-locations: classpath:schema.sql,classpath:schema-c.sql,classpath:platform.sql,classpath:identity80.sql,classpath:dispatch80.sql,classpath:finance80.sql,classpath:city-service-types.sql,classpath:driver-service-types.sql
   data:
     redis:
       host: ${RH_REDIS_HOST:127.0.0.1}

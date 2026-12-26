@@ -5,6 +5,7 @@ import com.rh.dispatch.config.DispatchProperties;
 import com.rh.dispatch.domain.model.DriverWorkStatus;
 import com.rh.dispatch.domain.model.WorkStatus;
 import com.rh.dispatch.domain.port.DriverQualificationPort;
+import com.rh.dispatch.domain.port.CityCatalogPort;
 import com.rh.dispatch.domain.port.QualificationView;
 import com.rh.dispatch.infra.persistence.WorkStatusRepository;
 import com.rh.dispatch.infra.redis.DriverGeoIndex;
@@ -39,14 +40,16 @@ public class CandidateFilter {
 
     private final WorkStatusRepository workStatusRepository;
     private final DriverQualificationPort qualificationPort;
+    private final CityCatalogPort cityCatalog;
     private final DriverGeoIndex geoIndex;
     private final DispatchProperties properties;
     private final MeterRegistry metrics;
 
     public CandidateFilter(WorkStatusRepository workStatusRepository,
                            DriverQualificationPort qualificationPort, DriverGeoIndex geoIndex,
-                           DispatchProperties properties, MeterRegistry metrics) {
+                           DispatchProperties properties, MeterRegistry metrics, CityCatalogPort cityCatalog) {
         this.metrics = metrics;
+        this.cityCatalog = cityCatalog;
         this.workStatusRepository = workStatusRepository;
         this.qualificationPort = qualificationPort;
         this.geoIndex = geoIndex;
@@ -58,6 +61,7 @@ public class CandidateFilter {
                           int radiusMeters) {
         var status = workStatusRepository.tryLockForDispatch(driverId);
         return status != null && eligible(status, cityCode, Instant.now().minusSeconds(properties.getLocationMaxAgeSeconds()))
+                && offered(cityCode, vehicleType)
                 && qualified(qualificationPort.get(driverId).orElse(null), vehicleType, cityCode)
                 && GeoMath.distanceMetersRounded(pickupLng, pickupLat, status.lastLng(), status.lastLat())
                     <= radiusMeters;
@@ -66,7 +70,12 @@ public class CandidateFilter {
     private boolean qualified(QualificationView qualification, String vehicleType, String cityCode) {
         return qualification != null && qualification.approved() && qualification.hasVehicle()
                 && qualification.permitsCity(cityCode)
-                && (vehicleType == null || vehicleType.equals(qualification.carType()));
+                && (vehicleType == null || qualification.serviceTypes().contains(vehicleType));
+    }
+
+    private boolean offered(String cityCode, String vehicleType) {
+        return cityCatalog.get(cityCode).filter(city -> city.opened()
+                && (vehicleType == null || city.carTypes().contains(vehicleType))).isPresent();
     }
 
     private boolean eligible(DriverWorkStatus status, String cityCode, Instant freshSince) {
@@ -82,6 +91,7 @@ public class CandidateFilter {
 
     public List<Candidate> find(String cityCode, double pickupLng, double pickupLat, String vehicleType,
                                 int radiusMeters, Set<String> excluded) {
+        if (!offered(cityCode, vehicleType)) return List.of();
         Instant freshSince = Instant.now().minus(properties.getLocationMaxAgeSeconds(), ChronoUnit.SECONDS);
         List<String> geoIds = geoIndex.nearby(cityCode, pickupLng, pickupLat,
                 radiusMeters, properties.getCandidateLimit() + excluded.size());

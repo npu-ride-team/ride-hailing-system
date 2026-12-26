@@ -47,6 +47,7 @@ class TripIntegrityTest extends CachedRouteFixture {
     @Autowired AuthService auth;
     @Autowired OrderService orders;
     @Autowired PricingService pricing;
+    @Autowired CityServiceCatalog catalog;
     @Autowired CitySettingService settings;
     @Autowired WorkStatusService work;
     @Autowired JdbcTemplate db;
@@ -102,6 +103,44 @@ class TripIntegrityTest extends CachedRouteFixture {
         driver = auth.find(driver.id());
         assertTrue(driver.online());
         assertEquals(WorkStatus.ONLINE, work.get(driverId).workStatus());
+    }
+
+    @Test void disabledServiceRejectsNewQuotesAndUnusedQuotesButPreservesOrders() {
+        var off=new CityServiceCatalog.Switch(city,"ECONOMY",false);
+        rejected(409,()->catalog.change(off));
+        rejected(409,()->catalog.change(new CityServiceCatalog.Switch(city,"PREMIUM",true)));
+        pricing.rule(city,"STANDARD",n("15"),n("2"),n("3"),n("1"));
+        String first=quote(ROUTE);
+        catalog.change(off);
+        rejected(409,()->quote(ROUTE));
+        rejected(409,()->create(first));
+        assertEquals(List.of("STANDARD"),catalog.change(off).carTypes());
+        catalog.change(new CityServiceCatalog.Switch(city,"ECONOMY",true));
+        assertEquals(2,pricing.rules(city).size());
+        online();
+        rejected(409,()->catalog.change(off));
+        orders.online(driver,false);
+        driver=auth.find(driver.id());
+        String second=quote(ROUTE);
+        long id=create(second);
+        rejected(409,()->catalog.change(off));
+        orders.action(passenger,id,"cancel");
+        catalog.change(off);
+        assertEquals(id,create(second));
+        assertEquals("CANCELLED",orders.detail(passenger,id).get("status"));
+    }
+
+    @Test void sameRouteHasIndependentPricesAndCannotBeBookedAsAnotherType() {
+        pricing.rule(city,"STANDARD",n("15"),n("2"),n("3"),n("1"));
+        String route=cacheRoute(5000,600);
+        var economy=booking.quote(passenger,route,city,"ECONOMY");
+        var standard=booking.quote(passenger,route,city,"STANDARD");
+        assertNotEquals(economy.get("quoteId"),standard.get("quoteId"));
+        assertEquals(1900L,economy.get("amountFen"));
+        assertEquals(3400L,standard.get("amountFen"));
+        var wrong=new BookingService.Booking((String)economy.get("quoteId"),route,"STANDARD",ROUTE.origin(),ROUTE.destination());
+        rejected(409,()->booking.create(passenger,"cross-type",wrong));
+        assertTrue(orders.list(passenger).isEmpty());
     }
 
     private String quote(TripRoute route) {

@@ -4,7 +4,8 @@ import { useRouter } from 'vue-router';
 import { amapConfigured, MapCanvas } from '@rh/map';
 import { RhAmount, RhButton, RhIcon, RhStops, toast } from '@rh/ui-mobile';
 import { formatOnlineDuration } from '@rh/tokens';
-import { type CityView, get } from '@rh/api';
+import { type CityView, get, serviceTypeLabels } from '@rh/api';
+import { availableTypes } from '../c-city/availability';
 import { useWorkbench } from '../../stores/workbench';
 import { usePosition } from '../../stores/position';
 import TripMeter from './TripMeter.vue';
@@ -36,14 +37,15 @@ const driverNote = computed(() => {
   if (d.vehicleProblem === 'MISSING') return '车牌已绑定，缺少车辆档案，请联系管理员补建档案';
   if (d.vehicleProblem) return '车辆档案与绑定信息不符或已归档，请联系管理员核对';
   if (!d.eligible) return '审核已通过，请联系管理员绑定车辆';
-  const names: Record<string, string> = { ECONOMY: '经济型', STANDARD: '标准型', PREMIUM: '舒适型' };
-  return [d.plateNo, names[d.vehicleType || '']].filter(Boolean).join(' · ');
+  const extra = d.additionalServiceTypes?.map(t => serviceTypeLabels[t]).join('、');
+  return [d.plateNo, serviceTypeLabels[d.vehicleType || ''], extra && '兼接' + extra].filter(Boolean).join(' · ');
 });
 const showBackground = ref(false);
 const cities = ref<CityView[]>([]);
 const cityNames = computed(() => {
   const codes = workbench.workStatus?.operatingCityCodes ?? [];
-  return codes.map(code => cities.value.find(city => city.cityCode === code)?.name || code).join(' / ');
+  return cities.value.filter(city => codes.includes(city.cityCode)
+    && availableTypes(city, workbench.eligibility).length).map(city => city.name).join(' / ');
 });
 
 const unsettled = computed(() => workbench.backgroundOrders.filter(o => o.status === 6).length);

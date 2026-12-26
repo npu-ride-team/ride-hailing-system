@@ -86,22 +86,25 @@ public class CitySettingService {
                 continue;
             }
             OpenCityView openCity = city.get();
-            if (qualification.carType() != null && openCity.carTypes() != null
-                    && !openCity.carTypes().contains(qualification.carType())) {
-                ignored.add(new IgnoredCity(cityCode, "CAR_TYPE_UNSUPPORTED"));
-                continue;
-            }
             if (!qualification.permitsCity(cityCode)) {
                 ignored.add(new IgnoredCity(cityCode, "VEHICLE_CITY_UNSUPPORTED"));
+                continue;
+            }
+            if (!qualification.acceptsAny(openCity)) {
+                ignored.add(new IgnoredCity(cityCode, "CAR_TYPE_UNSUPPORTED"));
                 continue;
             }
             accepted.add(cityCode);
         }
 
         if (accepted.isEmpty()) {
-            throw BizException.withData(ErrorCode.CITY_NOT_OPEN,
-                    "未保存运营城市，请选择已开通且与绑定车辆、车型匹配的城市",
-                    Map.of("ignored", ignored));
+            String reason = ignored.isEmpty() ? "" : ignored.getFirst().reason();
+            String message = switch (reason) {
+                case "VEHICLE_CITY_UNSUPPORTED" -> "所选城市与车辆档案不符，请核对车辆的运营城市";
+                case "CAR_TYPE_UNSUPPORTED" -> "所选城市没有可接的服务，请核对兼接设置或联系管理员开通对应车型";
+                default -> "所选城市尚未开通，请重新选择";
+            };
+            throw BizException.withData(ErrorCode.CITY_NOT_OPEN, message, Map.of("ignored", ignored));
         }
 
         long version = expectedVersion == null ? current.version() : expectedVersion;

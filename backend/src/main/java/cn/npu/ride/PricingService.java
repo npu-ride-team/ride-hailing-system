@@ -69,6 +69,7 @@ public class PricingService {
         require(VehicleTypes.ALL.containsKey(vehicle),400,"车型不可用");
         require(!db.queryForList("SELECT code FROM fare_cities WHERE code=? AND enabled=TRUE FOR UPDATE",city).isEmpty(),400,"城市未开通或已停用");
         require(areas.one(city).open(),409,"请先完成城市范围和价格配置");
+        areas.requireActiveType(city,vehicle);
         var rows=db.queryForList("SELECT * FROM fare_rules WHERE city_code=? AND vehicle_type=? ORDER BY version DESC LIMIT 1",city,vehicle);
         require(!rows.isEmpty(),400,"城市车型尚未配置价格");
         var r=rows.get(0);String id=UUID.randomUUID().toString();

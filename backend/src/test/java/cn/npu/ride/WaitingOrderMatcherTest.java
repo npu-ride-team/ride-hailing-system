@@ -47,6 +47,32 @@ class WaitingOrderMatcherTest extends CachedRouteTestSupport {
     @Autowired cn.npu.ride.integration.WaitingOrderMatcher matcher;
 
     @Test
+    void voluntaryPremiumCarReceivesEconomyOrderAtPassengerTier() throws Exception {
+        String city = "LOWER";
+        pricing.city(city, "西安测试兼接", true);
+        pricing.rule(city, "ECONOMY", BigDecimal.TEN, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE);
+        String id = book(register("economy_pax","PASSENGER"),city);
+        String driver = register("premium_opt","DRIVER");
+        long driverId = auth.user(driver).id();
+        String plate = "陕A98176";
+        IdentityFixture.submit(db,driverId,plate,"PREMIUM",city);
+        eligibility.approveAndBind(driverId,plate,"PREMIUM");
+        call(driver,put("/api/driver/additional-services"),
+                Map.of("plateNo",plate,"vehicleType","PREMIUM","additionalServiceTypes",new String[]{"ECONOMY"}),200);
+        call(driver,put("/api/city/setting"),Map.of("cityCodes",new String[]{city},"expectedVersion",0),200);
+        online(driver);
+        upload(driver,1,10,true);
+        assertEquals(uid(driver), active(id).driverId());
+        assertEquals("ECONOMY", call(driver,get("/api/dispatch/tasks/current"),null,200).at("/data/serviceType").asText());
+        accept(driver,id);
+        assertEquals("PREMIUM", eligibility.detail(driverId).get("vehicleType"));
+        assertEquals("ECONOMY", db.queryForObject("""
+                SELECT r.vehicle_type FROM fare_order_quotes f JOIN fare_quotes q ON f.quote_id=q.id
+                JOIN fare_rules r ON r.id=q.rule_id WHERE f.order_id=?
+                """,String.class,id));
+    }
+
+    @Test
     void onlineStatisticsClipYesterdayAndIncludeCurrentSession() {
         var day = Times.startOfDay(java.time.LocalDate.of(2026, 5, 2));
         String driver = "7900123";

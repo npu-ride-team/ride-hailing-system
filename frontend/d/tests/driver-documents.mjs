@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 
 // 仅在隔离库生成带测试标识的色块图片，验证表单、六个上传槽及服务端审核。
-export async function submitDocuments(driver, plate) {
+export async function submitDocuments(driver, plate, type='ECONOMY') {
   const previous = driver.url()
   await driver.goto(new URL('/drivers-docs.html', previous).href)
   await driver.locator('#reviewState').filter({ hasText: /待提交|已驳回/ }).waitFor()
@@ -12,7 +12,7 @@ export async function submitDocuments(driver, plate) {
   }
   for (const [name,value] of Object.entries(values)) await driver.fill('[name=' + name + ']',value)
   await driver.selectOption('[name=cityCode]', 'XIAN')
-  await driver.selectOption('[name=vehicleType]', 'ECONOMY')
+  await driver.selectOption('[name=vehicleType]', type)
   const files = driver.locator('#documentPhotos input')
   assert.equal(await files.count(),6)
   for (let i=0; i<6; i++) {

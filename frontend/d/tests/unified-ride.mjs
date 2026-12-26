@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
 import { submitDocuments } from './driver-documents.mjs'
+import { configureServices, optIntoEconomy, compareFares } from './service-types.mjs'
 import { verifyDesk, verifyAftercare } from './workspace-pages.mjs'
 
 import { planRoute, setTestDevice } from './unified-amap.mjs'
 import { moneyFlow } from './ride-flow.mjs'
 
 // 同一浏览器的三个独立标签页。所有业务操作均经过统一入口和实际页面，不注入会话或派单数据。
-export async function unifiedRide({ rider, driver, admin, password, adminPassword, url, shot, checkMap, afterAcceptance, afterBoarding }) {
+export async function unifiedRide({ rider, driver, admin, password, adminPassword, url, shot, checkMap, checkServices, afterAcceptance, afterBoarding }) {
   const at = (p, path) => p.waitForURL(new URL(path, url).href)
   const button = (root, name) => root.getByRole('button', { name, exact: true })
   async function goOffline() {
@@ -53,10 +54,14 @@ export async function unifiedRide({ rider, driver, admin, password, adminPasswor
   await rider.click('#preferenceForm button[type=submit]')
   await waitText(rider, '#balance', '微信')
   await shot(rider, 'unified-wallet')
-  await submitDocuments(driver, '陕A62988')
+  await submitDocuments(driver, '陕A62988', checkServices ? 'PREMIUM' : 'ECONOMY')
   await admin.reload()
   const review = admin.locator('tr[data-driver-id]').filter({ hasText: 'driver_xian' })
   await button(review, '审核证件').click()
+  if (checkServices) {
+    await waitText(admin,'dialog .service-status','西安暂未开通舒适型')
+    await shot(admin,'service-bind-warning')
+  }
   await button(admin, '确认通过').click()
   await review.filter({ hasText: '陕A62988' }).waitFor()
   await shot(admin, 'unified-admin-review')
@@ -72,6 +77,7 @@ export async function unifiedRide({ rider, driver, admin, password, adminPasswor
   await driver.click('.summary .city')
   await at(driver, '/driver/cities')
   const xian = driver.locator('.city-list__item button').filter({ hasText: 'XIAN' })
+  if (checkServices) await optIntoEconomy(driver,xian,shot)
   if ((await xian.getAttribute('aria-pressed')) !== 'true') await xian.click()
   await button(driver, '保存').click()
   await at(driver, '/driver/workbench')
@@ -90,9 +96,15 @@ export async function unifiedRide({ rider, driver, admin, password, adminPasswor
     return
   }
 
+  if (checkServices) {
+    await configureServices(admin,url,shot)
+    await rider.reload()
+    await rider.waitForSelector('#fare-vehicle:enabled')
+  }
   assert.equal(await rider.inputValue('#fare-city'), 'XIAN')
   assert.equal(await rider.inputValue('#fare-vehicle'), 'ECONOMY')
-  const { origin, destination, expectedQuote } = await planRoute(rider, shot)
+  const { origin, destination, expectedQuote, quote } = await planRoute(rider, shot)
+  if (checkServices) await compareFares(rider,shot,quote)
   await setTestDevice(driver.context(), origin)
   await driver.click('#use-gps')
   await waitText(driver, '.location [role=status]', '已上报设备位置')
@@ -100,10 +112,16 @@ export async function unifiedRide({ rider, driver, admin, password, adminPasswor
   // 在钱包页也必须收到提醒，回工作台仍可接这笔订单。
   await driver.click('#appHeader a[href="/finance.html"]')
   await driver.waitForSelector('#balance dt')
-  await rider.click('#book-trip')
+  const [sent] = await Promise.all([
+    rider.waitForRequest(req => new URL(req.url()).pathname==='/api/order/add'),
+    rider.click('#book-trip'),
+  ])
+  assert.equal(sent.postDataJSON().quoteId,quote.quoteId)
+  assert.equal(sent.postDataJSON().carType,'ECONOMY')
   await driver.waitForSelector('#driverOffer')
   await shot(driver, 'driver-wallet-offer')
   await driver.click('#driverOffer')
+  if (checkServices) await driver.getByText(/按经济型计费/).first().waitFor()
   await button(driver, '立即接单').click()
   await button(driver, '出发接乘客').waitFor()
   await rider.click('#track-trip')
@@ -135,11 +153,23 @@ export async function unifiedRide({ rider, driver, admin, password, adminPasswor
   await button(driver, '到达目的地').click()
   await at(driver, '/driver/workbench')
   const order = driver.locator('.background-list [data-order-id="' + id + '"]')
-  await button(order, '核对行程并收款').click()
+  const [settlement] = await Promise.all([
+    driver.waitForResponse(r => new URL(r.url()).pathname === '/api/orders/' + id && r.ok()),
+    button(order, '核对行程并收款').click(),
+  ])
   await order.locator('[data-actual-fare]').waitFor()
   assert.equal(await order.locator('[name=distanceKm], [name=durationMinutes]').count(), 0)
   const actualFare = await order.locator('[data-actual-fare]').innerText()
   assert.match(actualFare, /^¥\d+\.\d{2}$/)
+  if (checkServices) {
+    const bill = await settlement.json()
+    assert.equal(bill.vehicle_type, 'ECONOMY')
+    assert.equal(bill.quote_id, quote.quoteId)
+    // 隔离库经济型 10 元含 3 公里，超出部分每公里 2 元，时长费为零。
+    const fen = 1000 + Math.round(Math.max(0, bill.actual_km - 3) * 200)
+    assert.equal(actualFare, '¥' + (fen / 100).toFixed(2))
+    console.log('PASS 舒适型车辆按乘客选择的经济型价格及实际里程结算')
+  }
   await button(order, '确认并发起收款').click()
   await order.filter({ hasText: '待乘客支付' }).waitFor()
   await waitText(rider, '#track-status', '待支付')
@@ -164,6 +194,10 @@ export async function unifiedRide({ rider, driver, admin, password, adminPasswor
   assert.equal(await rider.inputValue('#historyOrderId'), id)
   await waitText(rider, '#historyTimeline', '支付成功')
   const facts = await rider.innerText('#historyFacts')
+  if (checkServices) {
+    await waitText(rider, '#historyFacts dt:has-text("下单车型") + dd', '经济型')
+    await waitText(rider, '#historyFacts dt:has-text("接单车辆") + dd', '舒适型')
+  }
   for (const amount of [expectedQuote, actualFare]) assert.ok(facts.includes(amount), amount)
   await shot(rider, 'unified-passenger-history')
   await rider.keyboard.press('Escape')
@@ -224,6 +258,7 @@ export async function unifiedRide({ rider, driver, admin, password, adminPasswor
   await waitText(rider, '#historyFacts', '取消方')
   await waitText(rider, '#historyFacts', '未收费')
   await waitText(rider, '#historyFacts', '经济型')
+  if (checkServices) await waitText(rider, '#historyFacts', '舒适型')
   await waitText(rider, '#historyList', '未收费')
   await rider.click('#historyShare summary')
   const summary = await rider.inputValue('#sharePreview')

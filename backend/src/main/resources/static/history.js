@@ -222,6 +222,7 @@ async function openDetail(id) {
     $('detailStatus').textContent = orderStates[order.status] || order.status;
     fact('下单时间', date(order.createdAt));
     fact('行程', order.city + ' · ' + order.origin + ' → ' + order.destination);
+    if (order.serviceType) fact('下单车型', vehicles[order.serviceType] ?? order.serviceType);
     fact('乘客', order.passenger);
     fact('司机', order.driver ?? '未接单');
     if (order.plate) {

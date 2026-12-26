@@ -22,7 +22,7 @@ interface DriverStats {
   cancelledCount: number;
   onlineSeconds: number;
 }
-interface Eligibility {
+export interface Eligibility {
   approved: boolean;
   eligible: boolean;
   disabled: boolean;
@@ -30,6 +30,7 @@ interface Eligibility {
   plateNo?: string;
   vehicleProblem?: string | null;
   vehicleType?: string;
+  additionalServiceTypes?: string[];
   cityCode?: string;
   reviewState?: string;
   feedback?: string;
@@ -169,6 +170,26 @@ export const useWorkbench = defineStore('workbench', () => {
   }
 
   const cityIssues = ref<{ cityCode: string; reason: string }[]>([]);
+
+  async function setAdditionalServices(additionalServiceTypes: string[]) {
+    const binding = eligibility.value;
+    if (actionPending.value || !binding?.eligible || workStatus.value?.workStatus !== 'OFFLINE') return false;
+    actionPending.value = true;
+    try {
+      const { data } = await http.put<Eligibility>('/api/driver/additional-services', {
+        plateNo: binding.plateNo, vehicleType: binding.vehicleType, additionalServiceTypes,
+      });
+      eligibility.value = data;
+      toast('兼接设置已保存', 'success');
+      return true;
+    } catch (error) {
+      handleError(error);
+      return false;
+    } finally {
+      await refresh();
+      actionPending.value = false;
+    }
+  }
 
   async function setCities(cityCodes: string[]) {
     if (actionPending.value) return false;
@@ -342,6 +363,7 @@ export const useWorkbench = defineStore('workbench', () => {
     goOnline,
     goOffline,
     setCities,
+    setAdditionalServices,
     cityIssues,
     acceptTask,
     cancelCurrent,
