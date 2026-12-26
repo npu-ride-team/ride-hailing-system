@@ -79,8 +79,50 @@
 #historyDetail .section-title {
   flex-wrap: wrap;
 }
-#historyInfo {
-  text-align: center;
+.history-summary,
+#historyError {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 16px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  background: #eff4f6;
+  color: #496275;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+#historyScope {
+  color: #203d4b;
+  font-size: 14px;
+}
+#historyDraft {
+  margin: 10px 0;
+  color: #795012;
+  font-size: 13px;
+}
+#historyError,
+#historyCancelError:not(:empty) {
+  margin-block: 12px;
+  border-radius: 10px;
+  background: #fff4e7;
+  color: #804014;
+}
+#historyErrorText {
+  flex: 1 1 200px;
+}
+#historyError button,
+#statsRetry {
+  min-height: 38px;
+  font-size: 13px;
+}
+#statsRetry {
+  margin-top: 10px;
+}
+#historyStats:empty,
+#historyCancelError:empty {
+  display: none;
 }
 #historyMore {
   display: block;
@@ -167,6 +209,55 @@
   display: inline-block;
   color: var(--muted);
   margin-right: 12px;
+}
+#detailHeading,
+#detailStatus,
+#historyCancelError {
+  overflow-wrap: anywhere;
+}
+#historyCancel {
+  border: 1px solid #f0d2c7;
+  background: #fff9f6;
+  border-radius: 12px;
+  margin-bottom: 16px;
+}
+#historyCancel summary {
+  padding: 14px 16px;
+  color: #9c3b26;
+  font-weight: 600;
+  cursor: pointer;
+}
+#historyCancel p {
+  margin: 0;
+  padding-inline: 16px;
+  font-size: 13px;
+  line-height: 1.65;
+  color: #734f45;
+}
+#historyCancelForm {
+  display: grid;
+  gap: 12px;
+  padding: 14px 16px 16px;
+}
+#historyCancelForm label {
+  min-width: 0;
+  margin: 0;
+  font-size: 14px;
+}
+#historyReason {
+  width: 100%;
+  min-width: 0;
+}
+#historyCancelForm button:disabled {
+  color: #5e6770;
+  background: #e8e9eb;
+  opacity: 1;
+  cursor: not-allowed;
+}
+#historyCancelError:not(:empty) {
+  padding: 12px 14px;
+  font-size: 14px;
+  line-height: 1.6;
 }
 @media (max-width: 650px) {
   #historyStats,
@@ -623,6 +714,9 @@
   #orderTabs {
     gap: 18px;
   }
+  #historyError button {
+    flex: 1 1 auto;
+  }
   #orderTabs button {
     font-size: 13px;
   }
@@ -632,6 +726,16 @@
   #historyDetail #historyFacts {
     grid-template-columns: 74px minmax(0, 1fr);
   }
+}
+.history-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.history-tools [data-assistant-dock] {
+  width: 34px;
+  height: 34px;
+  flex: none;
 }
 @media (prefers-reduced-motion: no-preference) {
   #orderTabs button::after {

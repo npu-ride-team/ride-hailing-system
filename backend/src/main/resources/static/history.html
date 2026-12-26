@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>订单记录 - 行间</title>
     <link rel="stylesheet" href="/app.css?v=20261221b" />
-    <link rel="stylesheet" href="/history.css?v=20261226c" />
+    <link rel="stylesheet" href="/history.css?v=history10" />
   </head>
   <body>
     <header id="appHeader" hidden></header>
@@ -14,12 +14,16 @@
       <section id="workspace" class="order-book" hidden>
         <div class="section-title">
           <h1 id="historyTitle">订单记录</h1>
-          <button type="button" id="historyRefresh" class="secondary">刷新订单</button>
+          <div class="history-tools">
+            <span data-assistant-dock></span>
+            <button type="button" id="historyRefresh" class="secondary">刷新订单</button>
+          </div>
         </div>
         <article id="driverToday" hidden>
           <h2>今日收入明细</h2>
           <dl id="historyStats"></dl>
-          <p class="muted" id="statsInfo"></p>
+          <p class="muted" id="statsInfo" role="status"></p>
+          <button id="statsRetry" type="button" class="secondary" hidden>重试今日统计</button>
         </article>
         <article id="orderIndex">
           <div id="orderTabs" role="group" aria-label="快速筛选订单"></div>
@@ -48,8 +52,8 @@
                 </optgroup>
               </select>
             </label>
-            <label>开始日期<input type="date" id="historyFrom" name="from" /></label>
-            <label>结束日期<input type="date" id="historyTo" name="to" /></label>
+            <label>开始日期<input type="date" id="historyFrom" name="from" min="1000-01-01" max="9998-12-31" /></label>
+            <label>结束日期<input type="date" id="historyTo" name="to" min="1000-01-01" max="9998-12-31" /></label>
             <label
               >订单编号
               <input
@@ -70,14 +74,23 @@
               >司乘姓名、手机号或账号<input disabled name="contact" maxlength="40"
             /></label>
             <label id="partyFilter" hidden
-              >关联用户编号<input disabled name="participant" inputmode="numeric" pattern="[0-9]+"
+              >关联用户编号<input disabled name="participant" inputmode="numeric" pattern="[1-9][0-9]*" maxlength="19"
             /></label>
             <div class="buttons">
               <button id="historySearch" type="submit">查询</button>
               <button class="secondary" type="reset">重置</button>
             </div>
           </form>
-          <p class="muted" id="historyRange">最近 12 个月的订单，按下单时间从新到旧排列（北京时间）</p>
+          <p class="muted" id="historyRange">最近 12 个月的订单及更早未结清的行程，日期按北京时间计算</p>
+          <div class="history-summary" role="status">
+            <strong id="historyScope"></strong>
+            <span id="historyInfo"></span>
+          </div>
+          <p id="historyDraft" hidden>筛选条件已修改，点击“查询”后生效。</p>
+          <div id="historyError" role="alert" hidden>
+            <span id="historyErrorText"></span>
+            <button type="button" class="secondary" id="historyRetry">重试查询</button>
+          </div>
           <div id="historyList" aria-label="订单列表"></div>
           <div id="orderEmpty" hidden>
             <svg aria-hidden="true" viewBox="0 0 64 56">
@@ -89,7 +102,6 @@
             <strong>没有符合条件的订单</strong>
             <button type="button" class="secondary" id="clearOrders">清除筛选</button>
           </div>
-          <p id="historyInfo" role="status" class="muted"></p>
           <button type="button" id="historyMore" class="secondary" hidden>加载更多</button>
         </article>
         <dialog id="historyDetail" aria-labelledby="detailHeading">
@@ -117,7 +129,7 @@
           <a id="journeyLink" hidden>行程联系、时间线与售后 →</a>
           <ol id="historyTimeline"></ol>
           <details id="historyCancel" hidden>
-            <summary>取消订单</summary><p>上车前可免费取消。开始行程后，如遇故障或司机失联，请在行程详情上报异常。</p>
+            <summary>取消订单</summary><p>上车前可免费取消，取消后无法恢复。请勿在原因中填写联系方式等个人信息。</p>
             <form id="historyCancelForm">
               <label>
                 <span id="historyReasonLabel">取消原因</span>
@@ -126,10 +138,12 @@
                   name="reason"
                   maxlength="200"
                   autocomplete="off"
-                  placeholder="最多 200 字，请勿填写联系方式等个人信息"
+                  placeholder="请填写原因，最多 200 字"
                 />
               </label>
-              <button type="submit" id="confirmHistoryCancel">确认取消订单</button>
+              <button type="submit" id="confirmHistoryCancel" aria-describedby="historyCancelError"
+                >确认取消订单</button
+              >
             </form>
           </details>
           <p id="historyCancelError" role="alert"></p>
@@ -144,6 +158,6 @@
       </section>
     </main>
     <script src="/ui.js?v=20261221b"></script>
-    <script src="/history.js?v=20261226c"></script>
+    <script src="/history.js?v=history10"></script>
   </body>
 </html>
