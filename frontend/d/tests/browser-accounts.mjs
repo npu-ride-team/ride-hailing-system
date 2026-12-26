@@ -12,6 +12,7 @@ import { unifiedRide } from './unified-ride.mjs';
 import { teamRide } from './team-ride.mjs';
 import { contractFixture } from './map-contract.mjs';
 import { writeDemoReport } from './ride-demo.mjs';
+import { verifyPersonalPages } from './personal-flow.mjs';
 
 const [jar, output] = process.argv.slice(2).filter((arg) => !arg.startsWith('--'));
 if (!jar) throw Error('请指定刚构建的后端 JAR 文件');
@@ -134,7 +135,8 @@ try {
   const { integrated } = await (await fetch(url + '/api/ui/manifest')).json();
   if (demo || throughTeam || process.argv.includes('--require-unified'))
     assert.equal(integrated, true, '缺少一体化前端');
-  if (process.argv.includes('--personal')) await checkPersonal(url);
+  if (process.argv.includes('--personal-flow')) await checkPersonalFlow(url);
+  else if (process.argv.includes('--personal')) await checkPersonal(url);
   else {
     if (!demo) await checkAccounts(url, integrated);
     await checkRide(preview?.origin ?? url, integrated);
@@ -148,6 +150,28 @@ try {
     await browser?.close();
   } finally {
     await preview?.close();
+  }
+}
+
+async function checkPersonalFlow(url) {
+  for (const role of ['rider', 'driver']) {
+    const name = 'flow_' + role;
+    const basic = await page(url);
+    const preferences = await page(url);
+    try {
+      await basic.goto(url);
+      await anonymous(basic);
+      await register(basic, name, role === 'driver');
+      await basic.waitForSelector('#appHeader #logout');
+      await preferences.goto(url);
+      await anonymous(preferences);
+      await login(preferences, name, password);
+      await preferences.waitForSelector('#appHeader #logout');
+      await verifyPersonalPages(url, role, basic, preferences, shot);
+      console.log('PASS 个人资料、偏好分区保存及失败重试', role);
+    } finally {
+      await Promise.all([basic.close(), preferences.close()]);
+    }
   }
 }
 
@@ -193,12 +217,18 @@ async function checkPersonal(url) {
       await p.selectOption('#gender', '不公开');
       await p.fill('#birthday', '2000-01-02');
       await p.click('#personalForm button');
-      await p.waitForSelector('#personalNote:not(:empty)');
+      await p
+        .locator('#personalNote')
+        .filter({ hasText: /^资料已保存$/ })
+        .waitFor();
       await p.click('#prefsJump');
       if (role === 'rider') await p.check('#wishes input[value=安静乘车]');
       else await p.check('#voiceAlert');
       await p.click('#preferenceForm button');
-      await p.waitForSelector('#prefNote:not(:empty)');
+      await p
+        .locator('#prefNote')
+        .filter({ hasText: /^偏好已保存$/ })
+        .waitFor();
       await p.reload();
       await p.waitForSelector('#preferenceForm button:enabled');
       assert.equal(await p.isChecked(role === 'rider' ? '#wishes input[value=安静乘车]' : '#voiceAlert'), true);
@@ -225,6 +255,8 @@ async function checkPersonal(url) {
       await p.waitForSelector('.medal');
       await p.click('#statsJump');
       await p.locator('#orb').click();
+      // 订单范围加载完毕时会重建快捷问题，等待最终按钮再点击。
+      await p.locator('#tang-xiaotian #scope').waitFor();
       await p.locator('#choices').getByText('我的出行报告').click();
       await p
         .locator('[data-response=true]')

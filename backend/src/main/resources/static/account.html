@@ -6,7 +6,7 @@
     <title>个人中心 - 行间</title>
     <link rel="stylesheet" href="/app.css?v=20261221b" />
     <link rel="stylesheet" href="/account.css?v=20261221b" />
-    <link rel="stylesheet" href="/personal.css" />
+    <link rel="stylesheet" href="/personal.css?v=settings2" />
     <link rel="stylesheet" href="/travel.css" />
   </head>
   <body>
@@ -178,7 +178,11 @@
             </article>
             <article id="preferences" hidden>
               <h2 id="prefHeading">出行偏好</h2>
-              <form id="preferenceForm">
+              <div class="settings-load" id="prefLoad" hidden>
+                <span role="status"></span
+                ><button class="secondary" id="prefRetry" type="button" hidden>重新加载</button>
+              </div>
+              <form id="preferenceForm" hidden>
                 <div id="riderOptions">
                   <label
                     >优先车型<select id="preferredCar"
@@ -188,15 +192,22 @@
                       ><option value="PREMIUM">舒适型</option></select
                     ></label
                   >
-                  <p class="hint">当地支持时自动选中。叫车时仍可更换车型。</p>
-                  <div class="choice-list" id="wishes"></div>
-                  <p class="hint">新订单接单后，仅本单司机能看到这些需求。请与司机确认能否满足。</p>
+                  <p class="hint">当地支持时优先选用，叫车时可以更换。</p>
+                  <fieldset>
+                    <legend>乘车需求 <small>可多选</small></legend>
+                    <div class="choice-list" id="wishes"></div>
+                    <p class="hint">接单后仅本单司机可见，能否满足请与司机确认。</p>
+                  </fieldset>
                 </div>
                 <div id="driverOptions" hidden>
-                  <div class="choice-list"
-                    ><label><input type="checkbox" id="voiceAlert" />新派单语音提醒</label>
-                    <label><input type="checkbox" id="soundAlert" />新派单提示音</label></div
-                  >
+                  <fieldset>
+                    <legend>新派单提醒</legend>
+                    <div class="choice-list">
+                      <label><input type="checkbox" id="voiceAlert" />语音播报</label>
+                      <label><input type="checkbox" id="soundAlert" />提示音</label>
+                    </div>
+                    <p class="hint">浏览器可能要求先点击工作台页面，才能播放提醒。</p>
+                  </fieldset>
                   <label
                     >工作台多笔订单排序<select id="orderSort"
                       ><option value="NEAR">上车点由近到远</option
@@ -204,7 +215,7 @@
                     ></label
                   >
                   <a href="/driver/cities">管理运营城市 →</a>
-                  <p class="hint">工作台收到新派单时播报提醒。浏览器可能要求先点击页面。不会改变派单范围。</p>
+                  <p class="hint">排序只影响工作台的显示顺序，不会改变派单范围。</p>
                 </div>
                 <label
                   >路线偏好<select id="routeMode"
@@ -213,7 +224,10 @@
                     ><option value="12">躲避拥堵</option></select
                   ></label
                 >
-                <button disabled>保存偏好</button> <span role="status" id="prefNote"></span>
+                <div class="settings-actions">
+                  <button type="submit" disabled>保存偏好</button>
+                  <span role="status" id="prefNote"></span>
+                </div>
               </form>
               <form id="preferredPayment" hidden>
                 <label
@@ -268,6 +282,10 @@
                 </div>
                 <button type="submit">保存昵称</button>
               </form>
+              <div class="settings-load" id="personalLoad" hidden>
+                <span role="status"></span
+                ><button class="secondary" id="personalRetry" type="button" hidden>重新加载</button>
+              </div>
               <form id="personalForm" hidden>
                 <label
                   >性别<select id="gender"
@@ -283,11 +301,21 @@
                     ><option value="">未设置</option></select
                   ></label
                 >
-                <label class="full-row"
-                  >个性签名<input id="signature" placeholder="写下此刻的心情" maxlength="50"
-                /></label>
-                <div class="full-row hint">以上资料选填，仅自己可见。常驻城市可用作叫车的默认城市。</div>
-                <div class="full-row"><button>保存资料</button> <span id="personalNote" role="status"></span></div>
+                <div class="full-row signature-field">
+                  <label for="signature">个性签名</label>
+                  <span id="signatureCount" aria-hidden="true"></span>
+                  <input
+                    id="signature"
+                    placeholder="写下此刻的心情"
+                    maxlength="50"
+                    aria-label="个性签名，最多 50 个字符"
+                  />
+                </div>
+                <div class="full-row hint">性别、出生日期、常驻城市和签名均为选填。常驻城市可用作叫车的默认城市。</div>
+                <div class="full-row settings-actions">
+                  <button type="submit">保存资料</button>
+                  <span id="personalNote" role="status"></span>
+                </div>
               </form>
               <div class="security-line"><span id="securitySummary"></span><a href="#phoneForm">管理手机号 →</a></div>
               <p id="centerError" role="alert"></p>
@@ -435,7 +463,7 @@
     <script src="/phone.js?v=20261221b"></script>
     <script src="/account-avatar.js?v=20261221b"></script>
     <script src="/travel.js"></script>
-    <script src="/personal.js"></script>
-    <script src="/account.js?v=20261226c"></script>
+    <script src="/personal.js?v=settings2"></script>
+    <script src="/account.js?v=settings2"></script>
   </body>
 </html>

@@ -105,8 +105,8 @@ function setupPersonal(user, identity) {
     get('orderSort').value = profile.order_sort || 'NEAR';
     get('routeMode').value = profile.route_mode || '0';
     for (const check of wishes) check.checked = (profile.wishes || '').split('、').includes(check.value);
-    get('personalForm').hidden = false;
-    get('preferenceForm').querySelector('button').disabled = false;
+    bindSettings(true);
+    bindSettings(false);
     if (driver) {
       const d = driverData;
       const desc = [d.plate_no, types[d.vehicle_type], d.color, d.brand, d.model].filter(Boolean).join('　');
@@ -150,55 +150,93 @@ function setupPersonal(user, identity) {
       })
       .catch(fail);
   }
-  const saveSettings = async (basic) => {
-    const form = basic ? 'personalForm' : 'preferenceForm';
-    if (!get(form).reportValidity()) return;
-    const data = {
-      ...(basic ? { nickname: value('nickname').trim() } : {}),
-      birthday: basic ? value('birthday') || null : day(profile.birthday) || null,
-      signature: basic ? value('signature').trim() : profile.signature || '',
-      gender: basic ? value('gender') : profile.gender || '',
-      homeCity: basic ? value('homeCity') : profile.home_city || '',
-      carType: basic ? profile.car_type || '' : value('preferredCar'),
-      wishes: basic
-        ? (profile.wishes || '').split('、').filter(Boolean)
-        : wishes.filter((w) => w.checked).map((w) => w.value),
-      voiceAlert: basic ? !!profile.voice_alert : get('voiceAlert').checked,
-      soundAlert: basic ? !!profile.sound_alert : get('soundAlert').checked,
-      routeMode: basic ? profile.route_mode || '0' : value('routeMode'),
-      orderSort: basic ? profile.order_sort || 'NEAR' : value('orderSort'),
+  // 每个表单单独记录已确认的值，只提交本页实际改动，避免覆盖其他窗口的更新。
+  function bindSettings(basic) {
+    const form = get(basic ? 'personalForm' : 'preferenceForm');
+    const status = get(basic ? 'personalNote' : 'prefNote');
+    const button = form.querySelector('button[type=submit]');
+    const snapshot = () => {
+      if (basic)
+        return {
+          nickname: value('nickname').trim(),
+          birthday: value('birthday') || null,
+          signature: value('signature').trim(),
+          gender: value('gender'),
+          homeCity: value('homeCity'),
+        };
+      const routeMode = value('routeMode');
+      if (rider)
+        return {
+          carType: value('preferredCar'),
+          wishes: wishes.filter((w) => w.checked).map((w) => w.value),
+          routeMode,
+        };
+      return {
+        voiceAlert: get('voiceAlert').checked,
+        soundAlert: get('soundAlert').checked,
+        orderSort: value('orderSort'),
+        routeMode,
+      };
     };
-    if (basic) {
-      const err = user.nickname || data.nickname ? fields.nickname(data.nickname, false, 12) : '';
-      if (err) {
-        note('nickname', err);
-        get('nickname').focus();
+    let saved = snapshot();
+    const changes = (draft) =>
+      Object.fromEntries(
+        Object.entries(draft).filter(([key, item]) => JSON.stringify(item) !== JSON.stringify(saved[key])),
+      );
+    function feedback(message, state = 'info') {
+      status.dataset.state = state;
+      status.textContent = message;
+    }
+    function edited() {
+      if (basic) text('signatureCount', value('signature').length + ' / 50');
+      if (!button.disabled) feedback(Object.keys(changes(snapshot())).length ? '有修改尚未保存' : '');
+    }
+    form.oninput = edited;
+    form.onsubmit = run(async () => {
+      const draft = snapshot();
+      if (basic) {
+        const error = fields.nickname(value('nickname'), !user.nickname);
+        if (error) {
+          note('nickname', error);
+          get('nickname').focus();
+          return;
+        }
+      }
+      const patch = changes(draft);
+      if (!Object.keys(patch).length) return feedback('没有需要保存的修改');
+      feedback('正在保存…');
+      try {
+        await api('/personal', 'PUT', { section: basic ? 'BASIC' : 'PREFERENCES', ...patch });
+      } catch (error) {
+        if (error.name === 'AbortError') return;
+        // 响应丢失时不能假定服务器仍是旧值。保留待核对字段，不自动重发。
+        if (!error.status || error.status >= 500) for (const key of Object.keys(patch)) delete saved[key];
+        if (basic && error.field === 'nickname' && snapshot().nickname === draft.nickname) {
+          note('nickname', error.message);
+          get('nickname').focus();
+        }
+        feedback(error.message + ' 当前填写内容已保留。', 'error');
         return;
       }
-    }
-    await api('/personal', 'PUT', data);
-    if (basic) {
-      user.nickname = data.nickname;
-      text('username', data.nickname || user.username);
-      note('nickname', '');
-      await ui.identity(user);
-    }
-    profile = {
-      ...profile,
-      ...data,
-      home_city: data.homeCity,
-      car_type: data.carType,
-      wishes: data.wishes.join('、'),
-      voice_alert: data.voiceAlert,
-      sound_alert: data.soundAlert,
-      route_mode: data.routeMode,
-      order_sort: data.orderSort,
-    };
-    text('motto', data.signature);
-    text(basic ? 'personalNote' : 'prefNote', basic ? '资料已保存' : '偏好已保存');
-  };
-  get('personalForm').onsubmit = run(() => saveSettings(true));
-  get('preferenceForm').onsubmit = run(() => saveSettings(false));
+      saved = draft;
+      if (basic) {
+        profile.home_city = draft.homeCity;
+        text('motto', draft.signature);
+        if (Object.hasOwn(patch, 'nickname')) {
+          user.nickname = draft.nickname;
+          get('nickname').required = !!user.nickname;
+          text('username', user.nickname || user.username);
+          if (snapshot().nickname === draft.nickname) note('nickname', '');
+          await ui.identity(user);
+        }
+      }
+      if (Object.keys(changes(snapshot())).length) feedback('上次修改已保存，当前还有未保存的内容');
+      else feedback(basic ? '资料已保存' : '偏好已保存', 'ok');
+    });
+    form.hidden = false;
+    button.disabled = false;
+    edited();
+  }
   get('sendMail').onclick = run(async () => {
     if (!get('emailAddress').reportValidity()) return;
     await api('/personal/email', 'POST', { email: value('emailAddress') });
@@ -449,7 +487,35 @@ function setupPersonal(user, identity) {
       text('paymentNote', '已同步到钱包');
     });
   }
-  api('/personal').then(showProfile).catch(fail);
+  let loading = false;
+  const loaders = [get('personalLoad'), get('prefLoad')];
+  function loadingState(failed) {
+    for (const panel of loaders) {
+      panel.hidden = admin;
+      panel.querySelector('span').textContent = failed ? '资料和偏好暂时无法加载，请检查网络。' : '正在加载资料和偏好…';
+      panel.querySelector('button').hidden = !failed;
+    }
+  }
+  async function loadSettings() {
+    if (loading || profile) return;
+    loading = true;
+    loadingState(false);
+    try {
+      const data = await api('/personal');
+      showProfile(data);
+      for (const panel of loaders) panel.hidden = true;
+      window.removeEventListener('ride:reconnected', loadSettings);
+    } catch (error) {
+      if (error.name === 'AbortError') return;
+      if (admin || profile) fail(error);
+      else loadingState(true);
+    } finally {
+      loading = false;
+    }
+  }
+  for (const panel of loaders) panel.querySelector('button').onclick = loadSettings;
+  window.addEventListener('ride:reconnected', loadSettings);
+  loadSettings();
   function drawStats(data) {
     const totals = data.totals,
       strip = get('summaryStrip'),

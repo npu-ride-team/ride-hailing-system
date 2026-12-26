@@ -70,7 +70,7 @@ async function setup() {
   nickname.value = user.nickname || '';
   const nicknameLimit = user.role === 'ADMIN' ? 20 : 12;
   nickname.placeholder = '1–' + nicknameLimit + ' 个字符，默认显示用户名';
-  const nicknameError = () => fields.nickname(nickname.value, false, nicknameLimit);
+  const nicknameError = () => fields.nickname(nickname.value, user.role !== 'ADMIN' && !user.nickname, nicknameLimit);
   const min = user.role === 'ADMIN' ? 12 : 8;
   get('passwordHint').textContent = min + '–72 个字符，不能全为空格，最多 72 字节';
   const current = get('currentPassword');
