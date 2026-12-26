@@ -236,13 +236,54 @@ class IdentityWorkflowTest extends CachedRouteTestSupport {
     }
 
     @Test
+    void invalidAvatarRollsBackIdentityCreationForLegacyAccount() throws Exception {
+        String passenger=token("legacy_avatar_profile","PASSENGER");
+        long id=auth.user(passenger).id();
+        // Registration creates an identity row; remove it to reproduce a legacy account.
+        assertEquals(1,db.update("DELETE FROM ride_identity WHERE user_id=?",id));
+        assertEquals(1,db.queryForObject("SELECT COUNT(*) FROM ride_users WHERE id=?",Integer.class,id));
+        assertEquals(0,db.queryForObject("SELECT COUNT(*) FROM ride_identity WHERE user_id=?",Integer.class,id));
+        long imagesBefore=db.queryForObject("SELECT COUNT(*) FROM ride_images WHERE owner_id=?",Long.class,id);
+        long messagesBefore=db.queryForObject("SELECT COUNT(*) FROM ride_messages WHERE recipient=?",Long.class,id);
+
+        request(passenger,put("/api/identity/avatar"),Map.of("image",image(128)),400);
+
+        assertEquals(0,db.queryForObject("SELECT COUNT(*) FROM ride_identity WHERE user_id=?",Integer.class,id));
+        assertEquals(imagesBefore,db.queryForObject("SELECT COUNT(*) FROM ride_images WHERE owner_id=?",Long.class,id));
+        assertEquals(messagesBefore,db.queryForObject("SELECT COUNT(*) FROM ride_messages WHERE recipient=?",Long.class,id));
+        assertEquals(id,request(passenger,get("/api/auth/me"),null,200).path("id").asLong());
+    }
+
+    @Test
     void avatarAndAdminFieldsValidated() throws Exception {
         String admin=token("contact_profile","ADMIN");
-        request(admin,put("/api/identity/avatar"), Map.of("image",image(128)),400);
-        request(admin,put("/api/identity/avatar"), Map.of("image",image(96)),200);
-        request(admin,put("/api/identity/admin-contact"),Map.of("name","测试管理员","email","not-an-email"),400);
-        request(admin,put("/api/identity/admin-contact"),Map.of("name","测试管理员","email","admin@example.test"),200);
-        assertEquals("测试管理员",request(admin,get("/api/identity"),null,200).get("name").asText());
+        String phone="10000000003";
+        request(admin,put("/api/identity/admin-contact"),Map.of("name","Initial Admin","email","initial@example.test"),200);
+        assertEquals(1,db.update("UPDATE ride_identity SET phone=? WHERE user_id=?",phone,auth.user(admin).id()));
+        var avatar=request(admin,put("/api/identity/avatar"),Map.of("image",image(96)),200);
+        String avatarId=avatar.path("avatarId").asText();
+        assertFalse(avatarId.isBlank());
+        assertEquals(mapper.valueToTree(Map.of("phone",phone,"name","Initial Admin","email","initial@example.test",
+                "avatarId",avatarId,"hasPassword",true)),avatar);
+
+        String name="\u6d4b\u8bd5\u7ba1\u7406\u5458";
+        JsonNode expected=mapper.valueToTree(Map.of("phone",phone,"name",name,"email","admin@example.test",
+                "avatarId",avatarId,"hasPassword",true));
+        assertEquals(expected,request(admin,put("/api/identity/admin-contact"),
+                Map.of("name","  "+name+"  ","email","admin@example.test"),200));
+        assertEquals(expected,request(admin,get("/api/identity"),null,200));
+
+        request(admin,put("/api/identity/admin-contact"),Map.of("name","Changed Admin","email","not-an-email"),400);
+        assertEquals(expected,request(admin,get("/api/identity"),null,200));
+        request(admin,put("/api/identity/admin-contact"),Map.of("name","1234","email","changed@example.test"),400);
+        assertEquals(expected,request(admin,get("/api/identity"),null,200));
+        request(admin,put("/api/identity/avatar"),Map.of("image",image(128)),400);
+        assertEquals(expected,request(admin,get("/api/identity"),null,200));
+
+        String passenger=token("contact_profile_passenger","PASSENGER");
+        var passengerProfile=request(passenger,get("/api/identity"),null,200);
+        request(passenger,put("/api/identity/admin-contact"),Map.of("name","Passenger Name","email","passenger@example.test"),403);
+        assertEquals(passengerProfile,request(passenger,get("/api/identity"),null,200));
         assertThrows(ApiError.Failure.class,()->auth.changePassword(auth.user(admin), PASSWORD, "justlettersabc","justlettersabc"));
     }
 }

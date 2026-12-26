@@ -22,8 +22,9 @@ public class WorkspaceController {
     private final AuthService auth;
     private final Inbox inbox;
     private final ServiceAreas areas;
-    public WorkspaceController(JdbcTemplate db,AuthService auth,Inbox inbox,ServiceAreas areas) {
-        this.db=db;this.auth=auth;this.inbox=inbox;this.areas=areas;
+    private final GuideService guideService;
+    public WorkspaceController(JdbcTemplate db,AuthService auth,Inbox inbox,ServiceAreas areas,GuideService guideService) {
+        this.db=db;this.auth=auth;this.inbox=inbox;this.areas=areas;this.guideService=guideService;
     }
 
     @GetMapping("/inbox")
@@ -44,36 +45,18 @@ public class WorkspaceController {
                          @RequestParam(defaultValue="") String q,@RequestParam(defaultValue="") String category,
                          @RequestParam(defaultValue="false") boolean faq,@RequestParam(defaultValue="0") int page) {
         boolean admin="ADMIN".equals(auth.user(a).role());
-        require(q.length()<=100 && category.length()<=32 && page>=0 && page<=100000,400,"请检查查询条件");
-        var where=admin?" WHERE 1=1 ":" WHERE published=TRUE ";
-        var categories=db.queryForList("SELECT DISTINCT category FROM ride_guides"+where+"ORDER BY category",String.class);
-        var items=db.queryForList("SELECT id,category,title,content,faq,published,revision,updated_at FROM ride_guides"+where+"""
-                AND (?='' OR category=?) AND (?=FALSE OR faq=TRUE)
-                AND (?='' OR LOCATE(?,title)>0 OR LOCATE(?,content)>0)
-                ORDER BY faq DESC,updated_at DESC,id DESC LIMIT 11 OFFSET ?
-                """,category,category,faq,q,q,q,page*10);
-        return Map.of("categories",categories,"items",items.subList(0,Math.min(10,items.size())),"more",items.size()>10);
+        return guideService.list(admin,q,category,faq,page);
     }
     @PostMapping("/guides")
     public Object saveGuide(@RequestHeader("Authorization") String a,@Valid @RequestBody Guide g) {
         var actor=auth.user(a);
         role(actor,"ADMIN");
-        if (g.id()==null)
-            db.update("INSERT INTO ride_guides(category,title,content,faq,published,editor) VALUES (?,?,?,?,?,?)",
-                    g.category().strip(),g.title().strip(),g.content().strip(),g.faq(),g.published(),actor.id());
-        else require(db.update("""
-                UPDATE ride_guides SET category=?,title=?,content=?,faq=?,published=?,editor=?,
-                revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND revision=?
-                """,g.category().strip(),g.title().strip(),g.content().strip(),g.faq(),g.published(),actor.id(),
-                g.id(),g.revision())==1,409,"指南已被修改，请刷新");
-        return Map.of("saved",true);
+        return guideService.save(actor.id(),g);
     }
     @DeleteMapping("/guides/{id}")
     public Object removeGuide(@RequestHeader("Authorization") String a,@PathVariable long id,@RequestParam int revision) {
         role(auth.user(a),"ADMIN");
-        require(db.update("DELETE FROM ride_guides WHERE id=? AND revision=? AND published=FALSE",id,revision)==1,
-                409,"请先下架指南，并确认版本最新");
-        return Map.of("deleted",true);
+        return guideService.delete(id,revision);
     }
 
     private long rider(String a) {

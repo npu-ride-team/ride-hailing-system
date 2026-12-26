@@ -273,6 +273,67 @@ class WorkspaceFlowTest {
         call(other,delete(path),null,404);
         call(rider,delete(path),null,200);
     }
+    @Test void guidePaginationPreservesPublishedItemsAndDraftCategoryVisibility() throws Exception {
+        var suffix=UUID.randomUUID().toString().substring(0,8);
+        var publishedCategory="guide-public-"+suffix;
+        var draftCategory="guide-draft-"+suffix;
+        for(int i=0;i<11;i++) {
+            call(admin,post("/api/guides"),Map.of("category",publishedCategory,"title","Paging guide "+i,
+                    "content","Published paging content","published",true,"faq",false),200);
+        }
+        call(admin,post("/api/guides"),Map.of("category",draftCategory,"title","Private draft",
+                "content","Draft content","published",false,"faq",false),200);
+
+        var first=call(rider,get("/api/guides").param("category",publishedCategory).param("page","0"),null,200);
+        var second=call(rider,get("/api/guides").param("category",publishedCategory).param("page","1"),null,200);
+        assertEquals(10,first.path("items").size());
+        assertTrue(first.path("more").asBoolean());
+        assertEquals(1,second.path("items").size());
+        assertFalse(second.path("more").asBoolean());
+        var ids=new HashSet<Long>();
+        for(var page:List.of(first,second)) {
+            assertEquals(3,page.size());
+            assertTrue(page.path("items").isArray());
+            assertTrue(page.path("categories").isArray());
+            assertTrue(page.path("more").isBoolean());
+            for(var item:page.path("items")) {
+                assertTrue(ids.add(item.path("id").asLong()));
+                assertEquals(publishedCategory,item.path("category").asText());
+                assertTrue(item.path("published").asBoolean());
+                assertEquals(1,item.path("revision").asInt());
+                assertTrue(item.path("updated_at").isTextual());
+                assertFalse(item.path("updated_at").asText().isBlank());
+            }
+        }
+        assertEquals(11,ids.size());
+        assertEquals(first.path("categories"),second.path("categories"));
+        var publishedCategories=new HashSet<String>();
+        first.path("categories").forEach(value->publishedCategories.add(value.asText()));
+        assertTrue(publishedCategories.contains(publishedCategory));
+        assertFalse(publishedCategories.contains(draftCategory));
+
+        var hidden=call(rider,get("/api/guides").param("category",draftCategory),null,200);
+        assertTrue(hidden.path("items").isEmpty());
+        assertFalse(hidden.path("more").asBoolean());
+        assertEquals(first.path("categories"),hidden.path("categories"));
+        var visible=call(admin,get("/api/guides").param("category",draftCategory),null,200);
+        assertEquals(1,visible.path("items").size());
+        assertEquals(draftCategory,visible.path("items").get(0).path("category").asText());
+        assertFalse(visible.path("items").get(0).path("published").asBoolean());
+        assertFalse(visible.path("more").asBoolean());
+        var allCategories=new HashSet<String>();
+        visible.path("categories").forEach(value->allCategories.add(value.asText()));
+        assertTrue(allCategories.contains(publishedCategory));
+        assertTrue(allCategories.contains(draftCategory));
+    }
+
+    @Test void guideQueriesRejectNegativePagesAndOversizedSearches() throws Exception {
+        for(var actor:List.of(rider,admin)) {
+            call(actor,get("/api/guides").param("page","-1"),null,400);
+            call(actor,get("/api/guides").param("q","q".repeat(101)),null,400);
+        }
+    }
+
     @Test void chatSnapshotReviewsAndPrivateNotifications() throws Exception {
         order(21,"ACCEPTED");
         journal.record(21,driver.id(),"accept","WAITING",null);
