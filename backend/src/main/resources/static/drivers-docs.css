@@ -1,0 +1,196 @@
+.application-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 16px 18px;
+  border-radius: 12px;
+  background: #f0f5f9;
+  color: #244d68;
+}
+.application-status:is([data-state='APPROVED'], [data-state='LEGACY']) {
+  background: #ebf7f2;
+  color: var(--green);
+}
+.application-status:is([data-state='ERROR'], [data-state='REJECTED'], [data-state='EXPIRED']) {
+  background: var(--tint);
+  color: var(--pressed);
+}
+#reviewState,
+#reviewNote {
+  margin: 0;
+  color: inherit;
+}
+#reviewNote {
+  flex: 1 1 220px;
+  overflow-wrap: anywhere;
+}
+#application {
+  margin-top: 16px;
+}
+#application :is(legend, h2) {
+  padding: 0;
+  margin: 0;
+}
+#documentFields .fields,
+#documentPhotos {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin: 14px 0 24px;
+}
+#documentFields label:has(input:is([name='licenceNumber'], [name='registrationNumber'])) {
+  grid-column: span 2;
+}
+#application .fields :is(input, select) {
+  margin: 0;
+}
+#application #documentFields h2,
+.photo-heading {
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+#application #documentFields h2 {
+  margin-bottom: 14px;
+}
+.photo-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+#photoProgress {
+  background: #edf3f7;
+  color: #224963;
+  border-radius: 20px;
+  font-weight: 600;
+  padding: 4px 12px;
+  font-variant-numeric: tabular-nums;
+}
+#photoProgress:empty,
+#missingPhotos:empty,
+.photo-status:empty,
+#submitStatus:empty {
+  display: none;
+}
+#application #documentPhotos {
+  grid-template-rows: auto auto;
+  grid-auto-flow: column;
+}
+.document-photo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 9px;
+  align-content: start;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 14px;
+  min-width: 0;
+  background: white;
+}
+#documentPhotos label {
+  color: var(--ink);
+  font-weight: 600;
+  grid-column: 1;
+}
+#documentPhotos a,
+#documentPhotos input,
+.photo-status {
+  grid-column: 1 / -1;
+}
+#documentPhotos a:not([href]) {
+  display: none;
+}
+#documentPhotos img {
+  height: 136px;
+  background: #f5f7f9;
+}
+#documentPhotos input {
+  padding: 4px 8px 4px 4px;
+  font-size: 13px;
+  overflow: hidden;
+  background: #f9fafb;
+  text-overflow: ellipsis;
+}
+#documentPhotos input::file-selector-button {
+  background: #e6edf3;
+  color: #274960;
+  border-radius: 6px;
+  border: none;
+  padding: 8px 12px;
+  margin-right: 10px;
+  cursor: pointer;
+}
+#documentPhotos button {
+  grid-area: 1 / 2;
+  padding: 4px 9px;
+  min-height: 32px;
+  font-size: 13px;
+}
+.photo-status {
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+.document-photo[data-state='ready'] {
+  border-color: #a0cebe;
+}
+.document-photo[data-state='ready'] .photo-status {
+  color: var(--green);
+}
+.document-photo[data-state='error'] {
+  border-color: #dc9e90;
+}
+.document-photo[data-state='error'] .photo-status {
+  color: var(--pressed);
+}
+#submitStatus:not(:empty) {
+  padding: 12px 16px;
+  background: var(--tint);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+#application[aria-busy='true'] #submitStatus {
+  background: #edf3f7;
+  color: #23465e;
+}
+#documentPhotos .document-photo:focus-within {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+#findPhoto {
+  margin-right: 6px;
+}
+#reviews p {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 880px) {
+  #documentFields .fields,
+  #application #documentPhotos {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-flow: row;
+    gap: 12px;
+  }
+  #documentFields label:has(input:is([name='licenceNumber'], [name='registrationNumber'])) {
+    grid-column: auto;
+  }
+  #documentFields label:has([name='realName']) {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 560px) {
+  #documentFields .fields:first-of-type,
+  #application #documentPhotos {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #application > button {
+    width: 100%;
+    margin-block: 4px;
+  }
+  #documentPhotos button {
+    min-height: 38px;
+  }
+}
