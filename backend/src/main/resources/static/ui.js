@@ -387,6 +387,20 @@ const ui = (() => {
       const blob = await response.blob();
       if (!current()) return;
       next = URL.createObjectURL(blob);
+      // 图片损坏或解码期间切换账号时，保留原图并释放尚未用到的链接。
+      try {
+        const preview = new Image();
+        preview.src = next;
+        await preview.decode();
+      } catch {
+        URL.revokeObjectURL(next);
+        if (!current()) return;
+        throw Error('无法读取头像');
+      }
+      if (!current()) {
+        URL.revokeObjectURL(next);
+        return;
+      }
     }
     for (const image of [get('navAvatar'), get('avatar')]) {
       if (!image) continue;

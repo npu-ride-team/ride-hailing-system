@@ -11,9 +11,11 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.security.GeneralSecurityException;
 import java.security.SecureRandom;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
 
 import javax.crypto.Cipher;
@@ -139,14 +141,32 @@ public class IdentityImages {
         }
     }
 
+    // The caller holds the user lock. Compare only the current avatar, never a retired image.
+    Optional<String> saveChangedAvatar(long userId, String image) {
+        byte[] bytes = jpeg(image, true);
+        var current = db.queryForList("""
+            SELECT x.photo FROM ride_identity i
+            JOIN ride_images x ON x.id=i.avatar_id AND x.owner_id=i.user_id AND x.purpose='avatar'
+            WHERE i.user_id=? FOR UPDATE
+            """, byte[].class, userId);
+        if (!current.isEmpty() && Arrays.equals(bytes, current.getFirst())) {
+            return Optional.empty();
+        }
+        return Optional.of(insert(userId, "avatar", bytes));
+    }
+
     String save(long userId, String purpose, String image) {
         boolean avatar = "avatar".equals(purpose);
         byte[] bytes = jpeg(image, avatar);
-        String id = UUID.randomUUID().toString();
         if (!avatar) {
             db.update("DELETE FROM ride_images WHERE owner_id=? AND purpose=?", userId, purpose);
             bytes = encrypt(userId, purpose, bytes);
         }
+        return insert(userId, purpose, bytes);
+    }
+
+    private String insert(long userId, String purpose, byte[] bytes) {
+        String id = UUID.randomUUID().toString();
         db.update("INSERT INTO ride_images(id,owner_id,purpose,photo) VALUES(?,?,?,?)", id, userId, purpose, bytes);
         return id;
     }
@@ -158,8 +178,10 @@ public class IdentityImages {
             require("avatar".equals(purpose) == avatar, 404, "图片不存在");
             if (avatar) {
                 if (viewer.id() != owner && !"ADMIN".equals(viewer.role())) {
-                    require(db.queryForList("SELECT user_id FROM ride_privacy WHERE user_id=? AND visible_avatar=FALSE",
-                        owner).isEmpty(), 404, "图片不存在");
+                    require(!db.queryForList("""
+                        SELECT i.user_id FROM ride_identity i LEFT JOIN ride_privacy p ON p.user_id=i.user_id
+                        WHERE i.user_id=? AND i.avatar_id=? AND COALESCE(p.visible_avatar,TRUE)=TRUE
+                        """, owner, id).isEmpty(), 404, "图片不存在");
                 }
                 return r.getBytes("photo");
             }

@@ -9,6 +9,7 @@ import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { chromium } from 'playwright-core';
 import { unifiedRide } from './unified-ride.mjs';
+import { verifyAvatarFlow } from './avatar-flow.mjs';
 import { teamRide } from './team-ride.mjs';
 import { contractFixture } from './map-contract.mjs';
 import { verifyPhoneFlow } from './phone-flow.mjs';
@@ -138,6 +139,7 @@ try {
     assert.equal(integrated, true, '缺少一体化前端');
   if (process.argv.includes('--personal-flow')) await checkPersonalFlow(url);
   else if (process.argv.includes('--personal')) await checkPersonal(url);
+  else if (process.argv.includes('--avatar-flow')) await verifyAvatarFlow({ page, url, register, anonymous, shot });
   else if (process.argv.includes('--phone-flow')) await verifyPhoneFlow({ page, url, register, anonymous, shot });
   else {
     if (!demo) await checkAccounts(url, integrated);

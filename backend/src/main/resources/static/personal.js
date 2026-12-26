@@ -47,14 +47,12 @@ function setupPersonal(user, identity) {
     text('centerError', error.message);
     ui.notice(error.message, true);
   };
-  let profile, driverData, privacy;
+  let profile, driverData, privacy, updateDriverPreview;
   text('securitySummary', (identity.hasPassword ? '已设置密码' : '未设密码') + '　' + get('currentPhone').textContent);
   get('copyId').onclick = run(async () => {
     await navigator.clipboard.writeText(String(user.id));
     ui.notice('用户编号已复制');
   });
-  get('customPhoto').onclick = () => get('avatarFile').click();
-  mountPortraits();
   const travel = setupTravel(user, identity, { node, row, action, run, fail, day, today, drawStats });
   setRole('placesJump', rider);
   for (const id of ['prefsJump', 'statsJump', 'emergencyJump', 'mailJump']) setRole(id, !admin);
@@ -130,7 +128,7 @@ function setupPersonal(user, identity) {
       }
       const preview = row(d.display_name || user.nickname || user.username, desc || '暂未绑定车辆');
       get('driverPreview').append(preview);
-      get('driverPreview').parentElement.addEventListener('toggle', () => {
+      updateDriverPreview = () => {
         preview.querySelector('strong').textContent = d.display_name || get('username').textContent;
         preview.querySelector('img')?.remove();
         if (privacy?.visibleAvatar && !get('avatar').hidden) {
@@ -140,7 +138,10 @@ function setupPersonal(user, identity) {
           image.style.borderRadius = '50%';
           preview.prepend(image);
         }
-      });
+      };
+      get('avatar').addEventListener('load', updateDriverPreview);
+      get('driverPreview').parentElement.addEventListener('toggle', updateDriverPreview);
+      updateDriverPreview();
     }
     text('mailStatus', profile.email ? '已绑定 ' + profile.email : '尚未绑定邮箱');
     api('/personal/email')
@@ -250,12 +251,14 @@ function setupPersonal(user, identity) {
   });
   get('privacyForm').onsubmit = run(async () => {
     privacy = await api('/personal/privacy', 'PUT', Object.fromEntries(privacyKeys.map((k) => [k, get(k).checked])));
+    updateDriverPreview?.();
     window.dispatchEvent(new CustomEvent('ride-privacy', { detail: privacy }));
     text('privacyNote', '设置已保存');
   });
   api('/personal/privacy')
     .then((p) => {
       privacy = p;
+      updateDriverPreview?.();
       for (const k of privacyKeys) get(k).checked = p[k];
       get('privacyForm').querySelector('button').disabled = false;
     })
@@ -630,39 +633,6 @@ function setupPersonal(user, identity) {
       if (!data.reviews.length) root.append(node('p', '暂未收到乘客评价'));
       for (const r of data.reviews)
         root.append(row(r.rating + ' 分　' + day(r.created_at), r.comment_text || '未填写评语'));
-    }
-  }
-  function mountPortraits() {
-    const library = get('portraits');
-    const palette = [
-      ['唐小天', '#f9dfba'],
-      ['青衫书生', '#c4e1d8'],
-      ['飞花仕女', '#f5d1c4'],
-      ['长安侠客', '#f1dba4'],
-    ];
-    palette.push(['踏青书生', '#abd4c7'], ['紫衣仕女', '#f5cedf'], ['青衣侠客', '#8cb5bf']);
-    for (const [i, [name, bg]] of palette.entries()) {
-      const button = action('', async () => {
-        if (!confirm('使用“' + name + '”作为你的头像？')) return;
-        await image.decode();
-        const canvas = document.createElement('canvas');
-        canvas.width = canvas.height = 384;
-        const ctx = canvas.getContext('2d');
-        ctx.fillStyle = bg;
-        ctx.fillRect(0, 0, 384, 384);
-        ctx.filter = image.style.filter || 'none';
-        ctx.drawImage(image, 0, 0, 384, 384);
-        await ui.refreshAvatar(await api('/identity/avatar', 'PUT', { image: canvas.toDataURL('image/jpeg', 0.94) }));
-        ui.notice('头像已更新');
-      });
-      const image = new Image();
-      image.alt = name;
-      button.title = name;
-      if (i > 3) image.style.filter = 'hue-rotate(' + [0, 0, 0, 0, 55, 285, 170][i] + 'deg)';
-      image.src = i ? '/portrait-' + (((i - 1) % 3) + 1) + '.svg' : '/tang/tang.png';
-      image.style.backgroundColor = bg;
-      button.append(image);
-      library.append(button);
     }
   }
 }

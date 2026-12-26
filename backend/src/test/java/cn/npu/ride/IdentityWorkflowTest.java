@@ -546,4 +546,72 @@ class IdentityWorkflowTest extends CachedRouteTestSupport {
         assertThrows(ApiError.Failure.class,
             () -> auth.changePassword(auth.user(admin), PASSWORD, "justlettersabc", "justlettersabc"));
     }
+
+    private String grayscaleAvatar(int value) throws Exception {
+        var photo = new BufferedImage(96, 96, BufferedImage.TYPE_BYTE_GRAY);
+        Arrays.fill(((java.awt.image.DataBufferByte)photo.getRaster().getDataBuffer()).getData(), (byte)value);
+        var stream = new ByteArrayOutputStream();
+        ImageIO.write(photo, "png", stream);
+        return "data:image/png;base64," + Base64.getEncoder().encodeToString(stream.toByteArray());
+    }
+
+    private void assertAvatar(String bearer, String path, byte[] expected) throws Exception {
+        var response = http.perform(get(path).header("Authorization", bearer)).andExpect(status().isOk()).andReturn()
+            .getResponse();
+        assertEquals("image/jpeg", response.getContentType());
+        assertEquals("no-store", response.getHeader("Cache-Control"));
+        assertTrue(Arrays.equals(expected, response.getContentAsByteArray()));
+    }
+
+    @Test
+    void repeatedAvatarUploadsOnlyNotifyOnceForTheSameNormalizedImage() throws Exception {
+        String owner = token("avatar_repeat", "PASSENGER");
+        long id = auth.user(owner).id();
+        String path = "/api/identity/avatar";
+        String black = image(96);
+        String grayscale = grayscaleAvatar(0);
+        assertNotEquals(black, grayscale);
+        var first = request(owner, put(path), Map.of("image", black), 200);
+        assertFalse(first.path("avatarId").asText().isBlank());
+        assertEquals(first, request(owner, put(path), Map.of("image", black), 200));
+        assertEquals(first, request(owner, put(path), Map.of("image", grayscale), 200));
+        assertEquals(first, request(owner, get("/api/identity"), null, 200));
+        assertEquals(1, db.queryForObject("SELECT COUNT(*) FROM ride_images WHERE owner_id=? AND purpose='avatar'",
+            Integer.class, id));
+        assertEquals(1, db.queryForObject("SELECT COUNT(*) FROM ride_messages WHERE recipient=? AND content='头像已更新'",
+            Integer.class, id));
+    }
+
+    @Test
+    void onlyOwnerAndAdminCanViewRetiredOrHiddenAvatars() throws Exception {
+        String owner = token("avatar_owner", "DRIVER");
+        String viewer = token("avatar_viewer", "PASSENGER");
+        String admin = token("avatar_reader", "ADMIN");
+        String path = "/api/identity/avatar";
+        String black = image(96);
+        String white = grayscaleAvatar(255);
+        byte[] original = IdentityImages.jpeg(black, true);
+        byte[] replacement = IdentityImages.jpeg(white, true);
+        String prior = path + "s/" + request(owner, put(path), Map.of("image", black), 200).get("avatarId").asText();
+        request(null, get(prior), null, 401);
+        assertAvatar(viewer, prior, original);
+        String current = path + "s/" + request(owner, put(path), Map.of("image", white), 200).get("avatarId").asText();
+        assertNotEquals(prior, current);
+        request(viewer, get(prior), null, 404);
+        assertAvatar(viewer, current, replacement);
+        request(owner, put("/api/personal/privacy"), Map.of("visibleAvatar", false), 200);
+        request(viewer, get(current), null, 404);
+        for (String reader : List.of(owner, admin)) {
+            assertAvatar(reader, prior, original);
+            assertAvatar(reader, current, replacement);
+        }
+        request(owner, put("/api/personal/privacy"), Map.of("visibleAvatar", true), 200);
+        assertAvatar(viewer, current, replacement);
+        request(viewer, get(prior), null, 404);
+        long ownerId = auth.user(owner).id();
+        assertEquals(2, db.queryForObject("SELECT COUNT(*) FROM ride_images WHERE owner_id=? AND purpose='avatar'",
+            Integer.class, ownerId));
+        assertEquals(2, db.queryForObject("SELECT COUNT(*) FROM ride_messages WHERE recipient=? AND content='头像已更新'",
+            Integer.class, ownerId));
+    }
 }
