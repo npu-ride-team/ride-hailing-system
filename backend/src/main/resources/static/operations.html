@@ -7,7 +7,7 @@
     <link rel="stylesheet" href="/app.css?v=20261221b" />
     <link rel="stylesheet" href="/desk.css?v=20261221b" />
     <link rel="stylesheet" href="/operations.css" />
-    <link rel="stylesheet" href="/analytics.css" />
+    <link rel="stylesheet" href="/analytics.css?v=supply5" />
   </head>
   <body>
     <header id="appHeader" hidden></header>
@@ -20,44 +20,77 @@
           ><a href="http://127.0.0.1:8085/lab.html" target="_blank" rel="noopener">隔离演示中心 ↗</a>
         </nav>
         <section id="map" hidden>
-          <div class="strip"
-            ><h1>区域供需</h1
-            ><div class="actions">
+          <div class="strip">
+            <h1>区域供需</h1>
+            <div class="actions">
               <select id="mapCity" aria-label="运营城市"></select>
-              <select id="mapLayer" aria-label="热力图图层"
-                ><option value="gap">供需差额</option
-                ><option value="waiting">等单需求</option
-                ><option value="idle">空闲运力</option
-                ><option value="busy">服务中车辆</option></select
-              >
-              <button id="projection">投屏模式</button><button id="mapReload">刷新</button></div
-            ></div
-          >
-          <div id="cityMetrics" class="screen-row"></div><div id="liveTime" role="status"></div>
+              <select id="mapLayer" aria-label="热力图图层">
+                <option value="gap">供需差额</option>
+                <option value="waiting">等单需求</option>
+                <option value="idle">空闲运力</option>
+                <option value="busy">服务中车辆</option>
+              </select>
+              <button id="projection" class="secondary">投屏模式</button>
+              <button id="mapReload">刷新</button>
+            </div>
+          </div>
+          <div id="cityMetrics"></div>
+          <div class="map-updates">
+            <span id="liveTime" role="status"></span>
+            <span id="boardStatus" role="status"></span>
+            <button type="button" id="warningCount" aria-controls="cityWarnings" hidden></button>
+          </div>
           <div class="geo-layout">
             <div class="geo-stage">
-              <div id="baseMap" hidden></div><div id="geoGrid"></div>
-              <div class="map-tools"
-                ><button id="centerMap" class="secondary">回到全城</button
-                ><button id="switchMap" class="secondary">网格视图</button></div
-              >
-              <div id="mapLegend"></div>
+              <div class="map-tools">
+                <b id="geoView">区域供需</b>
+                <button id="centerMap" class="secondary" hidden>回到全城</button>
+                <button id="switchMap" class="secondary" disabled>高德地图</button>
+              </div>
+              <div class="geo-surface">
+                <div id="baseMap" hidden></div>
+                <div id="geoGrid" role="group"></div>
+              </div>
+              <div class="geo-detail">
+                <div id="mapLegend" role="status"></div>
+                <button class="secondary" id="clearRegion" hidden>取消选中</button>
+              </div>
             </div>
-            <aside
-              ><h2>区域分布</h2><div id="geoTotals"></div><p id="regionHelp" class="muted"></p> <div id="hotspots"></div
-              ><a href="/admin/dispatch/monitor">查看派单监控 →</a></aside
-            >
+            <aside aria-label="区域分布">
+              <div class="geo-heading">
+                <h2>区域分布</h2>
+                <a href="/admin/dispatch/monitor">查看派单监控 →</a>
+              </div>
+              <div id="geoTotals"></div>
+              <p id="regionHelp" class="muted"></p>
+              <div id="hotspots"></div>
+            </aside>
           </div>
-          <div class="screen-row"
-            ><article><h2>订单动态</h2><div id="cityFeed"></div></article
-            ><article><h2>异常订单中心</h2><div id="cityWarnings"></div></article
-          ></div>
           <p id="geoNote" class="muted" role="status"></p>
-          <p class="muted"
-            >每格约 1
-            平方公里，位置为网格中心。差额为等待接单数减空闲司机数，未考虑车型和跨区接驾。仅统计选定城市范围内、最近 60
-            秒有有效定位的出车司机。</p
-          >
+          <div class="order-panels">
+            <section>
+              <h2 id="warningTitle" tabindex="-1">异常订单中心</h2>
+              <div id="cityWarnings" aria-labelledby="warningTitle"></div>
+            </section>
+            <section>
+              <h2>订单动态 <small>最近 8 笔</small></h2>
+              <div id="cityFeed"></div>
+            </section>
+          </div>
+          <details class="map-help">
+            <summary>查看统计说明</summary>
+            <p
+              >每格约 1 平方公里，北向上。供需差额为等待接单数减空闲司机数，未考虑车型和跨区接驾。只统计城市范围内最近
+              60 秒有有效定位的出车司机。</p
+            >
+            <p
+              >顶部指标按今日下单时间统计。已匹配占比包含匹配后取消的订单，已付金额统计状态为已支付的订单，未扣除退款。待支付只统计已发起收款的订单。</p
+            >
+            <p
+              >订单动态与预警包含跨日订单。预警按更新时间从早到晚展示，最多 30
+              条。订单更新时间为本机收到看板数据的时间。</p
+            >
+          </details>
         </section>
         <section id="report" hidden>
           <div class="strip"><h1>经营分析</h1><button id="exportReport" disabled>导出 CSV</button></div>
@@ -146,6 +179,7 @@
     </main>
     <script src="/ui.js?v=20261221b"></script>
     <script src="/desk.js?v=20261221b"></script>
-    <script src="/analytics.js"></script>
+    <script src="/supply-map.js?v=supply5"></script>
+    <script src="/analytics.js?v=supply5"></script>
     <script src="/operations.js?v=ops3"></script> </body
 ></html>
