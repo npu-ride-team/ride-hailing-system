@@ -49,6 +49,7 @@ public class JourneyController {
     public record Resolution(@NotNull @Pattern(regexp = "CLOSED|REJECTED|CORRECTED") String result,
         @NotBlank @Size(max = 600) String note,
         @DecimalMax("999999.99") @Digits(integer = 6, fraction = 2) BigDecimal amount,
+        @Pattern(regexp = "[0-9]{1,6}(?:\\.[0-9]{1,2})?", message = "原金额应为非负金额，最多两位小数") String expectedAmount,
         @Size(max = 72) String password) {
     }
 
@@ -94,7 +95,8 @@ public class JourneyController {
         if ("CORRECTED".equals(r.result())) {
             auth.verifyPassword(admin.id(), r.password());
         }
-        service.resolve(admin, id, caseId, r.result(), r.note(), r.amount());
+        BigDecimal expected = r.expectedAmount() == null ? null : new BigDecimal(r.expectedAmount());
+        service.resolve(admin, id, caseId, r.result(), r.note(), r.amount(), expected);
         return Map.of("resolved", true);
     }
 

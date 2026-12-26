@@ -37,7 +37,6 @@ desk.start(async (user) => {
     review: '评价服务',
     pay: '支付',
   };
-  const results = { OPEN: '待处理', CORRECTED: '已更正', CLOSED: '已回复', REJECTED: '已驳回' };
   const labels = { ...ui.roles, SYSTEM: '系统' };
   let order,
     after = 0,
@@ -59,27 +58,6 @@ desk.start(async (user) => {
   async function post(path, data) {
     await api(base + path, 'POST', data);
     location.reload();
-  }
-  function resolve(item) {
-    const f = byId('resolution').content.firstElementChild.cloneNode(true);
-    const { amount, result, password } = f.elements;
-    if (item.category === 'BILL' && ['FINISHED', 'PAYMENT_REQUESTED'].includes(order.status)) {
-      result.add(new Option('更正未支付账单', 'CORRECTED'));
-      result.onchange = () => {
-        password.value = '';
-        for (const input of [amount, password]) input.parentNode.hidden = input.disabled = result.value !== 'CORRECTED';
-      };
-    }
-    form(f, (data) => {
-      const action = data.amount
-        ? '将账单从 ' + money(order.amount) + ' 改为 ' + money(Number(data.amount))
-        : '处理工单 #' + item.id;
-      password.value = '';
-      if (!confirm('确认' + action + '？')) return;
-      if (data.amount) data.amount = Number(data.amount);
-      return post('/cases/' + item.id, data);
-    });
-    return f;
   }
   async function refreshLive() {
     if (document.hidden || reading) return;
@@ -196,29 +174,32 @@ desk.start(async (user) => {
       }
     };
   }
-  const calc = data.calculation;
-  if (calc)
-    summary.append(
-      el(
-        'p',
-        '规则 V' +
-          calc.ruleVersion +
-          '　' +
-          calc.distance +
-          ' 公里 / ' +
-          calc.minutes +
-          ' 分钟　起步 ' +
-          money(calc.base) +
-          ' + 里程 ' +
-          money(calc.mileage) +
-          ' + 时长 ' +
-          money(calc.time) +
-          ' = ' +
-          money(calc.total) +
-          (Number(calc.total) !== Number(order.amount) ? '　核对后应付 ' + money(order.amount) : ''),
-        'j-calc',
-      ),
-    );
+  function renderCalculation(calc, order) {
+    summary.querySelector('.j-calc')?.remove();
+    if (calc)
+      summary.append(
+        el(
+          'p',
+          '规则 V' +
+            calc.ruleVersion +
+            '　' +
+            calc.distance +
+            ' 公里 / ' +
+            calc.minutes +
+            ' 分钟　起步 ' +
+            money(calc.base) +
+            ' + 里程 ' +
+            money(calc.mileage) +
+            ' + 时长 ' +
+            money(calc.time) +
+            ' = ' +
+            money(calc.total) +
+            (Number(calc.total) !== Number(order.amount) ? '　核对后应付 ' + money(order.amount) : ''),
+          'j-calc',
+        ),
+      );
+  }
+  renderCalculation(data.calculation, order);
   if (data.cancellation.length)
     summary.append(el('p', '取消费用 ¥0.00　' + (data.cancellation[0].reason || '未填写原因'), 'j-cancel-note'));
   for (const p of data.parties) {
@@ -260,77 +241,41 @@ desk.start(async (user) => {
         post('/interrupt', { version: order.version, reason: f.reason }),
     );
   }
-  for (const [label, rows] of [
-    ['乘客评价', data.reviews],
-    ['司机评价', data.driverReviews || []],
-  ]) {
-    for (const r of rows) {
-      byId('reviewPanel').hidden = false;
-      byId('rating').append(el('strong', label + '　' + '★'.repeat(r.rating)), el('p', r.comment_text));
+  function renderEvents(events) {
+    const eventList = byId('events');
+    eventList.replaceChildren();
+    for (const event of events) {
+      const item = el('li');
+      item.append(el('time', date(event.created_at)), el('strong', actions[event.action] || event.action));
+      const actor = [labels[event.actor_role], event.actor_name].filter(Boolean).join(' ');
+      const transition = [states[event.previous_state], states[event.current_state]].filter(Boolean).join(' → ');
+      const detail = el('p', null, 'event-detail muted');
+      if (actor) detail.append(el('span', actor));
+      if (transition) detail.append(el('span', transition));
+      item.append(detail);
+      if (event.note) item.append(el('p', event.note, 'prose'));
+      eventList.append(item);
     }
+    byId('eventCount').textContent = events.length + ' 条记录';
   }
-  byId('review').hidden = true;
-  if (!admin && order.status === 'PAID' && !(user.role === 'PASSENGER' ? data.reviews : data.driverReviews)?.length) {
-    byId('reviewPanel').hidden = byId('review').hidden = false;
-    form(byId('review'), (f) => post('/review', { ...f, rating: Number(f.rating) }));
-  }
-  for (const item of data.cases) {
-    const row = el('section');
-    row.append(
-      el('strong', desk.cases[item.category] + ' #' + item.id + '　' + results[item.state]),
-      el('p', date(item.created_at) + '　' + item.note, 'prose'),
-    );
-    if (item.resolution) row.append(el('p', '回复　' + item.resolution, 'prose'));
-    if (item.revised_amount != null)
-      row.append(el('p', money(item.previous_amount) + ' → ' + money(item.revised_amount)));
-    if (admin && item.state === 'OPEN') row.append(resolve(item));
-    byId('cases').append(row, el('hr'));
-  }
-  const report = byId('report'),
-    reportPanel = byId('reportPanel');
-  let categories = 0;
-  for (const [key, title] of Object.entries(desk.cases)) {
-    if ((key === 'BILL' && !order.bill_id) || (key === 'INCIDENT' && !data.canChat)) continue;
-    report.elements.category.add(new Option(title, key));
-    categories++;
-  }
-  const canReport = !admin && order.status !== 'WAITING' && categories > 0;
-  reportPanel.hidden = !canReport;
-  byId('reportShortcut').hidden = !canReport;
-  if (canReport) {
-    const preferred = ['INCIDENT', 'COMPLAINT', 'BILL', 'APPEAL'].find((k) =>
-      report.elements.category.querySelector('option[value="' + k + '"]'),
-    );
-    if (preferred) report.elements.category.value = preferred;
-    form(report, (f) => post('/cases', f));
-    byId('reportShortcut').onclick = () => {
-      reportPanel.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      reportPanel.classList.remove('j-flash');
-      void reportPanel.offsetWidth;
-      reportPanel.classList.add('j-flash');
-      report.elements.note.focus({ preventScroll: true });
-    };
-  }
-  if (!data.cases.length) {
-    if (admin) byId('cases').append(el('p', '本单暂无问题或异常上报记录。', 'j-empty'));
-    else byId('casePanel').hidden = true;
-  }
+  renderEvents(data.events);
+  startJourneyAftercare({
+    user,
+    data,
+    base,
+    onUpdate(next) {
+      renderEvents(next.events);
+      meta.querySelector('.j-amount').textContent = (next.order.bill_id ? '账单 ' : '预估 ') + money(next.order.amount);
+      renderCalculation(next.calculation, next.order);
+      if (next.order.status !== order.status) {
+        byId('title').querySelector('.j-status').textContent = states[next.order.status] || next.order.status;
+        byId('workspace').dataset.status = next.order.status;
+        if (next.order.status !== 'IN_PROGRESS') byId('stopPanel').hidden = true;
+      }
+    },
+  });
   const panels = [...document.querySelectorAll('.j-panels > article')];
   document.querySelector('.j-split').classList.toggle('j-single', !panels.some((panel) => !panel.hidden));
-  const eventList = byId('events');
-  for (const event of data.events) {
-    const item = el('li');
-    item.append(el('time', date(event.created_at)), el('strong', actions[event.action] || event.action));
-    const actor = [labels[event.actor_role], event.actor_name].filter(Boolean).join(' ');
-    const transition = [states[event.previous_state], states[event.current_state]].filter(Boolean).join(' → ');
-    const detail = el('p', null, 'event-detail muted');
-    if (actor) detail.append(el('span', actor));
-    if (transition) detail.append(el('span', transition));
-    item.append(detail);
-    if (event.note) item.append(el('p', event.note, 'prose'));
-    eventList.append(item);
-  }
-  byId('eventCount').textContent = data.events.length + ' 条记录';
   if (data.canChat || order.status === 'IN_PROGRESS') {
     await refreshLive();
     setInterval(refreshLive, 5000);

@@ -1,3 +1,4 @@
+import { verifyAftercareRecovery } from './aftercare-flow.mjs';
 import assert from 'node:assert/strict';
 
 // 使用 browser-accounts 的内存库和分离的角色会话，避免将联调资料写入共享数据库。
@@ -128,21 +129,25 @@ export async function verifyDesk({ admin, rider, driver, url, shot }) {
 
 export async function verifyAftercare({ admin, rider, driver, url, shot, id }) {
   const path = url + '/journey.html?id=' + id;
-  await rider.goto(path);
-  await rider.selectOption('#review [name=rating]', '4');
-  await rider.fill('#review [name=comment]', '服务不错');
-  await rider.click('#review button');
-  await rider.getByText('服务不错').waitFor();
-  await rider.selectOption('#report [name=category]', 'COMPLAINT');
-  await rider.fill('#report [name=note]', '请核对上车点');
-  await rider.click('#report button');
-  await rider.locator('#cases').filter({ hasText: '待处理' }).waitFor();
-  await admin.goto(url + '/operations.html');
-  await admin.locator('#issues .entry').filter({ hasText: '请核对上车点' }).locator('a').click();
-  await admin.fill('#cases textarea', '已核对行程记录并回复');
-  admin.once('dialog', (dialog) => dialog.accept());
-  await admin.click('#cases button');
-  await admin.locator('#cases').filter({ hasText: '已核对行程记录并回复' }).waitFor();
+  if (process.argv.includes('--aftercare-recovery')) {
+    await verifyAftercareRecovery({ admin, rider, driver, url, shot, id });
+  } else {
+    await rider.goto(path);
+    await rider.selectOption('#review [name=rating]', '4');
+    await rider.fill('#review [name=comment]', '服务不错');
+    await rider.click('#review button');
+    await rider.getByText('服务不错').waitFor();
+    await rider.selectOption('#report [name=category]', 'COMPLAINT');
+    await rider.fill('#report [name=note]', '请核对上车点');
+    await rider.click('#report button');
+    await rider.locator('#cases').filter({ hasText: '待处理' }).waitFor();
+    await admin.goto(url + '/operations.html');
+    await admin.locator('#issues .entry').filter({ hasText: '请核对上车点' }).locator('a').click();
+    await admin.fill('#cases textarea', '已核对行程记录并回复');
+    admin.once('dialog', (dialog) => dialog.accept());
+    await admin.click('#cases button');
+    await admin.locator('#cases').filter({ hasText: '已核对行程记录并回复' }).waitFor();
+  }
   await shot(admin, '80-order-audit');
   if (process.argv.includes('--inbox-flow')) {
     // 通过真实行程创建带订单号的客服工单，检查客服消息不再跳转到行程页。

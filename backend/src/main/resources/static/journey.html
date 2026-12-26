@@ -7,6 +7,7 @@
     <link rel="stylesheet" href="/app.css?v=20261221b" />
     <link rel="stylesheet" href="/desk.css?v=20261226d" />
     <link rel="stylesheet" href="/journey.css?v=20261226d" />
+    <link rel="stylesheet" href="/journey-aftercare.css?v=aftercare13" />
   </head>
   <body>
     <header id="appHeader" hidden></header>
@@ -64,10 +65,15 @@
                 <button>按已发生行程结束计费</button>
               </form>
             </article>
+            <div id="aftercareFeedback" hidden>
+              <span id="aftercareStatus" role="status"></span>
+              <button id="aftercareCheck" type="button" hidden>核对结果</button>
+            </div>
             <article hidden id="reviewPanel">
               <h2>服务评价</h2>
               <div id="rating"></div>
               <form id="review">
+                <p class="j-panel-tip">每人每单只能评价一次，提交后对方可见。</p>
                 <label
                   >评分<select name="rating"
                     ><option value="5">5 星</option
@@ -77,25 +83,34 @@
                     ><option value="1">1 星</option></select
                   ></label
                 >
-                <label>感受与建议<textarea name="comment" maxlength="400"></textarea></label>
-                <button>提交评价</button>
+                <label
+                  >感受与建议<textarea
+                    name="comment"
+                    maxlength="400"
+                    placeholder="选填，可写下乘车感受或建议"
+                  ></textarea>
+                </label>
+                <button type="submit">提交评价</button>
               </form>
             </article>
             <article hidden id="reportPanel" class="j-report-card">
               <h2>异常上报</h2>
-              <p class="muted j-panel-tip"
-                >遇到车辆故障、司机失联、费用争议或服务问题，请在这里说明发生时间和经过，平台会核实处理。</p
-              >
+              <p class="muted j-panel-tip">选择问题类型，提交后可在下方查看平台回复。</p>
               <form id="report">
-                <label>问题类型<select name="category"></select></label>
+                <label>问题类型<select name="category" required aria-describedby="reportHint"></select></label>
+                <p id="reportHint" class="j-panel-tip" role="status"></p>
                 <!-- Keep the label's text boundary unchanged around its textarea. -->
                 <!-- prettier-ignore -->
                 <label>情况说明<textarea name="note" maxlength="600" required placeholder="请说明发生的时间和具体情况，便于平台核实"></textarea></label>
-                <button>提交异常上报</button>
+                <button type="submit">提交异常上报</button>
               </form>
             </article>
             <article id="casePanel">
               <h2>问题与处理记录</h2>
+              <div class="j-case-heading">
+                <span id="caseCount" class="j-count"></span>
+                <button id="reloadCases" type="button" class="secondary">刷新记录</button>
+              </div>
               <div id="cases"></div>
             </article>
           </div>
@@ -133,12 +148,13 @@
                 placeholder="更正账单前请再次验证"
             /></label>
             <label>处理意见<textarea name="note" required maxlength="600"></textarea></label>
-            <button>确认处理</button>
+            <button type="submit">确认处理</button>
           </form>
         </template>
       </section>
     </main>
     <script src="/ui.js?v=20261221b"></script>
     <script src="/desk.js?v=20261221b"></script>
-    <script src="/journey.js?v=20261226d"></script> </body
+    <script src="/journey-aftercare.js?v=aftercare13"></script>
+    <script src="/journey.js?v=aftercare13"></script> </body
 ></html>

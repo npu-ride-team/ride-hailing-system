@@ -1,0 +1,112 @@
+.journey #aftercareFeedback {
+  display: flex;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 12px 0;
+  padding: 12px 14px;
+  color: #155e4b;
+  background: #eaf6f1;
+  border-radius: 10px;
+  font-size: 14px;
+  line-height: 1.6;
+  scroll-margin-top: 112px;
+}
+.journey #aftercareFeedback[hidden],
+.journey #aftercareCheck[hidden] {
+  display: none;
+}
+.journey #aftercareFeedback.j-warning {
+  color: #8c371e;
+  background: #fff2e8;
+}
+.journey #aftercareStatus {
+  flex: 1 1 210px;
+  overflow-wrap: anywhere;
+}
+.journey #aftercareCheck {
+  flex: none;
+  min-height: 38px;
+}
+.journey .j-score,
+.journey .j-case-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+.journey #rating .j-score strong {
+  color: #af5b0c;
+  font-size: 17px;
+}
+.journey .j-score time,
+.journey #cases time {
+  color: #5e6c77;
+  font-size: 12px;
+}
+.journey .j-score time {
+  margin-left: auto;
+}
+.journey #rating p,
+.journey #cases .prose {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.journey #reportHint {
+  margin: -4px 0 0;
+  color: #744129;
+}
+.journey .j-case-heading {
+  justify-content: space-between;
+  margin: 0 0 8px;
+}
+.journey #casePanel > .j-case-heading {
+  margin-bottom: 14px;
+}
+.journey #casePanel #reloadCases {
+  font-size: 13px;
+  min-height: 36px;
+  padding: 6px 12px;
+}
+.journey #cases section {
+  border-radius: 12px;
+  padding: 14px;
+  background: #fcfbf9;
+  overflow-wrap: anywhere;
+}
+.journey .j-case-state {
+  font-size: 12px;
+  font-weight: 650;
+  padding: 3px 10px;
+  border-radius: 16px;
+  color: #096550;
+  background: #d9f1e7;
+}
+.journey .j-case-state[data-state='OPEN'] {
+  background: #fff0d9;
+  color: #8b4809;
+}
+.journey .j-case-state[data-state='REJECTED'] {
+  background: #ffe8df;
+  color: #903820;
+}
+.journey #cases .j-reply {
+  margin-top: 12px;
+  padding: 12px;
+  background: white;
+  border-left: 3px solid #d4dcd8;
+  border-radius: 0 8px 8px 0;
+  font-size: 13px;
+}
+.journey #cases .j-reply time {
+  display: block;
+  margin-top: 6px;
+}
+.journey #cases form,
+.journey #cases form label,
+.journey #cases form input,
+.journey #cases form select,
+.journey #cases form textarea {
+  min-width: 0;
+  max-width: 100%;
+}
