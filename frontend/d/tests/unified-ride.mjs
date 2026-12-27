@@ -209,9 +209,7 @@ export async function unifiedRide({
   assert.equal(await driver.locator('.route-error').count(), 0);
   await shot(rider, 'unified-passenger-track');
   await shot(driver, 'unified-driver-navigation');
-  const settlementReply = driver.waitForResponse(
-    (r) => new URL(r.url()).pathname === '/api/orders/' + id && r.ok(),
-  );
+  const settlementReply = driver.waitForResponse((r) => new URL(r.url()).pathname === '/api/orders/' + id && r.ok());
   if (manualTrip) await driver.click('#driver-primary');
   else await button(driver, '到达目的地').click();
   await at(driver, '/driver/workbench');
