@@ -8,6 +8,7 @@ import { createInterface } from 'node:readline';
 import { chromium } from 'playwright-core';
 import { contractFixture } from './map-contract.mjs';
 import { planRoute } from './unified-amap.mjs';
+import { answerDialog } from './ride-demo.mjs';
 import { waitForReady } from './backend-ready.mjs';
 
 if (!process.argv.includes('--map-contract')) throw Error('请指定 --map-contract 以隔离地图调用');
@@ -235,7 +236,28 @@ try {
   await rider.reload();
   await rider.waitForSelector('#cancel-trip:enabled');
   assert.equal(creates, 1);
-  await rider.click('#cancel-trip');
+  // 取消订单先弹原生确认：拒绝后订单保留且不提交撤销，确认后才隐藏。
+  const isCancel = (source) => /^\/api\/orders\/[1-9]\d*\/cancel$/.test(new URL(source.url()).pathname);
+  const cancels = [];
+  const recordCancel = (request) => {
+    if (isCancel(request) && request.method() !== 'GET') cancels.push(request.url());
+  };
+  rider.on('request', recordCancel);
+  try {
+    const cancelDialog = /^确认取消订单 #[1-9]\d*？取消后无法恢复。$/;
+    await Promise.all([answerDialog(rider, cancelDialog, false), rider.click('#cancel-trip')]);
+    assert.equal(cancels.length, 0, '拒绝取消确认不得提交撤销请求');
+    await rider.waitForSelector('#cancel-trip:enabled');
+    const [cancelResponse] = await Promise.all([
+      rider.waitForResponse((response) => isCancel(response) && response.ok()),
+      answerDialog(rider, cancelDialog, true),
+      rider.click('#cancel-trip'),
+    ]);
+    assert.equal(cancelResponse.status(), 200);
+    assert.equal(cancels.length, 1, '一次确认只提交一次撤销请求');
+  } finally {
+    rider.off('request', recordCancel);
+  }
   await rider.waitForSelector('#cancel-trip', { state: 'hidden' });
   await rider.goto(origin + '/finance.html');
   await rider.locator('#balance').filter({ hasText: '¥6.25' }).waitFor();

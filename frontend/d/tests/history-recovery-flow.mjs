@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { answerDialog } from './ride-demo.mjs';
 
 const path = '/api/order-history';
 const id = '9816';
@@ -129,6 +130,7 @@ export async function verifyHistoryRecoveryFlow({ page, url, register, shot }) {
     const facts = p.locator('#historyFacts');
     const confirm = p.locator('#confirmHistoryCancel');
     const input = p.locator('#historyReason');
+    const cancelDialog = /^确认取消订单 #\d+？取消后无法恢复。$/;
     const flush = () => p.evaluate(() => fetch('/api/ui/manifest').then((r) => r.json()));
     await row(previousId).waitFor();
     await row(previousId).click();
@@ -166,7 +168,11 @@ export async function verifyHistoryRecoveryFlow({ page, url, register, shot }) {
     await p.locator('#detailStatus', { hasText: '等待接单' }).waitFor();
     await p.click('#historyCancel summary');
     await input.fill(reason);
-    await Promise.all([p.waitForRequest((request) => new URL(request.url()).pathname === cancel), confirm.click()]);
+    await Promise.all([
+      p.waitForRequest((request) => new URL(request.url()).pathname === cancel),
+      answerDialog(p, cancelDialog, true),
+      confirm.click(),
+    ]);
     assert.ok(await confirm.isDisabled());
     const submit = () => p.locator('#historyCancelForm').evaluate((form) => form.requestSubmit());
     await submit();
@@ -185,7 +191,7 @@ export async function verifyHistoryRecoveryFlow({ page, url, register, shot }) {
     assert.ok(await p.locator('#historyCancel[open]').isVisible());
     assert.equal(await input.inputValue(), reason);
     assert.ok(await confirm.isEnabled());
-    await confirm.click();
+    await Promise.all([answerDialog(p, cancelDialog, true), confirm.click()]);
     await p.locator('#detailStatus', { hasText: '已取消' }).waitFor();
     await p.locator('#historyList [data-state=CANCELLED]', { hasText: '未收费' }).waitFor();
     assert.equal(writes.length, 2);

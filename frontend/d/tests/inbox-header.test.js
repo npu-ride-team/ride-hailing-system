@@ -13,9 +13,20 @@ const change = () => window.dispatchEvent(new Event('inbox-change'));
 const snapshots = [];
 const snapshot = (e) => snapshots.push(e.detail);
 
-async function open(path = '/history.html', privacy = Promise.resolve({ banners: true })) {
+async function open(path = '/history.html', privacy = Promise.resolve({ banners: true }), options = {}) {
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
   history.replaceState(null, '', path);
+  const parsed = new URL(path, 'http://localhost');
+  const where = {
+    origin: parsed.origin,
+    pathname: parsed.pathname,
+    search: parsed.search,
+    hash: parsed.hash || '',
+    assign: vi.fn(),
+    replace: vi.fn(),
+    reload: vi.fn(),
+  };
+  vi.stubGlobal('location', where);
   document.body.innerHTML = '<header id="appHeader" hidden></header><main id="workspace" hidden></main>';
   sessionStorage.setItem('ride.token', 'test');
   window.addEventListener('inbox-snapshot', snapshot);
@@ -26,7 +37,15 @@ async function open(path = '/history.html', privacy = Promise.resolve({ banners:
     },
   );
   const pending = [];
-  vi.stubGlobal('fetch', async (url) => {
+  const writes = [];
+  vi.stubGlobal('fetch', async (url, request = {}) => {
+    if ((request.method || 'GET') === 'POST') {
+      writes.push([url, request.method]);
+      const reply = options.read ? options.read(url, writes.length) : { count: 1 };
+      if (reply instanceof Error) throw reply;
+      if (reply?.then) return reply;
+      return Response.json(reply);
+    }
     if (url === '/api/ui/manifest') return Response.json({ integrated: true });
     if (url === '/api/personal/privacy') return Response.json(await privacy);
     if (url !== '/api/inbox?unread=true&size=1') throw Error('未预期的接口 ' + url);
@@ -42,6 +61,21 @@ async function open(path = '/history.html', privacy = Promise.resolve({ banners:
   window.rideMailTarget = vi.fn(window.rideMailTarget);
   await ui.identity({ role: 'PASSENGER', username: 'rider', id: 42 }, {});
   await flushPromises();
+  pending.where = where;
+  pending.writes = writes;
+  pending.ui = ui;
+  return pending;
+}
+
+// Show a new payment reminder banner on a non-inbox page: first poll sets the baseline, second finds a newer message.
+async function showBanner(options = {}) {
+  const pending = await open('/history.html', Promise.resolve({ banners: true }), options);
+  await pending.shift()(2, 30, '订单');
+  change();
+  await pending.shift()(1, 31, '支付提醒');
+  expect(banner()).not.toBeNull();
+  expect(banner().getAttribute('href')).toBe('/finance.html?orderId=21');
+  expect(pending.writes).toHaveLength(0);
   return pending;
 }
 
@@ -131,4 +165,75 @@ test('偏好读取延迟不阻塞角标，用户已关闭通知时旧偏好不�
   expect(banner()).not.toBeNull();
   window.dispatchEvent(new CustomEvent('ride-privacy', { detail: { banners: false } }));
   expect(banner()).toBeNull();
+});
+
+test('展示横幅与点消息入口不写已读，点横幅只对该条 through=false 一次并刷新角标', async () => {
+  const pending = await showBanner();
+  const before = snapshots.length;
+  // 展示横幅和轮询没有写请求，也未导航。
+  expect(pending.writes).toHaveLength(0);
+  expect(pending.where.assign).not.toHaveBeenCalled();
+  // 点顶部消息入口只进入消息中心，不标记任何消息。
+  badge().click();
+  await flushPromises();
+  expect(pending.writes).toHaveLength(0);
+  expect(pending.where.assign).not.toHaveBeenCalled();
+  expect(snapshots).toHaveLength(before);
+  expect(pending).toHaveLength(0);
+
+  const bannerEl = banner();
+  expect(bannerEl.textContent).toContain('测试消息 31');
+  bannerEl.click();
+  await flushPromises();
+  expect(pending.writes).toEqual([['/api/inbox/31/read?through=false', 'POST']]);
+  expect(pending.where.assign).toHaveBeenCalledOnce();
+  expect(pending.where.assign.mock.calls[0][0]).toBe('/finance.html?orderId=21');
+  // 成功后派发 inbx-change 促成一次未读补查；补查落定前角标仍是旧值。
+  expect(pending).toHaveLength(1);
+  expect(badge().textContent).toBe('消息1');
+  await pending.shift()(0);
+  expect(badge().textContent).toBe('消息');
+  expect(badge().getAttribute('aria-label')).toBe('消息');
+  expect(snapshots.at(-1)).toEqual({ unread: 0, latestId: 0 });
+});
+
+test('横幅写已读在途时重复点击被忽略，成功后同横幅再点只导航不重发', async () => {
+  const gate = Promise.withResolvers();
+  const pending = await showBanner({ read: () => gate.promise });
+  const bannerEl = banner();
+  bannerEl.click();
+  bannerEl.click();
+  await flushPromises();
+  expect(pending.writes).toHaveLength(1);
+  expect(pending.writes[0]).toEqual(['/api/inbox/31/read?through=false', 'POST']);
+  expect(pending.where.assign).not.toHaveBeenCalled();
+  gate.resolve(Response.json({ count: 1 }));
+  await flushPromises();
+  expect(pending.where.assign).toHaveBeenCalledOnce();
+  expect(pending.where.assign.mock.calls[0][0]).toBe('/finance.html?orderId=21');
+  expect(pending.writes).toHaveLength(1);
+  expect(pending).toHaveLength(1);
+  // 成功后同一横幅仍在页上时再点：只导航，不再写已读。
+  bannerEl.click();
+  await flushPromises();
+  expect(pending.where.assign).toHaveBeenCalledTimes(2);
+  expect(pending.writes).toHaveLength(1);
+  await pending.shift()(0);
+});
+
+test('横幅写已读失败不派发角标补查也不改角标，但仍按原目标导航', async () => {
+  const pending = await showBanner({ read: () => Error('请求超时') });
+  const beforeBadge = badge().textContent;
+  const beforeLabels = badge().getAttribute('aria-label');
+  const beforeSnapshots = snapshots.length;
+  banner().click();
+  await flushPromises();
+  expect(pending.writes).toEqual([['/api/inbox/31/read?through=false', 'POST']]);
+  expect(pending).toHaveLength(0);
+  expect(badge().textContent).toBe(beforeBadge);
+  expect(badge().getAttribute('aria-label')).toBe(beforeLabels);
+  expect(snapshots).toHaveLength(beforeSnapshots);
+  expect(pending.where.assign).toHaveBeenCalledOnce();
+  expect(pending.where.assign.mock.calls[0][0]).toBe('/finance.html?orderId=21');
+  expect(banner()).not.toBeNull();
 });

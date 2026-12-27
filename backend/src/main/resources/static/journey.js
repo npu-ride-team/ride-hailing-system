@@ -81,6 +81,7 @@ desk.start(async (user) => {
   );
   summary.append(route, meta);
   let updateShare;
+  let clearShareCard = () => {};
   if (!admin && ['WAITING', 'ACCEPTED', 'PICKING_UP', 'ARRIVED', 'IN_PROGRESS'].includes(order.status)) {
     const share = el('details'),
       intro = el('summary', '分享行程与紧急联系');
@@ -102,6 +103,7 @@ desk.start(async (user) => {
     const preview = el('pre', summaryText());
     updateShare = () => {
       preview.textContent = summaryText();
+      clearShareCard();
       for (const sms of share.querySelectorAll('a[href^="sms:"]'))
         sms.href = sms.href.split('?')[0] + '?body=' + encodeURIComponent(preview.textContent);
     };
@@ -122,6 +124,120 @@ desk.start(async (user) => {
       }
     };
     share.append(preview, button);
+    // The safety image is generated locally and contains only whitelisted summary fields.
+    let cardImage = null;
+    let imageEpoch = 0;
+    let imageBusy = false;
+    const cardBox = el('div', null, 'j-card-share');
+    const cardTitle = el('h3', '安全分享图');
+    const cardTip = el(
+      'p',
+      '在本机生成的静态安全图只含城市、当前状态和生成时间，不含姓名、地点、车牌、订单号或链接，也不是实时位置。',
+      'muted',
+    );
+    const cardGenerate = el('button', '生成安全分享图', 'secondary');
+    cardGenerate.type = 'button';
+    cardGenerate.id = 'shareCardGenerate';
+    const cardPreview = el('figure');
+    cardPreview.id = 'shareCardPreview';
+    cardPreview.hidden = true;
+    const cardImg = el('img');
+    cardImg.id = 'shareCardImage';
+    cardImg.alt = '安全分享卡片预览';
+    cardPreview.append(cardImg);
+    const cardSave = el('button', '保存图片', 'secondary');
+    cardSave.type = 'button';
+    cardSave.id = 'shareCardSave';
+    cardSave.hidden = true;
+    const cardShareFile = el('button', '分享图片');
+    cardShareFile.type = 'button';
+    cardShareFile.id = 'shareCardShareFile';
+    cardShareFile.hidden = true;
+    const cardStatus = el('p', '', 'j-card-status');
+    cardStatus.setAttribute('role', 'status');
+    const cardActions = el('div', null, 'j-card-actions');
+    cardActions.append(cardSave, cardShareFile);
+    cardBox.append(cardTitle, cardTip, cardGenerate, cardPreview, cardActions, cardStatus);
+    function clearCard() {
+      ++imageEpoch;
+      imageBusy = false;
+      if (cardImage?.url) URL.revokeObjectURL?.(cardImage.url);
+      cardImage = null;
+      cardImg.removeAttribute('src');
+      cardPreview.hidden = true;
+      cardSave.hidden = true;
+      cardShareFile.hidden = true;
+      cardStatus.textContent = '';
+      cardGenerate.disabled = false;
+      cardGenerate.textContent = '生成安全分享图';
+    }
+    clearShareCard = clearCard;
+    cardGenerate.onclick = async () => {
+      if (imageBusy) return;
+      const ticket = ++imageEpoch;
+      imageBusy = true;
+      if (cardImage?.url) URL.revokeObjectURL?.(cardImage.url);
+      cardImage = null;
+      cardImg.removeAttribute('src');
+      cardPreview.hidden = true;
+      cardSave.hidden = true;
+      cardShareFile.hidden = true;
+      cardGenerate.disabled = true;
+      cardGenerate.textContent = '正在生成…';
+      cardStatus.textContent = '正在本地生成安全分享图…';
+      try {
+        const cards = window.TripCard;
+        if (!cards) throw Error('图片模块未加载');
+        const card = await cards.safety(order, {
+          generatedAt: new Date().toLocaleString('zh-CN', { hour12: false, timeZone: 'Asia/Shanghai' }),
+          stateText: states[order.status] || order.status,
+        });
+        if (ticket !== imageEpoch) return;
+        const url = URL.createObjectURL(card.blob);
+        cardImage = { url, card };
+        cardImg.src = url;
+        cardPreview.hidden = false;
+        cardSave.hidden = false;
+        cardShareFile.hidden = !card.canShareFile;
+        cardStatus.textContent = '已生成静态安全分享图，仅含城市、当前状态和生成时间。';
+      } catch {
+        if (ticket !== imageEpoch) return;
+        cardImage = null;
+        cardImg.removeAttribute('src');
+        cardPreview.hidden = true;
+        cardSave.hidden = true;
+        cardShareFile.hidden = true;
+        cardStatus.textContent = '安全分享图暂时无法生成，仍可使用上方文字摘要、电话和短信。';
+      } finally {
+        if (ticket === imageEpoch) {
+          imageBusy = false;
+          cardGenerate.disabled = false;
+          cardGenerate.textContent = cardImage ? '重新生成安全分享图' : '生成安全分享图';
+        }
+      }
+    };
+    cardSave.onclick = () => {
+      if (!cardImage) return;
+      try {
+        window.TripCard.save(cardImage.card);
+        cardStatus.textContent = '已开始保存安全分享图';
+      } catch {
+        cardStatus.textContent = '保存失败，可长按或右键预览图保存。';
+      }
+    };
+    cardShareFile.onclick = async () => {
+      if (!cardImage || typeof navigator.share !== 'function') return;
+      const ticket = imageEpoch;
+      const card = cardImage.card;
+      try {
+        await navigator.share({ files: [card.file], title: '行间出行安全分享卡' });
+      } catch (e) {
+        if (ticket !== imageEpoch || e.name === 'AbortError') return;
+        cardStatus.textContent = '分享图片不可用，可保存图片或使用上方文字摘要。';
+      }
+    };
+    share.append(cardBox);
+    window.addEventListener('pagehide', clearCard);
     summary.append(share);
     share.ontoggle = async () => {
       if (!share.open || share.dataset.loaded) return;
@@ -265,10 +381,12 @@ desk.start(async (user) => {
       canChat: data.canChat,
       onClosed: endContact,
       onState(next) {
+        if (order.status === next) return;
         order.status = next;
         if (!['ACCEPTED', 'PICKING_UP', 'ARRIVED'].includes(next)) historyLink.textContent = '查看订单 →';
         if (['FINISHED', 'CANCELLED', 'PAYMENT_REQUESTED', 'PAID'].includes(next)) {
           if (admin) intervention?.ended();
+          clearShareCard();
           summary.querySelector('details')?.remove();
         } else updateShare?.();
       },
@@ -276,4 +394,9 @@ desk.start(async (user) => {
   }
   const panels = [...document.querySelectorAll('.j-panels > article')];
   document.querySelector('.j-split').classList.toggle('j-single', !panels.some((panel) => !panel.hidden));
+  for (const panelId of ['chatPanel', 'reportPanel']) {
+    if (location.hash !== '#' + panelId) continue;
+    const panel = byId(panelId);
+    if (!panel.hidden) panel.scrollIntoView?.({ block: 'start' });
+  }
 });

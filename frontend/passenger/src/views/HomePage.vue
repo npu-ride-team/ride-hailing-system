@@ -22,6 +22,10 @@ import LiveFare from './LiveFare.vue';
 import FareChoices from './FareChoices.vue';
 import type { SavedPlace } from '../useBooking';
 import TrackDiagram from './TrackDiagram.vue';
+import DriverCard from './DriverCard.vue';
+import RoutePreferences from './RoutePreferences.vue';
+import SafetyCard from './SafetyCard.vue';
+import PlacePreview from './PlacePreview.vue';
 
 const router = useRouter();
 const integrated = import.meta.env.BASE_URL === '/passenger/';
@@ -50,9 +54,18 @@ const {
   sheetVisible,
   resetMap,
   routeMode,
+  previewPlace,
+  previewEntrances,
+  previewLoading,
+  previewHint,
   relocate,
   openSearch,
   search,
+  composeStart,
+  composeEnd,
+  submitSearch,
+  selectPlace,
+  closePreview,
   pick,
   swapStops,
   planRoute,
@@ -116,7 +129,7 @@ watch(
       void router.replace('/track/' + current.value.id);
       return;
     }
-    const due = unpaid.value.find(canPay);
+    const due = unpaid.value.find((o) => canPay(o) && !awaitingResult(o));
     if (due) location.replace('/finance.html?orderId=' + due.id);
   },
   { immediate: true, flush: 'sync' },
@@ -130,6 +143,18 @@ const nearby = computed(() =>
     (c) => hasOrigin.value && Math.hypot((c.lng - center.value[0]) * 92, (c.lat - center.value[1]) * 111) < 5,
   ),
 );
+function chooseRoute(mode: string) {
+  if (busy.value || routing.value || mode === routeMode.value) return;
+  routeMode.value = mode;
+  // planRoute clears the old route synchronously, which invalidates quotes.
+  void planRoute();
+}
+function confirmCancel() {
+  const order = current.value;
+  if (busy.value || !order || !canCancel(order.status)) return;
+  if (!window.confirm('确认取消订单 #' + order.id + '？取消后无法恢复。')) return;
+  void orderAction('cancel');
+}
 async function safety(action: string) {
   const id = current.value?.id;
   if (!id) return;
@@ -187,7 +212,7 @@ watch([passenger, busy, city, current], async () => {
   const query = requested;
   requested = undefined;
   history.replaceState(null, '', location.pathname);
-  await openSearch(false);
+  await openSearch(false, false, cityName.value);
   keyword.value = query;
   await search(cityName.value);
 });
@@ -442,6 +467,7 @@ watch(due, (value, prior) => {
             <b>{{ tripStates[current.status] }}</b>
             <a :href="historyUrl(current.id)">订单 #{{ current.id }}</a>
           </div>
+          <DriverCard v-if="current.driver_id" :order="current" />
           <RhStops class="trip-stops">
             <template #origin>
               <span class="stop-text">
@@ -473,14 +499,6 @@ watch(due, (value, prior) => {
               <dt>预估</dt>
               <dd>{{ money(current.amount) }}</dd>
             </div>
-            <div v-if="current.driver_id">
-              <dt>司机</dt>
-              <dd
-                >{{ current.driver_display || '司机 #' + current.driver_id
-                }}<span v-if="current.plate_no"> {{ current.plate_no }}</span
-                ><span v-if="current.vehicle_info"> {{ current.vehicle_info }}</span></dd
-              >
-            </div>
           </dl>
           <p v-if="current.status === 'WAITING' && dispatchHint">{{ dispatchHint }}</p>
           <div v-if="pin" class="extra"
@@ -493,12 +511,19 @@ watch(due, (value, prior) => {
             <button @click="safety('share?revoke=false')">生成新链接</button>
             <button @click="safety('share?revoke=true')">撤销分享</button>
             <input v-if="shareLink" readonly :value="shareLink" @click="($event.target as HTMLInputElement).select()" />
-            <p>{{ extraHint }}</p
-            ><a href="/account.html#emergency">紧急联系人</a>
+            <p>{{ extraHint }}</p>
+            <SafetyCard :order="current" />
+            <a href="/account.html#emergency">紧急联系人</a>
           </details>
           <p v-if="pickupEstimate">{{ pickupEstimate }}</p>
           <LiveFare v-if="current.status === 'IN_PROGRESS'" :id="current.id" />
-          <a v-if="current.driver_id" :href="'/journey.html?id=' + current.id">司机资料与联系 / 上报异常 →</a>
+          <a
+            v-if="current.driver_id"
+            id="report-trip"
+            class="report-link"
+            :href="'/journey.html?id=' + current.id + '#reportPanel'"
+            >上报异常 →</a
+          >
           <p v-if="lastFix">司机最近上报 {{ new Date(lastFix.collectedAt).toLocaleTimeString('zh-CN') }}</p>
           <router-link id="track-trip" :to="'/track/' + current.id">查看进度与车辆轨迹 →</router-link>
           <div class="row" v-if="canCancel(current.status)">
@@ -510,7 +535,7 @@ watch(due, (value, prior) => {
               @click="orderAction('redispatch')"
               >重新匹配</RhButton
             >
-            <RhButton id="cancel-trip" type="ghost" size="normal" :disabled="busy" @click="orderAction('cancel')"
+            <RhButton id="cancel-trip" type="ghost" size="normal" :disabled="busy" @click="confirmCancel"
               >取消订单</RhButton
             >
           </div>
@@ -603,7 +628,7 @@ watch(due, (value, prior) => {
           </div>
           <RhStops>
             <template #origin>
-              <button id="map-origin" class="stop" :disabled="busy" @click="openSearch(true)">
+              <button id="map-origin" class="stop" :disabled="busy" @click="openSearch(true, false, cityName)">
                 {{ origin.name || '选择上车点' }}
                 <small>{{
                   origin.accuracy != null
@@ -613,7 +638,7 @@ watch(due, (value, prior) => {
               </button>
             </template>
             <template #destination>
-              <button id="map-destination" class="stop" :disabled="busy" @click="openSearch(false)">
+              <button id="map-destination" class="stop" :disabled="busy" @click="openSearch(false, false, cityName)">
                 {{ destination?.name || '想去哪里？' }} <small>{{ destination?.address || '下车点' }}</small>
               </button>
             </template>
@@ -628,15 +653,19 @@ watch(due, (value, prior) => {
               </button>
             </template>
           </RhStops>
-          <label v-if="integrated && passenger" class="map-hint"
-            >路线偏好
-            <select v-model="routeMode" :disabled="busy || routing" @change="planRoute()">
-              <option value="0">默认路线</option
-              ><option value="13">尽量不走高速</option
-              ><option value="12">躲避拥堵</option>
-            </select>
-            更改后请重新核对预估费用
-          </label>
+          <RoutePreferences
+            v-if="integrated && passenger"
+            :mode="routeMode"
+            :disabled="busy || routing"
+            :origin="origin"
+            :destination="destination"
+            :via="via"
+            :city="city"
+            :vehicle="vehicle"
+            :route="routeInfo"
+            :quote="quote"
+            @select="chooseRoute"
+          />
           <p v-if="locationHint" id="location-hint" class="map-hint" role="status">
             {{ locationHint }}请搜索并选择上车点，或重新定位。
           </p>
@@ -655,7 +684,7 @@ watch(due, (value, prior) => {
                 >移除</button
               ></div
             >
-            <button v-if="destination && via.length < 3" :disabled="busy" @click="openSearch(false, true)"
+            <button v-if="destination && via.length < 3" :disabled="busy" @click="openSearch(false, true, cityName)"
               >＋ 添加途经点</button
             >
           </div>
@@ -753,13 +782,13 @@ watch(due, (value, prior) => {
                 }}　{{ vehicleNames[quote.carType] }} {{ money(quote.amount) }}
               </RhButton>
             </template>
-            <RhButton v-else-if="!hasOrigin" :disabled="busy" @click="openSearch(true)"
+            <RhButton v-else-if="!hasOrigin" :disabled="busy" @click="openSearch(true, false, cityName)"
               >搜索上车点 <RhIcon name="arrow"
             /></RhButton>
             <RhButton v-else-if="destination && !routeInfo" :loading="routing" @click="planRoute">
               {{ routing ? '正在规划' : '重新规划路线' }}
             </RhButton>
-            <RhButton v-else @click="openSearch(false)">
+            <RhButton v-else @click="openSearch(false, false, cityName)">
               {{ destination ? '更换目的地' : '选择目的地' }} <RhIcon name="arrow" />
             </RhButton>
           </div>
@@ -806,31 +835,44 @@ watch(due, (value, prior) => {
     </section>
 
     <RhSheet v-model="sheetVisible" :title="adding ? '添加途经点' : editingOrigin ? '选择上车点' : '选择目的地'">
-      <form class="search-input" @submit.prevent="search(cityName)">
-        <input
-          ref="searchInput"
-          v-model="keyword"
-          type="search"
-          aria-label="搜索地点"
-          placeholder="搜索地址、地标、小区"
-          enterkeyhint="search"
-        />
-        <RhButton size="normal" :block="false" :loading="searching">搜索</RhButton>
-      </form>
-      <p v-if="searchHint" role="alert">{{ searchHint }}</p>
-      <ul class="results">
-        <li v-for="place in results" :key="place.name + place.lng + place.lat">
-          <button class="result" @click="pick(place)">
-            <RhIcon name="pin" />
-            <span
-              >{{ place.name }}<small>{{ place.address }}</small></span
-            >
-          </button>
-        </li>
-        <li v-if="!results.length && !searchHint" class="empty">
-          <RhIcon name="search" /> {{ searching ? '正在搜索…' : '输入地点名称后搜索' }}
-        </li>
-      </ul>
+      <PlacePreview
+        v-if="previewPlace"
+        :place="previewPlace"
+        :entrances="previewEntrances"
+        :loading="previewLoading"
+        :hint="previewHint"
+        @select="pick"
+        @back="closePreview"
+      />
+      <template v-else>
+        <form class="search-input" @submit.prevent="submitSearch(cityName)">
+          <input
+            ref="searchInput"
+            v-model="keyword"
+            type="search"
+            aria-label="搜索地点"
+            placeholder="搜索地址、地标、小区"
+            enterkeyhint="search"
+            @compositionstart="composeStart()"
+            @compositionend="composeEnd()"
+          />
+          <RhButton size="normal" :block="false" :loading="searching">搜索</RhButton>
+        </form>
+        <p v-if="searchHint" role="alert">{{ searchHint }}</p>
+        <ul class="results">
+          <li v-for="place in results" :key="place.name + place.lng + place.lat">
+            <button class="result" @click="selectPlace(place, cityName)">
+              <RhIcon name="pin" />
+              <span
+                >{{ place.name }}<small>{{ place.address }}</small></span
+              >
+            </button>
+          </li>
+          <li v-if="!results.length && !searchHint" class="empty">
+            <RhIcon name="search" /> {{ searching ? '正在搜索…' : '输入地点名称后自动搜索，也可按回车或点搜索。' }}
+          </li>
+        </ul>
+      </template>
     </RhSheet>
   </main>
 </template>

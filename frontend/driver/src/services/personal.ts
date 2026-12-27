@@ -14,6 +14,13 @@ export function usePersonal(order: () => OrderBrief | null | undefined) {
   const strategy = ref('0');
   const routing = computed(() => (order()?.status === 5 ? strategy.value : profile.value.route_mode || '0'));
   const routeOptions = computed(() => (routing.value === '0' ? {} : { strategy: routing.value }));
+  // Preferences stay visible only while the service still accepts this active order.
+  const activeOrderId = () => {
+    const current = order();
+    const status = Number(current?.status);
+    const id = String(current?.orderId ?? '');
+    return /^[1-9]\d{0,18}$/.test(id) && status >= 2 && status <= 5 ? id : '';
+  };
   if (integrated) {
     onMounted(() => {
       http
@@ -24,17 +31,19 @@ export function usePersonal(order: () => OrderBrief | null | undefined) {
         .catch(() => {});
     });
     watch(
-      () => order()?.orderId,
+      activeOrderId,
       async (id) => {
         wishes.value = '';
         strategy.value = '0';
         if (!id) return;
         try {
           const { data } = await http.get('/api/personal/orders/' + id + '/wishes');
-          if (order()?.orderId !== id) return;
-          strategy.value = data.strategy || '0';
-          const route = data.strategy === '13' ? '尽量不走高速' : data.strategy === '12' ? '躲避拥堵' : '';
-          wishes.value = [data.wishes, route].filter(Boolean).join('、');
+          if (activeOrderId() !== id) return;
+          const next = typeof data?.strategy === 'string' && data.strategy ? data.strategy : '0';
+          const text = typeof data?.wishes === 'string' ? data.wishes.trim() : '';
+          strategy.value = next;
+          const route = next === '13' ? '尽量不走高速' : next === '12' ? '躲避拥堵' : '';
+          wishes.value = [text, route].filter(Boolean).join('、');
         } catch {
           /* 待支付及已结束订单不展示乘客偏好 */
         }

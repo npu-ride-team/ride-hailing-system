@@ -589,12 +589,50 @@ const ui = (() => {
           if (isNew && count && item && !location.pathname.endsWith('inbox.html')) {
             await privacyReady;
             if (!showBanners || request !== mailRequest || document.hidden || header.hidden) return;
-            const banner = create('a');
-            banner.id = 'mailAlert';
-            banner.href = /^客服/.test(item.topic)
+            const bannerHref = /^客服/.test(item.topic)
               ? '/inbox.html'
               : window.rideMailTarget?.(user.role, item)?.href || '/inbox.html';
+            const banner = create('a');
+            banner.id = 'mailAlert';
+            banner.href = bannerHref;
             banner.textContent = ui.displayStop(item.content) + '　查看 →';
+            // Clicking the banner marks only the shown message read; showing it or entering the inbox never writes.
+            let bannerPending = false,
+              bannerRead = false;
+            async function markBanner(follow) {
+              bannerPending = true;
+              let go = follow;
+              try {
+                await api('/inbox/' + item.id + '/read?through=false', 'POST');
+                bannerRead = true;
+                window.dispatchEvent(new Event('inbox-change'));
+              } catch (e) {
+                if (e.name === 'AbortError') go = false;
+              } finally {
+                bannerPending = false;
+                if (go) location.assign(bannerHref);
+              }
+            }
+            banner.onclick = (e) => {
+              const modified = Boolean(
+                e.ctrlKey ||
+                  e.metaKey ||
+                  e.shiftKey ||
+                  e.altKey ||
+                  (e.button !== undefined && e.button !== null && e.button !== 0),
+              );
+              if (!modified) e.preventDefault();
+              if (bannerPending) return;
+              if (modified) {
+                if (!bannerRead) void markBanner(false);
+                return;
+              }
+              if (bannerRead) {
+                location.assign(bannerHref);
+                return;
+              }
+              void markBanner(true);
+            };
             header.append(banner);
             bannerTimer = setTimeout(clearBanner, 9000);
           }

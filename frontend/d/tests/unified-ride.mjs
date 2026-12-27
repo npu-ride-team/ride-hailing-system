@@ -5,7 +5,7 @@ import { verifyDesk, verifyAftercare } from './workspace-pages.mjs';
 
 import { planRoute, setTestDevice } from './unified-amap.mjs';
 import { moneyFlow } from './ride-flow.mjs';
-import { driveTestRoute, driveManualTrip, payTestFare } from './ride-demo.mjs';
+import { driveTestRoute, driveManualTrip, payTestFare, isArrivalRequest, answerDialog } from './ride-demo.mjs';
 
 // 同一浏览器的三个独立标签页。所有业务操作均经过统一入口和实际页面，不注入会话或派单数据。
 export async function unifiedRide({
@@ -209,9 +209,33 @@ export async function unifiedRide({
   assert.equal(await driver.locator('.route-error').count(), 0);
   await shot(rider, 'unified-passenger-track');
   await shot(driver, 'unified-driver-navigation');
+  // 到达目的地先弹原生确认：拒绝不得写入 ARRIVE_DEST，确认后才进入待结算。
   const settlementReply = driver.waitForResponse((r) => new URL(r.url()).pathname === '/api/orders/' + id && r.ok());
-  if (manualTrip) await driver.click('#driver-primary');
-  else await button(driver, '到达目的地').click();
+  const arrivalDialog = /^确认已到达目的地？订单 #\d+。/;
+  const arrivals = [];
+  const recordArrival = (request) => {
+    if (isArrivalRequest(request)) arrivals.push(request);
+  };
+  driver.on('request', recordArrival);
+  try {
+    const arrivalButton = manualTrip ? driver.locator('#driver-primary') : button(driver, '到达目的地');
+    const arrivalRoute = new URL(driver.url()).pathname;
+    if (manualTrip) assert.ok(arrivalRoute.endsWith('/trip/onboard'), '手动模拟应在已上车行程页确认到达');
+    await Promise.all([answerDialog(driver, arrivalDialog, false), arrivalButton.click()]);
+    await driver.waitForSelector('#driver-primary:enabled');
+    assert.equal(arrivals.length, 0, '拒绝到达确认不得提交 ARRIVE_DEST');
+    assert.ok(await arrivalButton.isEnabled(), '拒绝确认后到达按钮仍可用');
+    assert.equal(new URL(driver.url()).pathname, arrivalRoute, '拒绝确认后仍停留在原行程页');
+    const [arrivalResponse] = await Promise.all([
+      driver.waitForResponse((response) => isArrivalRequest(response.request()) && response.ok()),
+      answerDialog(driver, arrivalDialog, true),
+      arrivalButton.click(),
+    ]);
+    assert.equal(arrivalResponse.status(), 200);
+    assert.equal(arrivals.length, 1, '一次确认只提交一次 ARRIVE_DEST');
+  } finally {
+    driver.off('request', recordArrival);
+  }
   await at(driver, '/driver/workbench');
   const order = driver.locator('.background-list [data-order-id="' + id + '"]');
   await order.waitFor();
@@ -327,13 +351,31 @@ export async function unifiedRide({
   await button(driver, '出发接乘客').waitFor();
   await waitText(driver, '.dock__order', '订单 #' + waitingId);
   await waitText(rider, '#active-order', '已接单');
-  const [stale] = await Promise.all([
-    admin.waitForResponse((r) => new URL(r.url()).pathname === '/api/orders/' + waitingId + '/cancel'),
-    admin.click('#confirmHistoryCancel'),
-  ]);
-  assert.equal(stale.status(), 409);
-  assert.equal(new URL(stale.url()).search, '');
-  assert.equal(stale.request().postDataJSON().reason, '临时封路 & 改期');
+  const historyDialog = /^确认取消订单 #\d+？取消后无法恢复。$/;
+  const waitingCancel = (source) => new URL(source.url()).pathname === '/api/orders/' + waitingId + '/cancel';
+  const adminCancels = [];
+  const recordAdminCancel = (request) => {
+    if (waitingCancel(request)) adminCancels.push(request);
+  };
+  admin.on('request', recordAdminCancel);
+  try {
+    // 取消订单先弹确认：拒绝不得提交，保留原因和再次提交入口。
+    await Promise.all([answerDialog(admin, historyDialog, false), admin.click('#confirmHistoryCancel')]);
+    assert.equal(adminCancels.length, 0, '拒绝取消确认不得提交撤销请求');
+    await admin.waitForSelector('#confirmHistoryCancel:enabled');
+    assert.equal(await admin.inputValue('#historyReason'), '临时封路 & 改期');
+    const [stale] = await Promise.all([
+      admin.waitForResponse(waitingCancel),
+      answerDialog(admin, historyDialog, true),
+      admin.click('#confirmHistoryCancel'),
+    ]);
+    assert.equal(adminCancels.length, 1, '一次确认只提交一次撤销请求');
+    assert.equal(stale.status(), 409);
+    assert.equal(new URL(stale.url()).search, '');
+    assert.equal(stale.request().postDataJSON().reason, '临时封路 & 改期');
+  } finally {
+    admin.off('request', recordAdminCancel);
+  }
   await waitText(admin, '#historyCancelError', '刷新');
   assert.ok(await admin.isDisabled('#confirmHistoryCancel'));
   await shot(admin, 'stale-cancellation');
@@ -341,7 +383,26 @@ export async function unifiedRide({
   await waitText(admin, '#detailStatus', '已接单');
   await admin.keyboard.press('Escape');
   console.log('PASS 司机接单后管理员旧版本撤单被拒绝，取消原因仅在请求体中传输');
-  await rider.click('#cancel-trip');
+  const riderCancels = [];
+  const recordRiderCancel = (request) => {
+    if (waitingCancel(request)) riderCancels.push(request);
+  };
+  rider.on('request', recordRiderCancel);
+  try {
+    // 首页取消同样先确认：拒绝后订单保留，按钮恢复可用；确认后才提交一次。
+    await Promise.all([answerDialog(rider, historyDialog, false), rider.click('#cancel-trip')]);
+    assert.equal(riderCancels.length, 0, '拒绝取消确认不得提交撤销请求');
+    await rider.waitForSelector('#cancel-trip:enabled');
+    const [cancelled] = await Promise.all([
+      rider.waitForResponse((response) => waitingCancel(response) && response.ok()),
+      answerDialog(rider, historyDialog, true),
+      rider.click('#cancel-trip'),
+    ]);
+    assert.equal(cancelled.status(), 200);
+    assert.equal(riderCancels.length, 1, '一次确认只提交一次撤销请求');
+  } finally {
+    rider.off('request', recordRiderCancel);
+  }
   await rider.waitForSelector('#cancel-trip', { state: 'hidden' });
   await rider.goto(url + '/history.html?orderId=' + waitingId + '#detail');
   await waitText(rider, '#historyFacts', '取消方');

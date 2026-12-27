@@ -297,6 +297,7 @@ export const useWorkbench = defineStore('workbench', () => {
       toast('已出发接驾，请填写取消原因', 'error');
       return;
     }
+    if (!window.confirm(`确认取消订单 #${ride.orderId}？取消后无法恢复。`)) return;
     actionPending.value = true;
     try {
       await http.post(`/api/orders/${ride.orderId}/cancel`, {
@@ -349,6 +350,13 @@ export const useWorkbench = defineStore('workbench', () => {
           if (!(await http.post(url + '/verify', { pin })).data.ok) throw Error('乘车码错误，连续五次错误后请乘客换码');
         }
       }
+      if (
+        action === 'ARRIVE_DEST' &&
+        !window.confirm(
+          `确认已到达目的地？订单 #${current.orderId}。确认后将结束本次行程并进入待结算状态，请确保已安全停靠终点附近。`,
+        )
+      )
+        return;
       if (action === 'ARRIVE_PICKUP' || action === 'BOARD' || action === 'ARRIVE_DEST') {
         const sameTrip = () =>
           isOnline.value && order.value?.orderId === current.orderId && order.value?.version === current.version;

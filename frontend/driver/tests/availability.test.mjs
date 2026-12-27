@@ -9,7 +9,7 @@ test('运营城市在保存前取车辆资格、城市服务和自愿兼接的�
     configFile: false,
     envFile: false,
     resolve: { alias: { '@rh/api': fileURLToPath(new URL('../../packages/api/src/index.ts', import.meta.url)) } },
-    server: { middlewareMode: true, hmr: false, watch: null },
+    server: { middlewareMode: true, hmr: false, ws: false, watch: null },
     optimizeDeps: { noDiscovery: true },
     logLevel: 'error',
   });

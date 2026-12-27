@@ -693,3 +693,72 @@
     width: 100%;
   }
 }
+
+/* Contact and report panels become visible only after async loading; keep hash landing below the sticky bar. */
+.journey #chatPanel,
+.journey #reportPanel {
+  scroll-margin-top: calc(var(--ride-nav-height, 70px) + 14px);
+}
+.j-card-share {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px dashed var(--line);
+  justify-items: start;
+}
+.j-card-share h3 {
+  margin: 0;
+  color: #153f4d;
+  font-size: 14px;
+}
+.j-card-share p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--muted);
+}
+.j-card-share figure {
+  margin: 0;
+  width: 100%;
+  max-width: 300px;
+  padding: 6px;
+  background: #eef5f3;
+  border: 1px solid #cfe1dd;
+  border-radius: 10px;
+}
+.j-card-share img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 6px;
+}
+.j-card-share .j-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.j-card-share button {
+  width: auto;
+  min-height: 36px;
+  padding: 8px 14px;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.j-card-share #shareCardGenerate {
+  background: #11565a;
+  border: 1px solid #11565a;
+  color: #fff;
+}
+.j-card-share .j-card-status {
+  font-size: 12.5px;
+  color: #315f63;
+}
+.j-card-share .j-card-status:empty {
+  display: none;
+}
+.j-card-share button:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}

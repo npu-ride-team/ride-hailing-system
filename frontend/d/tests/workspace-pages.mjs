@@ -343,7 +343,20 @@ export async function verifyAftercare({ admin, rider, driver, url, shot, id }) {
     console.log('PASS 消息中心真实接口按订单号与资金分类核对已读范围');
     await rider.locator('#mailScope').filter({ hasText: '匹配未读 0 条' }).waitFor();
     await rider.click('#clearMailFilters');
-    await rider.locator('#letters li.unread').filter({ hasText: '客服回复' }).waitFor();
+    const openedReply = rider.locator('#letters li').filter({ hasText: '客服回复' }).first();
+    await openedReply.waitFor();
+    assert.equal(
+      await openedReply.evaluate((li) => li.classList.contains('unread')),
+      false,
+      '点查看工单打开的客服回复应已读',
+    );
+    const unreadAfterSale = rider.locator('#letters li.unread').filter({ hasText: '售后回复' }).first();
+    await unreadAfterSale.waitFor();
+    assert.equal(
+      await unreadAfterSale.evaluate((li) => li.classList.contains('unread')),
+      true,
+      '未打开且非资金分类的售后回复仍未读',
+    );
     console.log('PASS 带订单号的客服工单双向直达、售后与资金跳转、窄屏显示及按订单筛选已读');
   }
   await rider.getByRole('button', { name: '全部已读' }).click();

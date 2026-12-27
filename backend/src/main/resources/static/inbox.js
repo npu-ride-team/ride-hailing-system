@@ -25,6 +25,11 @@ desk.start(async (user) => {
     cursor,
     total,
     matched = 0;
+  // Detail expansion and direct targets share one single-message read flow, separate from manual actions.
+  const openPending = new Map(),
+    loadWaiters = [];
+  let openWrites = 0,
+    linkSeq = 0;
   const filtered = (f) => Boolean(f.orderId || f.q || f.category !== 'ALL');
   // 按十进制字符串处理订单号，避免大于安全整数的编号被四舍五入。
   function orderNumber(value) {
@@ -106,20 +111,111 @@ desk.start(async (user) => {
     const kind = (item.category || 'NOTICE').toLowerCase();
     const li = el('li', null, 'mail-row'),
       badge = el('span', null, 'mail-icon mail-' + kind);
+    li.dataset.mailId = String(item.id);
     badge.append(icon(kind));
     const target = window.rideMailTarget(user.role, item);
     const body = el('div', null, 'mail-body'),
-      view = link(target.label, target.href);
-    if (/^客服(咨询|回复)$/.test(topic)) {
-      view.onclick = (e) => {
-        e.preventDefault();
-        const ticket = item.content.match(/工单\s*#(\d+)/)?.[1];
-        const event = new CustomEvent('ride:open-ticket', { detail: { ticket, orderId: id }, cancelable: true });
-        if (window.dispatchEvent(event)) ui.notice('客服正在加载，请稍后重试。', true);
-      };
+      title = el('button', null, 'mail-topic'),
+      summary = el('button', null, 'mail-content'),
+      view = link(target.label, target.href),
+      hint = el('button', '详情', 'mail-detail-hint'),
+      detail = el('div', null, 'mail-detail'),
+      fullTime = el('div', null, 'mail-detail-time'),
+      links = el('div', null, 'mail-detail-links'),
+      close = el('button', '收起', 'mail-detail-close');
+    title.type = summary.type = hint.type = close.type = 'button';
+    detail.id = 'mailDetail-' + String(item.id);
+    detail.hidden = true;
+    title.title = summary.title = '展开或收起消息详情';
+    for (const control of [title, summary, hint]) {
+      control.setAttribute('aria-expanded', 'false');
+      control.setAttribute('aria-controls', detail.id);
     }
+    view.className = 'mail-target';
+    fullTime.append(
+      el('span', '完整时间', 'mail-detail-label'),
+      el('span', ui.date(item.created_at), 'mail-detail-value'),
+    );
+    detail.append(fullTime, links, close);
+    let jumping = false;
+    const ticket = /^客服(咨询|回复)$/.test(topic),
+      key = String(item.id);
+    function deliver() {
+      // A direct target keeps the original removal rule: drop an expanded row already marked read before leaving.
+      if (applied.unread && li.classList.contains('open') && !li.classList.contains('unread')) {
+        jumping = true;
+        setExpanded(false);
+      }
+      if (ticket) {
+        const ticketNo = item.content.match(/工单\s*#(\d+)/)?.[1];
+        const event = new CustomEvent('ride:open-ticket', {
+          detail: { ticket: ticketNo, orderId: id },
+          cancelable: true,
+        });
+        if (window.dispatchEvent(event)) ui.notice('客服正在加载，请稍后重试。', true);
+      } else location.assign(target.href);
+    }
+    let expanded = false;
+    function setExpanded(open) {
+      expanded = open;
+      li.classList.toggle('open', open);
+      detail.hidden = !open;
+      hint.hidden = open;
+      for (const control of [title, summary, hint]) control.setAttribute('aria-expanded', String(open));
+      if (open) {
+        // Move the existing target link into the details so two duplicate links never show together.
+        if (!links.children.length) links.append(el('span', '相关入口', 'mail-detail-label'), view);
+      } else {
+        links.replaceChildren();
+        const check = li.querySelector('.mail-check');
+        if (check) check.before(view);
+        else detail.before(view);
+        // Keep an expanded row that was marked read in the unread tab until it collapses.
+        if (applied.unread && !li.classList.contains('unread')) {
+          const reload = li.classList.contains('reload-later');
+          void dropRow(li, !jumping, jumping, reload);
+        }
+      }
+    }
+    function toggle() {
+      setExpanded(!expanded);
+      if (expanded && li.classList.contains('unread')) ensureRead(key);
+    }
+    title.onclick = summary.onclick = toggle;
+    hint.onclick = toggle;
+    close.onclick = () => setExpanded(false);
+    let linkLock = false;
+    function onLink(e) {
+      const modified = Boolean(
+        e.ctrlKey ||
+          e.metaKey ||
+          e.shiftKey ||
+          e.altKey ||
+          (e.button !== undefined && e.button !== null && e.button !== 0),
+      );
+      if (!modified) e.preventDefault();
+      if (modified) {
+        if (li.classList.contains('unread')) ensureRead(key);
+        return;
+      }
+      const token = ++linkSeq;
+      if (!li.classList.contains('unread')) {
+        if (linkLock) return;
+        linkLock = true;
+        deliver();
+        queueMicrotask(() => (linkLock = false));
+        return;
+      }
+      void (async () => {
+        const go = await ensureRead(key);
+        if (go && token === linkSeq) deliver();
+      })();
+    }
+    view.onclick = onLink;
     view.append(icon('next'));
-    body.append(highlight('strong', topic, q), timestamp(item.created_at));
+    title.append(highlight('strong', topic, q));
+    summary.append(highlight('p', item.content, q));
+    body.append(title, timestamp(item.created_at), hint);
     if (id && !filter.orderId && (Number.isSafeInteger(id) || typeof id === 'string') && orderNumber(String(id))) {
       const only = el('button', null, 'mail-order-filter');
       only.dataset.orderId = String(id);
@@ -128,7 +224,7 @@ desk.start(async (user) => {
       only.onclick = () => byOrder(String(id));
       body.append(only);
     }
-    body.append(highlight('p', item.content, q));
+    body.append(summary);
     li.append(badge, body, view);
     if (!item.read_at) {
       li.classList.add('unread');
@@ -136,14 +232,15 @@ desk.start(async (user) => {
       check.title = '标为已读';
       check.setAttribute('aria-label', check.title);
       check.append(icon('read'));
-      check.onclick = () => mark(item.id, li);
+      check.onclick = () => readManual(key);
       li.append(check);
     }
+    li.append(detail);
     return li;
   }
 
   function sync() {
-    const busy = loading || writing;
+    const busy = loading || writing || openWrites > 0;
     list.setAttribute('aria-busy', String(busy));
     const dirty = isDirty();
     bulk.disabled = busy || !newest || matched === 0 || dirty || !error.hidden;
@@ -175,7 +272,7 @@ desk.start(async (user) => {
     more.disabled = busy || !error.hidden || dirty;
     for (const b of [refresh, byId('retryMail'), update]) b.disabled = busy;
     for (const b of [...categories, all, unread, byId('clearMailFilters'), byId('findMail').querySelector('button')])
-      b.disabled = writing;
+      b.disabled = writing || openWrites > 0;
   }
   function empty() {
     status.replaceChildren();
@@ -245,22 +342,35 @@ desk.start(async (user) => {
       if (turn === revision) {
         loading = false;
         sync();
+        for (const done of loadWaiters.splice(0)) done();
       }
     }
   }
-  async function mark(id, li) {
-    if (writing || loading || !error.hidden || isDirty()) return;
-    writing = true;
+  function rowFor(key) {
+    return list.querySelector('.mail-row[data-mail-id="' + key + '"]');
+  }
+  function waitForLoad() {
+    return new Promise((resolve) => loadWaiters.push(resolve));
+  }
+  async function dropRow(li, forceFocus, quiet = false, reload = false) {
+    const next =
+      li.nextElementSibling?.querySelector('.mail-topic') || li.previousElementSibling?.querySelector('.mail-topic');
+    li.remove();
+    if (reload) await load();
+    else if (!list.children.length && !more.hidden) await load(applied, true);
+    empty();
+    if (!quiet && (forceFocus || document.activeElement === document.body || !document.activeElement)) {
+      const focus = (reload ? list.querySelector('.mail-topic') : next || list.querySelector('.mail-topic')) || unread;
+      if (focus) queueMicrotask(() => focus.focus({ preventScroll: true }));
+    }
     sync();
-    const query = li ? new URLSearchParams() : params(applied);
-    query.set('through', String(!li));
-    try {
-      const data = await ui.api('/inbox/' + id + '/read?' + query, 'POST');
-      window.dispatchEvent(new Event('inbox-change'));
-      if (!li || data.count !== 1) {
-        await load();
-        return;
-      }
+  }
+  // If a list load is in flight when a single read succeeds, wait for it and update only the shown unread row.
+  async function applyRead(key, manual = false) {
+    while (loading) await waitForLoad();
+    const li = rowFor(key);
+    if (!li || !li.classList.contains('unread')) return;
+    if (manual) {
       const next =
         li.nextElementSibling?.querySelector('.mail-check') || li.previousElementSibling?.querySelector('.mail-check');
       li.classList.remove('unread');
@@ -272,8 +382,85 @@ desk.start(async (user) => {
       empty();
       if (document.activeElement === document.body) {
         const focus = applied.unread ? next || list.querySelector('.mail-check') || unread : li.querySelector('a');
-        queueMicrotask(() => focus.focus({ preventScroll: true }));
+        if (focus) queueMicrotask(() => focus.focus({ preventScroll: true }));
       }
+      sync();
+      return;
+    }
+    li.classList.remove('unread');
+    li.querySelector('.mail-check')?.remove();
+    matched = Math.max(0, matched - 1);
+    total = Math.max(0, total - 1);
+    if (applied.unread && !li.classList.contains('open')) await dropRow(li, false);
+    else {
+      empty();
+      sync();
+    }
+  }
+  // Opening again or clicking a target while the same message is pending reuses that in-flight read.
+  function ensureRead(key, manual = false) {
+    if (openPending.has(key)) return openPending.get(key);
+    // A manual bulk write reconciles the whole list with load(); it never sends a parallel single read.
+    if (writing) return Promise.resolve(true);
+    const li = rowFor(key);
+    if (!li || !li.classList.contains('unread') || !error.hidden || li.classList.contains('read-tried'))
+      return Promise.resolve(true);
+    openWrites++;
+    sync();
+    const task = (async () => {
+      let go = true;
+      try {
+        const query = new URLSearchParams();
+        query.set('through', 'false');
+        const data = await ui.api('/inbox/' + key + '/read?' + query, 'POST');
+        window.dispatchEvent(new Event('inbox-change'));
+        if (data?.count === 1) await applyRead(key, manual);
+        else {
+          const current = rowFor(key);
+          // A concurrently read message must not make an open detail vanish from the unread tab.
+          if (
+            !manual &&
+            current &&
+            current.classList.contains('open') &&
+            current.classList.contains('unread') &&
+            applied.unread
+          ) {
+            current.classList.add('reload-later');
+            await applyRead(key);
+          } else await load();
+        }
+      } catch (e) {
+        if (e.name === 'AbortError') go = false;
+        else {
+          failure(e, () => load(), '已读状态待核对，重试将重新读取消息。');
+          const current = rowFor(key);
+          if (!manual && current) current.classList.add('read-tried');
+        }
+      } finally {
+        openPending.delete(key);
+        openWrites--;
+        sync();
+      }
+      return go;
+    })();
+    openPending.set(key, task);
+    return task;
+  }
+  function readManual(key) {
+    if (writing || openWrites > 0 || loading || !error.hidden || isDirty()) return;
+    void ensureRead(key, true);
+  }
+  // Only the manual bulk action lives here; single-message reads all use ensureRead()'s shared lock.
+  async function mark(id) {
+    if (writing || openWrites > 0 || loading || !error.hidden || isDirty()) return;
+    writing = true;
+    sync();
+    const query = params(applied);
+    query.set('through', 'true');
+    try {
+      await ui.api('/inbox/' + id + '/read?' + query, 'POST');
+      window.dispatchEvent(new Event('inbox-change'));
+      await load();
     } catch (e) {
       // 写入超时后仅查询，避免重发一次批量操作。
       failure(e, () => load(), '已读状态待核对，重试将重新读取消息。');
@@ -283,7 +470,7 @@ desk.start(async (user) => {
     }
   }
   function select(changes) {
-    if (writing) return;
+    if (writing || openWrites > 0) return;
     const value = input.value.trim();
     const order = mode.value === 'order';
     const orderId = order ? orderNumber(value) : '';
@@ -328,11 +515,11 @@ desk.start(async (user) => {
   refresh.append(icon('refresh'));
   // 先提示新消息，避免在阅读多页历史时直接替换列表、跳回顶部。
   window.addEventListener('inbox-snapshot', ({ detail }) => {
-    if (total === undefined || loading || writing) return;
+    if (total === undefined || loading || writing || openWrites > 0) return;
     if (detail.unread !== total || (!filtered(applied) && detail.latestId > (newest || 0))) update.hidden = false;
   });
   window.addEventListener('online', () => {
-    if (!writing && !loading && retry) retry();
+    if (!writing && !loading && openWrites === 0 && retry) retry();
   });
   await load();
 });
