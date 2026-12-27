@@ -101,6 +101,13 @@ desk.start(async (user) => {
       }
       if (order.status === 'IN_PROGRESS' && order.quote_id) {
         const m = await api('/orders/' + id + '/meter');
+        if (order.status !== 'IN_PROGRESS') return;
+        if (m.endedAt && admin) {
+          clearInterval(timer);
+          byId('meter').hidden = true;
+          intervention?.ended();
+          return;
+        }
         byId('meter').replaceChildren(
           el('span', '计费中'),
           el('strong', money(m.amount)),
@@ -196,29 +203,32 @@ desk.start(async (user) => {
       }
     };
   }
-  const calc = data.calculation;
-  if (calc)
-    summary.append(
-      el(
-        'p',
-        '规则 V' +
-          calc.ruleVersion +
-          '　' +
-          calc.distance +
-          ' 公里 / ' +
-          calc.minutes +
-          ' 分钟　起步 ' +
-          money(calc.base) +
-          ' + 里程 ' +
-          money(calc.mileage) +
-          ' + 时长 ' +
-          money(calc.time) +
-          ' = ' +
-          money(calc.total) +
-          (Number(calc.total) !== Number(order.amount) ? '　核对后应付 ' + money(order.amount) : ''),
-        'j-calc',
-      ),
-    );
+  function renderCalculation(calc, order) {
+    summary.querySelector('.j-calc')?.remove();
+    if (calc)
+      summary.append(
+        el(
+          'p',
+          '规则 V' +
+            calc.ruleVersion +
+            '　' +
+            calc.distance +
+            ' 公里 / ' +
+            calc.minutes +
+            ' 分钟　起步 ' +
+            money(calc.base) +
+            ' + 里程 ' +
+            money(calc.mileage) +
+            ' + 时长 ' +
+            money(calc.time) +
+            ' = ' +
+            money(calc.total) +
+            (Number(calc.total) !== Number(order.amount) ? '　核对后应付 ' + money(order.amount) : ''),
+          'j-calc',
+        ),
+      );
+  }
+  renderCalculation(data.calculation, order);
   if (data.cancellation.length)
     summary.append(el('p', '取消费用 ¥0.00　' + (data.cancellation[0].reason || '未填写原因'), 'j-cancel-note'));
   for (const p of data.parties) {
@@ -235,15 +245,6 @@ desk.start(async (user) => {
   if (admin) links.append(link('返回运营概览 →', '/operations.html'));
   links.append(link(data.canCancel ? '上车前免费取消 →' : '查看订单 →', '/history.html?orderId=' + id + '#detail'));
   if (order.bill_id) links.append(link(admin ? '核对支付与退款 →' : '查看账单 →', '/finance.html?orderId=' + id));
-  if (admin && order.status === 'FINISHED' && order.quote_id && !order.bill_id) {
-    links.append(
-      desk.button('恢复历史账单', async () => {
-        if (!confirm('按原上下车记录、有效轨迹和当时的计价规则恢复账单？')) return;
-        await api('/orders/' + id + '/meter/recover', 'POST');
-        location.reload();
-      }),
-    );
-  }
   if (admin && order.status === 'WAITING') links.append(link('派单监控 →', '/admin/dispatch/monitor'));
   byId('chatPanel').hidden = !data.canChat;
   form(byId('chat'), async (f) => {
@@ -251,15 +252,6 @@ desk.start(async (user) => {
     byId('chat').reset();
     await refreshLive();
   });
-  if (admin && order.status === 'IN_PROGRESS') {
-    byId('stopPanel').hidden = false;
-    form(
-      byId('stop'),
-      (f) =>
-        confirm('提前结束将停止计费、释放司机并保留本次原因，确认继续？') &&
-        post('/interrupt', { version: order.version, reason: f.reason }),
-    );
-  }
   for (const [label, rows] of [
     ['乘客评价', data.reviews],
     ['司机评价', data.driverReviews || []],
@@ -317,22 +309,59 @@ desk.start(async (user) => {
   }
   const panels = [...document.querySelectorAll('.j-panels > article')];
   document.querySelector('.j-split').classList.toggle('j-single', !panels.some((panel) => !panel.hidden));
-  const eventList = byId('events');
-  for (const event of data.events) {
-    const item = el('li');
-    item.append(el('time', date(event.created_at)), el('strong', actions[event.action] || event.action));
-    const actor = [labels[event.actor_role], event.actor_name].filter(Boolean).join(' ');
-    const transition = [states[event.previous_state], states[event.current_state]].filter(Boolean).join(' → ');
-    const detail = el('p', null, 'event-detail muted');
-    if (actor) detail.append(el('span', actor));
-    if (transition) detail.append(el('span', transition));
-    item.append(detail);
-    if (event.note) item.append(el('p', event.note, 'prose'));
-    eventList.append(item);
+  function renderEvents(events) {
+    const interrupted = events.some((event) => event.action === 'interrupt');
+    const labelsByState = interrupted ? { ...states, FINISHED: '已提前结束' } : states;
+    if (order.status === 'FINISHED') byId('title').querySelector('.j-status').textContent = labelsByState.FINISHED;
+    const eventList = byId('events');
+    eventList.replaceChildren();
+    for (const event of events) {
+      const item = el('li');
+      item.append(el('time', date(event.created_at)), el('strong', actions[event.action] || event.action));
+      const actor = [labels[event.actor_role], event.actor_name].filter(Boolean).join(' ');
+      const transition = [labelsByState[event.previous_state], labelsByState[event.current_state]]
+        .filter((label, i, list) => label && label !== list[i - 1])
+        .join(' → ');
+      const detail = el('p', null, 'event-detail muted');
+      if (actor) detail.append(el('span', actor));
+      if (transition) detail.append(el('span', transition));
+      item.append(detail);
+      if (event.note) {
+        const note =
+          event.action === 'case-close'
+            ? event.note.replace(
+                /^(工单 #\d+，)(CLOSED|REJECTED|CORRECTED)$/,
+                (_, prefix, value) => prefix + { CLOSED: '已回复', REJECTED: '已驳回', CORRECTED: '已更正' }[value],
+              )
+            : event.note;
+        item.append(el('p', note, 'prose'));
+      }
+      eventList.append(item);
+    }
+    byId('eventCount').textContent = events.length + ' 条记录';
   }
-  byId('eventCount').textContent = data.events.length + ' 条记录';
+  renderEvents(data.events);
+  let timer;
+  const intervention = admin && startJourneyIntervention({ id, order, states, onUpdate: updateOrder });
+  function updateOrder(next) {
+    const { status, amount, bill_id } = next.order;
+    if (next.order.version < order.version || (order.bill_id && !bill_id)) return;
+    if (admin && ['FINISHED', 'PAYMENT_REQUESTED', 'PAID'].includes(status)) {
+      clearInterval(timer);
+      byId('meter').hidden = true;
+      if (status !== 'FINISHED' || bill_id || order.status !== 'FINISHED') intervention?.ended();
+    }
+    if (bill_id && !links.querySelector('a[href^="/finance.html"]'))
+      links.append(link(admin ? '核对支付与退款 →' : '查看账单 →', '/finance.html?orderId=' + id));
+    order = next.order;
+    byId('title').querySelector('.j-status').textContent = states[status] || status;
+    byId('workspace').dataset.status = status;
+    meta.querySelector('.j-amount').textContent = (bill_id ? '账单 ' : '预估 ') + money(amount);
+    renderCalculation(next.calculation, order);
+    renderEvents(next.events);
+  }
   if (data.canChat || order.status === 'IN_PROGRESS') {
     await refreshLive();
-    setInterval(refreshLive, 5000);
+    if (data.canChat || order.status === 'IN_PROGRESS') timer = setInterval(refreshLive, 5000);
   }
 });

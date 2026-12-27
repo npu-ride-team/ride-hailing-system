@@ -7,6 +7,7 @@
     <link rel="stylesheet" href="/app.css?v=20261221b" />
     <link rel="stylesheet" href="/desk.css?v=20261226d" />
     <link rel="stylesheet" href="/journey.css?v=20261226d" />
+    <link rel="stylesheet" href="/journey-intervention.css?v=intervention14" />
   </head>
   <body>
     <header id="appHeader" hidden></header>
@@ -54,15 +55,28 @@
                 <button>发送</button>
               </form>
             </article>
-            <article hidden id="stopPanel" class="j-stop-card">
-              <h2>提前结束行程</h2>
-              <p class="muted j-panel-tip">按已发生的实际行程计费，释放司机运力，并保留中止原因。</p>
-              <form id="stop">
-                <!-- Keep the label's text boundary unchanged around its textarea. -->
-                <!-- prettier-ignore -->
-                <label>中止原因<textarea name="reason" maxlength="200" required placeholder="请核实司机失联、车辆故障或提前结束的原因"></textarea></label>
-                <button>按已发生行程结束计费</button>
+            <article hidden id="stopPanel" class="j-stop-card" aria-labelledby="interventionTitle">
+              <h2 id="interventionTitle">提前结束行程</h2>
+              <p id="interventionHint" class="j-panel-tip"></p>
+              <form id="stop" hidden>
+                <div class="j-reason-head">
+                  <label for="stopReason">中止原因</label>
+                  <span id="reasonCount">0 / 200</span>
+                </div>
+                <textarea
+                  id="stopReason"
+                  name="reason"
+                  aria-describedby="reasonCount"
+                  maxlength="200"
+                  required
+                  rows="3"
+                  placeholder="请注明已核实的情况，例如车辆故障及乘客下车地点"
+                ></textarea>
+                <button type="submit">确认提前结束</button>
               </form>
+              <button type="button" id="recoverBill" hidden>恢复历史账单</button>
+              <p id="interventionStatus" role="status" hidden></p>
+              <button type="button" class="secondary" id="interventionCheck" hidden>核对处理结果</button>
             </article>
             <article hidden id="reviewPanel">
               <h2>服务评价</h2>
@@ -140,5 +154,6 @@
     </main>
     <script src="/ui.js?v=20261221b"></script>
     <script src="/desk.js?v=20261221b"></script>
-    <script src="/journey.js?v=20261226d"></script> </body
+    <script src="/journey-intervention.js?v=intervention14"></script>
+    <script src="/journey.js?v=intervention14"></script> </body
 ></html>

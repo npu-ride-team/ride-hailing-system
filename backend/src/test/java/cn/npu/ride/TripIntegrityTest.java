@@ -15,8 +15,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.servlet.MockMvc;
 
 import com.rh.common.error.BizException;
 import com.rh.common.error.ErrorCode;
@@ -36,12 +38,19 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** T02、T03、T06、T07。各用例独立用户与城市，接单和取消由两个独立事务提交。 */
 @SpringBootTest(properties = {
     "spring.datasource.url=jdbc:h2:mem:trip_integrity;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
     "spring.data.redis.port=1", "rh.dispatch.timeout-scan-interval-ms=3600000"})
+@AutoConfigureMockMvc
 class TripIntegrityTest extends CachedRouteFixture {
+    @Autowired
+    MockMvc mvc;
     @Autowired
     LocationService locations;
     @Autowired
@@ -342,8 +351,7 @@ class TripIntegrityTest extends CachedRouteFixture {
         }
     }
 
-    @Test
-    void recoveryUsesOnlyOriginalEventsAndServerPointsAndDoesNotRebill() throws Exception {
+    private long deliveredWithoutMeter() {
         long id = startRide();
         var start = Instant.now().minusSeconds(1800).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
         var end = start.plusSeconds(120);
@@ -358,6 +366,12 @@ class TripIntegrityTest extends CachedRouteFixture {
         db.update("UPDATE ride_orders SET status='FINISHED' WHERE id=?", id);
         db.update("INSERT INTO ride_events(order_id,actor_id,action,created_at) VALUES(?,?,'finish',?)", id,
             driver.id(), java.sql.Timestamp.from(end));
+        return id;
+    }
+
+    @Test
+    void recoveryUsesOnlyOriginalEventsAndServerPointsAndDoesNotRebill() throws Exception {
+        long id = deliveredWithoutMeter();
         rejected(403, () -> meter.recoverFinished(id, passenger));
         var other = auth.register("unknown_" + driverId, PASSWORD, "DRIVER");
         rejected(403, () -> meter.recoverFinished(id, other));
@@ -388,6 +402,48 @@ class TripIntegrityTest extends CachedRouteFixture {
         assertEquals(1L,
             orders.events(driver, id).stream().filter(e -> "meter-recovered".equals(e.get("action"))).count());
         assertEquals("PAYMENT_REQUESTED", orders.action(driver, id, "request-payment").get("status"));
+    }
+
+    private String token(AuthService.User user) {
+        return "Bearer " + auth.login(user.username(), PASSWORD).get("token");
+    }
+
+    @Test
+    void recoveryHonorsTheSameHistoryWindowAsMeterReadsAndKeepsOneBill() throws Exception {
+        long id = deliveredWithoutMeter();
+        String path = "/api/orders/" + id + "/meter";
+        String recover = path + "/recover";
+        String driverToken = token(driver), adminToken = token(admin());
+        var other = auth.register("other_drv_" + driverId, PASSWORD, "DRIVER");
+        String ledger = "SELECT COUNT(*) FROM money_ledger WHERE owner_id IN (?,?)";
+        int entries = db.queryForObject(ledger, Integer.class, passenger.id(), driver.id());
+        mvc.perform(post(recover)).andExpect(status().isUnauthorized());
+        for (var user : List.of(passenger, other)) {
+            mvc.perform(post(recover).header("Authorization", token(user))).andExpect(status().isForbidden());
+        }
+        assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM fare_bills WHERE order_id=?", Integer.class, id));
+        mvc.perform(post(recover).header("Authorization", driverToken)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.durationSeconds").value(120));
+        String billQuery = "SELECT * FROM fare_bills WHERE order_id=?";
+        var bill = db.queryForMap(billQuery, id);
+        assertEquals(n("11.00"), bill.get("amount"));
+        assertEquals("FINISHED", orders.detail(driver, id).get("status"));
+
+        db.update("UPDATE ride_orders SET created_at=DATEADD('MONTH',-13,CURRENT_TIMESTAMP) WHERE id=?", id);
+        mvc.perform(post(recover).header("Authorization", driverToken)).andExpect(status().isOk());
+        db.update("UPDATE ride_orders SET status='PAID',created_at=DATEADD('MONTH',-11,CURRENT_TIMESTAMP) WHERE id=?",
+            id);
+        mvc.perform(post(recover).header("Authorization", driverToken)).andExpect(status().isOk());
+        db.update("UPDATE ride_orders SET created_at=DATEADD('MONTH',-13,CURRENT_TIMESTAMP) WHERE id=?", id);
+        mvc.perform(get(path).header("Authorization", driverToken)).andExpect(status().isNotFound());
+        mvc.perform(post(recover).header("Authorization", driverToken)).andExpect(status().isNotFound());
+        mvc.perform(post(recover).header("Authorization", adminToken)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.durationSeconds").value(120));
+        assertEquals(bill, db.queryForMap(billQuery, id));
+        assertEquals(1, db.queryForObject(
+            "SELECT COUNT(*) FROM ride_events WHERE order_id=? AND action='meter-recovered'", Integer.class, id));
+        assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM money_payments WHERE order_id=?", Integer.class, id));
+        assertEquals(entries, db.queryForObject(ledger, Integer.class, passenger.id(), driver.id()));
     }
 
     @Test
