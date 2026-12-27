@@ -400,7 +400,8 @@ public class OrderService {
         var updated = raw(id);
         dispatch.callback(updated, action);
         // 到达目的地并完成实际账单后自动发起收款，司机和乘客无需再确认收款；有异议可查看行程并反馈。
-        if ("finish".equals(action) && "FINISHED".equals(updated.get("status")) && requestPaymentAutomatically(user, id)) {
+        if ("finish".equals(action) && "FINISHED".equals(updated.get("status"))
+            && requestPaymentAutomatically(user, id)) {
             return raw(id);
         }
         return updated;
