@@ -12,7 +12,8 @@ desk.start(async (user) => {
     publishEnabled = byId('publishEnabled');
   const priceKeys = ['baseAmount', 'includedKm', 'perKm', 'perMinute'];
   const priceInputs = priceKeys.map((key) => rule.elements[key].closest('label'));
-  const state = (c) => (c.archived ? '已归档' : c.enabled && c.carTypes.length && c.lng != null ? '正常运营' : '暂停运营');
+  const state = (c) =>
+    c.archived ? '已归档' : c.enabled && c.carTypes.length && c.lng != null ? '正常运营' : '暂停运营';
   let list = [],
     current,
     page = 0,
@@ -143,12 +144,22 @@ desk.start(async (user) => {
     for (const s of c.services) {
       const row = body.insertRow();
       row.dataset.vehicleType = s.vehicleType;
-      const status = !s.version ? '未开通' : !s.enabled ? '已停用' : state(c) === '正常运营' ? '已开通' : '城市暂停运营';
+      const status = !s.version
+        ? '未开通'
+        : !s.enabled
+          ? '已停用'
+          : state(c) === '正常运营'
+            ? '已开通'
+            : '城市暂停运营';
       row.insertCell().textContent = types[s.vehicleType];
       row
         .insertCell()
         .append(
-          el('span', status, 'service-state' + (status === '已开通' ? ' open' : status === '城市暂停运营' ? ' waiting' : '')),
+          el(
+            'span',
+            status,
+            'service-state' + (status === '已开通' ? ' open' : status === '城市暂停运营' ? ' waiting' : ''),
+          ),
         );
       for (const key of priceKeys) {
         const cell = row.insertCell();
@@ -226,7 +237,9 @@ desk.start(async (user) => {
       const service = c.services.find((s) => s.vehicleType === select.value);
       for (const k of priceKeys) rule.elements[k].value = service.version ? service[k] : rule.elements[k].defaultValue;
       publishEnabled.checked = !service.version || service.enabled;
-      byId('publishHint').textContent = c.enabled ? '新价格仅用于新报价。' : '城市已暂停运营，发布价格不会自动恢复运营。';
+      byId('publishHint').textContent = c.enabled
+        ? '新价格仅用于新报价。'
+        : '城市已暂停运营，发布价格不会自动恢复运营。';
       byId('prediction').textContent = '';
     }
     select.onchange = fill;
