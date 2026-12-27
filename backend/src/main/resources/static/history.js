@@ -46,6 +46,15 @@ const paymentStates = {
   SUCCESS: '支付成功',
 };
 
+function orderStateText(order) {
+  if (order.status !== 'PAYMENT_REQUESTED') return orderStates[order.status] || order.status;
+  if (order.paymentStatus === 'SUCCESS') return '支付同步中';
+  if (order.paymentStatus === 'PENDING') return '支付处理中';
+  if (order.paymentStatus === 'UNKNOWN') return '支付待核对';
+  if (!order.billId) return '等待结算';
+  return '待支付';
+}
+
 function node(tag, text, className) {
   const n = document.createElement(tag);
   n.textContent = text;
@@ -71,8 +80,11 @@ function nextStep(order) {
   }
   if (!integrated) return null;
   if (role === 'DRIVER') return ['/driver/workbench', order.status === 'FINISHED' ? '去结算' : '回工作台'];
-  if (order.status === 'PAYMENT_REQUESTED')
-    return ['/finance.html?orderId=' + order.id, order.paymentStatus === 'UNKNOWN' ? '核对支付' : '去支付'];
+  if (order.status === 'PAYMENT_REQUESTED' && order.billId && order.paymentStatus !== 'SUCCESS') {
+    const directPay =
+      order.paymentStatus === null || order.paymentStatus === undefined || order.paymentStatus === 'FAILED';
+    return ['/finance.html?orderId=' + order.id, directPay ? '去支付' : '核对支付'];
+  }
   if (order.status === 'WAITING') return ['/passenger/', '查看匹配'];
   return ['/passenger/track/' + order.id, '查看进度'];
 }
@@ -95,12 +107,13 @@ function renderRow(order) {
   cost.className = 'history-cost';
   const amount = order.billAmount ?? order.quoteAmount ?? order.amount;
   const label = order.billId ? '账单 ' : order.quoteAmount != null ? '预估 ' : '订单金额 ';
-  const state = node('span', orderStates[order.status] || order.status, 'order-state');
+  const stateText = orderStateText(order);
+  const state = node('span', stateText, 'order-state');
   const price = node('strong', order.status === 'CANCELLED' ? '未收费' : money(amount));
   if (order.status !== 'CANCELLED') price.prepend(node('small', label));
   cost.append(price);
   const payment = refund(order) || paymentStates[order.paymentStatus];
-  if (payment) cost.append(node('p', payment, 'muted'));
+  if (payment && payment !== stateText) cost.append(node('p', payment, 'muted'));
   const button = node('button', '详情', 'secondary');
   button.dataset.orderId = order.id;
   button.setAttribute('aria-label', '查看订单 #' + order.id + ' 详情');
@@ -122,8 +135,28 @@ function fact(label, value) {
 }
 
 let detailVersion = 0;
+let shareImage = null;
+let imageEpoch = 0;
+let imageBusy = false;
+
+// Generated images belong to the open detail; any switch, close or content change drops the old one.
+function dropShareImage() {
+  imageEpoch++;
+  imageBusy = false;
+  if (shareImage?.url) URL.revokeObjectURL?.(shareImage.url);
+  shareImage = null;
+  $('tripImagePreview').hidden = true;
+  $('tripImage').removeAttribute('src');
+  $('saveTripImage').hidden = true;
+  $('shareTripImage').hidden = true;
+  $('tripImageStatus').textContent = '';
+  $('generateTripImage').disabled = false;
+  $('generateTripImage').textContent = '生成图片预览';
+}
+
 function prepareShare(order, version) {
   if (role !== 'PASSENGER' && role !== 'DRIVER') return;
+  dropShareImage();
   const stops = $('includeStops');
   const preview = $('sharePreview');
   const result = $('shareResult');
@@ -133,8 +166,9 @@ function prepareShare(order, version) {
   // 仅从允许分享的字段生成纯文本，避免复制详情页中的身份、凭证、取消原因和内部链接。
   function update() {
     ++revision;
+    dropShareImage();
     result.textContent = '';
-    const lines = ['行间出行　' + order.city + '　' + orderStates[order.status], '下单时间 ' + date(order.createdAt)];
+    const lines = ['行间出行　' + order.city + '　' + orderStateText(order), '下单时间 ' + date(order.createdAt)];
     if (stops.checked) lines.push(ui.displayStop(order.origin) + ' → ' + ui.displayStop(order.destination));
     if (order.status === 'CANCELLED') lines.push('未收费');
     else if (order.billId) lines.push('账单 ' + money(order.billAmount) + '　' + order.actualKm + ' 公里');
@@ -166,6 +200,79 @@ function prepareShare(order, version) {
         result.textContent = '系统分享不可用，请复制摘要';
     }
   };
+  const generate = $('generateTripImage');
+  generate.onclick = async () => {
+    if (!current() || imageBusy) return;
+    const snapshot = revision;
+    const ticket = ++imageEpoch;
+    imageBusy = true;
+    if (shareImage?.url) URL.revokeObjectURL?.(shareImage.url);
+    shareImage = null;
+    $('tripImagePreview').hidden = true;
+    $('tripImage').removeAttribute('src');
+    $('saveTripImage').hidden = true;
+    $('shareTripImage').hidden = true;
+    generate.disabled = true;
+    generate.textContent = '正在生成…';
+    $('tripImageStatus').textContent = '正在本地生成图片…';
+    try {
+      const cards = window.TripCard;
+      if (!cards) throw Error('图片模块未加载');
+      const options = {
+        includeStops: stops.checked === true,
+        dateText: date(order.createdAt),
+        stateText: orderStateText(order),
+      };
+      if (options.includeStops) {
+        options.originText = ui.displayStop(order.origin);
+        options.destinationText = ui.displayStop(order.destination);
+      }
+      const card = await cards.record(order, options);
+      if (ticket !== imageEpoch || !current() || snapshot !== revision) return;
+      const url = URL.createObjectURL(card.blob);
+      shareImage = { url, card };
+      $('tripImage').src = url;
+      $('tripImagePreview').hidden = false;
+      $('saveTripImage').hidden = false;
+      $('shareTripImage').hidden = !card.canShareFile;
+      $('tripImageStatus').textContent = '图片已生成，可预览、保存；仅含上方摘要中的信息。';
+    } catch {
+      if (ticket !== imageEpoch || !current() || snapshot !== revision) return;
+      shareImage = null;
+      $('tripImagePreview').hidden = true;
+      $('tripImage').removeAttribute('src');
+      $('saveTripImage').hidden = true;
+      $('shareTripImage').hidden = true;
+      $('tripImageStatus').textContent = '图片暂时无法生成，仍可复制或系统分享文字摘要。';
+    } finally {
+      if (ticket === imageEpoch) {
+        imageBusy = false;
+        generate.disabled = false;
+        generate.textContent = shareImage ? '重新生成图片' : '生成图片预览';
+      }
+    }
+  };
+  $('saveTripImage').onclick = () => {
+    if (!shareImage || !current()) return;
+    try {
+      window.TripCard.save(shareImage.card);
+      $('tripImageStatus').textContent = '已开始保存图片';
+    } catch {
+      if (current()) $('tripImageStatus').textContent = '保存失败，可长按或右键预览图保存。';
+    }
+  };
+  $('shareTripImage').onclick = async () => {
+    if (!shareImage || !current() || typeof navigator.share !== 'function') return;
+    const snapshot = revision;
+    const ticket = imageEpoch;
+    const card = shareImage.card;
+    try {
+      await navigator.share({ files: [card.file], text: preview.value, title: '行间出行行程记录' });
+    } catch (error) {
+      if (ticket !== imageEpoch || !current() || snapshot !== revision || error.name === 'AbortError') return;
+      $('tripImageStatus').textContent = '分享图片不可用，可保存图片或复制文字摘要。';
+    }
+  };
   $('historyShare').hidden = false;
 }
 
@@ -192,6 +299,8 @@ function prepareCancellation(order, version) {
       input.focus();
       return;
     }
+    feedback.textContent = '';
+    if (!window.confirm('确认取消订单 #' + id + '？取消后无法恢复。')) return;
     cancelling.add(id);
     input.readOnly = confirm.disabled = $('reloadDetail').disabled = true;
     confirm.textContent = '正在取消…';
@@ -228,6 +337,7 @@ function prepareCancellation(order, version) {
       cancelling.delete(id);
       if (detailId === id) $('reloadDetail').disabled = false;
     }
+    if (detailId === id) input.readOnly = false;
     syncRow({ ...order, status: 'CANCELLED', version: result.version });
     if (role === 'DRIVER') today();
     if (detailId === id && detail.open) openDetail(id, true);
@@ -270,6 +380,7 @@ async function openDetail(id, cancelled = false) {
     $('historyCancel').open = false;
   }
   detailId = id;
+  dropShareImage();
   $('orderTrace').ontoggle = null;
   $('orderTrace').open = false;
   $('orderTrace').hidden = true;
@@ -281,6 +392,7 @@ async function openDetail(id, cancelled = false) {
   $('historyShare').hidden = true;
   $('historyShare').open = false;
   $('sharePreview').value = '';
+  $('shareResult').textContent = '';
   detail.scrollTop = 0;
   $('historyTimeline').replaceChildren();
   $('historyFinance').hidden = true;
@@ -310,7 +422,7 @@ async function openDetail(id, cancelled = false) {
     )
       throw Error('订单信息已变化，请刷新详情。');
     syncRow(order);
-    $('detailStatus').textContent = orderStates[order.status] || order.status;
+    $('detailStatus').textContent = orderStateText(order);
     if (role === 'ADMIN') prepareTrace(id, version);
     fact('下单时间', date(order.createdAt));
     fact('行程', order.city + '　' + ui.displayStop(order.origin) + ' → ' + ui.displayStop(order.destination));
@@ -605,6 +717,24 @@ function search() {
   if (!$('driverToday').hidden) today();
 }
 
+const filterKeys = ['status', 'from', 'to', 'orderId', 'passenger', 'contact', 'participant', 'day', 'detail'];
+
+// Reset clears the visible fields first, then drops only known filter parameters and the detail hash.
+function resetFilters() {
+  for (const name of ['from', 'to', 'orderId', 'passenger', 'contact', 'participant']) {
+    const field = form.elements[name];
+    if (field) field.value = '';
+  }
+  $('historyStatus').value = 'ALL';
+  const params = new URLSearchParams(location.search);
+  for (const key of filterKeys) params.delete(key);
+  const query = params.toString();
+  const hash = location.hash === '#detail' ? '' : location.hash || '';
+  window.history?.replaceState?.(null, '', location.pathname + (query ? '?' + query : '') + hash);
+  $('historyDraft').hidden = true;
+  search();
+}
+
 async function setup() {
   const user = await api('/auth/me');
   role = user.role;
@@ -633,7 +763,7 @@ async function setup() {
     };
     $('orderTabs').append(tab);
   }
-  $('clearOrders').onclick = () => form.reset();
+  $('clearOrders').onclick = resetFilters;
   $('driverToday').hidden = user.role !== 'DRIVER';
   if (user.role === 'ADMIN') {
     $('passengerFilter').hidden = false;
@@ -661,7 +791,15 @@ async function setup() {
     e.preventDefault();
     search();
   };
-  form.onreset = () => queueMicrotask(search);
+  form.onreset = (event) => {
+    event?.preventDefault?.();
+    resetFilters();
+  };
+  detail.onclose = () => {
+    if (detail.open) return;
+    detailVersion++;
+    dropShareImage();
+  };
   search();
   if ($('historyOrderId').value && location.hash === '#detail') openDetail(id);
 }

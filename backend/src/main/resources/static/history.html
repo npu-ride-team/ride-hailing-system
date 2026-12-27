@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>订单记录 - 行间</title>
     <link rel="stylesheet" href="/app.css?v=20261221b" />
-    <link rel="stylesheet" href="/history.css?v=history10" />
+    <link rel="stylesheet" href="/history.css?v=history11" />
   </head>
   <body>
     <header id="appHeader" hidden></header>
@@ -117,7 +117,7 @@
           <dl id="historyFacts"></dl>
           <details id="historyShare" hidden>
             <summary>分享行程摘要</summary>
-            <p class="muted">仅分享下方文字。默认隐藏起终点，不含姓名、车牌和订单编号。</p>
+            <p class="muted">仅分享下方文字或本机生成的图片。默认隐藏起终点，不含姓名、车牌和订单编号。</p>
             <label><input id="includeStops" type="checkbox" />附上起点和终点</label>
             <textarea id="sharePreview" aria-label="行程摘要预览" readonly rows="4"></textarea>
             <div class="buttons">
@@ -125,6 +125,21 @@
               <button type="button" id="shareTrip" hidden>系统分享</button>
             </div>
             <p role="status" id="shareResult"></p>
+            <div id="tripImageBox">
+              <h3>行程记录图片</h3>
+              <p class="muted"
+                >静态记录图在本机生成，只使用摘要中已选的信息。默认不含起终点，也不含姓名、车牌、订单编号和链接。</p
+              >
+              <button type="button" id="generateTripImage" class="secondary">生成图片预览</button>
+              <figure id="tripImagePreview" hidden>
+                <img id="tripImage" alt="行程记录图片预览" />
+              </figure>
+              <div class="buttons">
+                <button type="button" id="saveTripImage" class="secondary" hidden>保存图片</button>
+                <button type="button" id="shareTripImage" hidden>分享图片</button>
+              </div>
+              <p role="status" id="tripImageStatus"></p>
+            </div>
           </details>
           <a id="journeyLink" hidden>行程联系、时间线与售后 →</a>
           <ol id="historyTimeline"></ol>
@@ -158,6 +173,7 @@
       </section>
     </main>
     <script src="/ui.js?v=20261221b"></script>
-    <script src="/history.js?v=history10"></script>
+    <script src="/trip-card.js?v=tripcard1"></script>
+    <script src="/history.js?v=history12"></script>
   </body>
 </html>

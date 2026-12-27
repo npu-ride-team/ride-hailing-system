@@ -51,7 +51,7 @@ function details(key, version) {
   };
 }
 
-async function historyPage(role = 'PASSENGER', first = page(initial)) {
+async function historyPage(role = 'PASSENGER', first = page(initial), path = '/history.html') {
   const html = new DOMParser().parseFromString(read('history.html'), 'text/html');
   document.body.replaceChildren(...html.body.children);
   const dialog = id('historyDetail');
@@ -61,7 +61,11 @@ async function historyPage(role = 'PASSENGER', first = page(initial)) {
     dialog.dispatchEvent(new Event('close'));
   };
   const browser = new EventTarget();
-  browser.location = new URL('http://localhost/history.html');
+  browser.location = new URL(path, 'http://localhost');
+  const confirm = vi.fn().mockReturnValue(true);
+  browser.confirm = confirm;
+  const replaceState = vi.fn();
+  browser.history = { replaceState };
   const list = vi.fn().mockResolvedValue(first);
   const detail = vi.fn(async (key) => details(key));
   const cancel = vi.fn();
@@ -90,7 +94,7 @@ async function historyPage(role = 'PASSENGER', first = page(initial)) {
   new Function('ui', 'window', 'location', read('history.js'))(ui, browser, browser.location);
   await flushPromises();
   expect(rows()).toEqual(initial);
-  return { list, detail, cancel, today, dialog };
+  return { list, detail, cancel, today, dialog, confirm, replaceState, browser };
 }
 
 function edit(name, value) {
@@ -298,6 +302,68 @@ test('正在取消时关闭并重开同一单不能绕过提交锁，换单后�
   expect(id('confirmHistoryCancel').disabled).toBe(false);
 });
 
+test('取消确认被拒绝时不提交、不锁定原因，重新提交再次确认后才写入', async () => {
+  const { detail, cancel, confirm } = await historyPage('PASSENGER');
+  id('historyList').querySelector('[data-order-id="104"]').click();
+  await flushPromises();
+  id('historyCancel').open = true;
+  const reason = '行程安排变更';
+  edit('historyReason', reason);
+  confirm.mockReturnValueOnce(false).mockReturnValueOnce(true);
+  cancel.mockResolvedValueOnce({ id: 104, version: 4, status: 'CANCELLED' });
+  detail.mockRejectedValueOnce(Error('详情不可用'));
+  await click('confirmHistoryCancel');
+  expect(confirm).toHaveBeenCalledOnce();
+  expect(confirm.mock.calls[0][0]).toBe('确认取消订单 #104？取消后无法恢复。');
+  expect(cancel).not.toHaveBeenCalled();
+  expect(id('historyReason').readOnly).toBe(false);
+  expect(id('historyReason').value).toBe(reason);
+  expect(id('confirmHistoryCancel').disabled).toBe(false);
+  expect(id('confirmHistoryCancel').textContent).toBe('确认取消订单');
+  expect(id('historyCancelError').textContent).toBe('');
+  expect(id('historyCancel').open).toBe(true);
+  expect(rows()).toEqual(initial);
+
+  edit('historyReason', '改期后再叫车');
+  await click('confirmHistoryCancel');
+  expect(confirm).toHaveBeenCalledTimes(2);
+  expect(confirm.mock.calls[1][0]).toBe('确认取消订单 #104？取消后无法恢复。');
+  expect(cancel.mock.calls).toEqual([['/orders/104/cancel', { expectedVersion: 3, reason: '改期后再叫车' }]]);
+  expect(rows()).toEqual(initial);
+  expect(id('historyList').querySelector('[data-order-id="104"]').closest('section').dataset.state).toBe('CANCELLED');
+});
+
+test('缺少取消原因时不弹确认也不提交，连续提交取消只确认并写入一次', async () => {
+  const { detail, cancel, confirm } = await historyPage('ADMIN');
+  id('historyList').querySelector('[data-order-id="104"]').click();
+  await flushPromises();
+  id('historyCancel').open = true;
+  edit('historyReason', '   ');
+  id('historyCancelForm').requestSubmit();
+  await flushPromises();
+  expect(confirm).not.toHaveBeenCalled();
+  expect(cancel).not.toHaveBeenCalled();
+  expect(id('historyCancelError').textContent).toBe('请填写取消原因');
+
+  edit('historyReason', '管理员核实后取消');
+  const pending = Promise.withResolvers();
+  cancel.mockReturnValueOnce(pending.promise);
+  detail.mockRejectedValueOnce(Error('详情不可用'));
+  id('historyCancelForm').requestSubmit();
+  id('historyCancelForm').requestSubmit();
+  await flushPromises();
+  expect(confirm).toHaveBeenCalledOnce();
+  expect(cancel).toHaveBeenCalledOnce();
+  expect(id('confirmHistoryCancel').disabled).toBe(true);
+  expect(id('confirmHistoryCancel').textContent).toBe('正在取消…');
+  expect(id('historyReason').readOnly).toBe(true);
+  pending.resolve({ id: 104, version: 4, status: 'CANCELLED' });
+  await flushPromises();
+  expect(cancel.mock.calls).toEqual([['/orders/104/cancel', { expectedVersion: 3, reason: '管理员核实后取消' }]]);
+  expect(detail).toHaveBeenCalledTimes(2);
+  expect(id('historyReason').readOnly).toBe(false);
+});
+
 test('翻页游标停滞不追加内容或触发自动重试', async () => {
   const { list } = await historyPage('ADMIN', page(initial, '103'));
   list.mockResolvedValueOnce(page(['103'], '103'));
@@ -306,6 +372,187 @@ test('翻页游标停滞不追加内容或触发自动重试', async () => {
   expect(id('historyError').hidden).toBe(false);
   expect(rows()).toEqual(initial);
   expect(list).toHaveBeenCalledTimes(2);
+});
+
+test('带筛选时重置订单恢复全部状态并立即仅查询一次', async () => {
+  const { list, replaceState } = await historyPage('PASSENGER');
+  expect(list).toHaveBeenCalledTimes(1);
+  expect(list.mock.calls[0][0]).toEqual({ status: 'ALL' });
+  edit('historyStatus', 'ACTIVE');
+  edit('historyOrderId', '104');
+  edit('historyFrom', '2026-12-01');
+  edit('historyTo', '2026-12-02');
+  list.mockResolvedValueOnce(page(['104']));
+  await click('historySearch');
+  expect(list.mock.calls[1][0]).toEqual({
+    status: 'ACTIVE',
+    orderId: '104',
+    from: '2026-12-01',
+    to: '2026-12-02',
+  });
+  expect(rows()).toEqual(['104']);
+  expect(id('historyScope').textContent).toContain('进行中');
+  expect(id('orderTabs').querySelector('[data-filter=ACTIVE]').getAttribute('aria-pressed')).toBe('true');
+
+  // 旧输入即使已不合法，重置仍应清空并查询全部，而不是停在编号校验提示。
+  edit('historyOrderId', '0');
+  edit('historyTo', '2026-11-01');
+  list.mockResolvedValueOnce(page(initial));
+  id('historyFilters').querySelector('button[type=reset]').click();
+  expect(id('historyStatus').value).toBe('ALL');
+  expect(id('historyOrderId').value).toBe('');
+  expect(id('historyFrom').value).toBe('');
+  expect(id('historyTo').value).toBe('');
+  await flushPromises();
+  expect(list).toHaveBeenCalledTimes(3);
+  expect(list.mock.calls[2][0]).toEqual({ status: 'ALL' });
+  expect(rows()).toEqual(initial);
+  expect(id('historyScope').textContent).toContain('全部');
+  expect(id('orderTabs').querySelector('[data-filter=ALL]').getAttribute('aria-pressed')).toBe('true');
+  expect(id('clearOrders').hidden).toBe(true);
+  expect(id('historyDraft').hidden).toBe(true);
+  expect(replaceState).toHaveBeenCalledOnce();
+  expect(replaceState.mock.calls[0]).toEqual([null, '', '/history.html']);
+});
+
+test('筛选为空时清除筛选恢复全部状态并立即重新查询', async () => {
+  const { list, replaceState } = await historyPage('ADMIN');
+  edit('historyStatus', 'CANCELLED');
+  edit('historyPassenger', '测试乘客');
+  edit('historyOrderId', '99');
+  list.mockResolvedValueOnce(page([]));
+  await click('historySearch');
+  expect(list.mock.calls[1][0]).toEqual({ status: 'CANCELLED', passenger: '测试乘客', orderId: '99' });
+  expect(rows()).toEqual([]);
+  expect(id('orderEmpty').hidden).toBe(false);
+  expect(id('clearOrders').hidden).toBe(false);
+
+  edit('historyOrderId', '99x');
+  list.mockResolvedValueOnce(page(initial));
+  await click('clearOrders');
+  expect(id('historyStatus').value).toBe('ALL');
+  expect(id('historyPassenger').value).toBe('');
+  expect(id('historyOrderId').value).toBe('');
+  expect(list).toHaveBeenCalledTimes(3);
+  expect(list.mock.calls[2][0]).toEqual({ status: 'ALL' });
+  expect(rows()).toEqual(initial);
+  expect(id('orderEmpty').hidden).toBe(true);
+  expect(id('historyScope').textContent).toContain('全部');
+  expect(replaceState).toHaveBeenCalledOnce();
+});
+
+test.each([
+  ['/history.html?keep=1&status=ACTIVE&orderId=91&from=2026-12-01&detail=1&x=abc#detail', '/history.html?keep=1&x=abc'],
+  ['/history.html?keep=2&status=ALL&day=2026-12-01#casePanel', '/history.html?keep=2#casePanel'],
+])('重置只清理已知筛选参数与详情哈希（%s）', async (path, expected) => {
+  const { list, replaceState } = await historyPage('PASSENGER', page(initial), path);
+  list.mockResolvedValueOnce(page(initial));
+  id('historyFilters').querySelector('button[type=reset]').click();
+  await flushPromises();
+  expect(replaceState).toHaveBeenCalledOnce();
+  expect(replaceState.mock.calls[0]).toEqual([null, '', expected]);
+  expect(id('historyStatus').value).toBe('ALL');
+  expect(id('historyOrderId').value).toBe('');
+  expect(list.mock.calls.at(-1)[0]).toEqual({ status: 'ALL' });
+});
+
+test('重置不沿用旧翻页游标和迟到响应', async () => {
+  const { list } = await historyPage('ADMIN', page(initial, '103'));
+  const old = Promise.withResolvers();
+  list.mockReturnValueOnce(old.promise);
+  await click('historyMore');
+  expect(list.mock.calls[1][0]).toEqual({ status: 'ALL', beforeId: '103' });
+  list.mockResolvedValueOnce(page(['101']));
+  edit('historyStatus', 'CANCELLED');
+  id('historyFilters').querySelector('button[type=reset]').click();
+  await flushPromises();
+  expect(list).toHaveBeenCalledTimes(3);
+  expect(list.mock.calls[2][0]).toEqual({ status: 'ALL' });
+  expect(rows()).toEqual(['101']);
+  old.resolve(page(['99']));
+  await flushPromises();
+  expect(rows()).toEqual(['101']);
+  expect(id('historyError').hidden).toBe(true);
+});
+
+test('历史图片默认不附起终点，勾选后才传起终点并清理旧预览', async () => {
+  const created = [];
+  const revoked = [];
+  const create = vi.fn().mockImplementation((blob) => {
+    const url = 'blob:card/' + created.length;
+    created.push(url);
+    return url;
+  });
+  const revoke = vi.fn().mockImplementation((url) => revoked.push(url));
+  const oldCreate = URL.createObjectURL;
+  const oldRevoke = URL.revokeObjectURL;
+  URL.createObjectURL = create;
+  URL.revokeObjectURL = revoke;
+  try {
+    const { browser } = await historyPage('PASSENGER');
+    const card = {
+      blob: { png: true },
+      file: { name: '行间出行-行程记录.png' },
+      fileName: '行间出行-行程记录.png',
+      canShareFile: false,
+    };
+    const record = vi.fn().mockResolvedValue(card);
+    browser.TripCard = { record, save: vi.fn() };
+    id('historyList').querySelector('[data-order-id="104"]').click();
+    await flushPromises();
+    expect(id('historyShare').hidden).toBe(false);
+    expect(record).not.toHaveBeenCalled();
+    id('generateTripImage').click();
+    await flushPromises();
+    expect(record).toHaveBeenCalledOnce();
+    expect(record.mock.calls[0][0].id).toBe('104');
+    const first = record.mock.calls[0][1];
+    expect(first.includeStops).toBe(false);
+    expect(Object.keys(first).includes('originText')).toBe(false);
+    expect(Object.keys(first).includes('destinationText')).toBe(false);
+    expect(first.dateText).toBe('2026-12-01T08:00:00Z');
+    expect(first.stateText).toBe('已接单');
+    expect(create).toHaveBeenCalledOnce();
+    expect(create.mock.calls[0][0]).toBe(card.blob);
+    expect(id('tripImagePreview').hidden).toBe(false);
+    expect(id('tripImage').src).toBe('blob:card/0');
+    expect(id('saveTripImage').hidden).toBe(false);
+    expect(id('shareTripImage').hidden).toBe(true);
+    expect(id('generateTripImage').textContent).toBe('重新生成图片');
+    expect(id('tripImageStatus').textContent).toBe('图片已生成，可预览、保存；仅含上方摘要中的信息。');
+    id('saveTripImage').click();
+    expect(browser.TripCard.save).toHaveBeenCalledOnce();
+    expect(browser.TripCard.save.mock.calls[0][0]).toBe(card);
+    expect(id('tripImageStatus').textContent).toBe('已开始保存图片');
+
+    id('includeStops').checked = true;
+    id('includeStops').dispatchEvent(new Event('change', { bubbles: true }));
+    expect(revoke.mock.calls).toEqual([['blob:card/0']]);
+    expect(id('tripImagePreview').hidden).toBe(true);
+    expect(id('tripImage').getAttribute('src')).toBe(null);
+    expect(id('saveTripImage').hidden).toBe(true);
+    expect(id('shareTripImage').hidden).toBe(true);
+    expect(id('generateTripImage').textContent).toBe('生成图片预览');
+    expect(id('sharePreview').value).toContain('西安北站 → 钟楼');
+
+    record.mockResolvedValueOnce({ ...card, blob: { png: 2 }, canShareFile: true });
+    id('generateTripImage').click();
+    await flushPromises();
+    expect(record).toHaveBeenCalledTimes(2);
+    const second = record.mock.calls[1][1];
+    expect(second.includeStops).toBe(true);
+    expect(second.originText).toBe('西安北站');
+    expect(second.destinationText).toBe('钟楼');
+    expect(id('tripImage').src).toBe('blob:card/1');
+    expect(id('shareTripImage').hidden).toBe(false);
+    id('historyDetail').close();
+    expect(revoked.includes('blob:card/1')).toBe(true);
+    expect(id('tripImagePreview').hidden).toBe(true);
+    expect(id('tripImage').getAttribute('src')).toBe(null);
+  } finally {
+    URL.createObjectURL = oldCreate;
+    URL.revokeObjectURL = oldRevoke;
+  }
 });
 
 test('司机今日统计独立重试，更新失败时保留上次数据和新订单结果', async () => {
@@ -323,4 +570,46 @@ test('司机今日统计独立重试，更新失败时保留上次数据和新�
   expect(today).toHaveBeenCalledTimes(3);
   expect(list).toHaveBeenCalledTimes(2);
   expect(rows()).toEqual(['91']);
+});
+
+test.each([
+  ['有账单且状态PENDING', true, 'PENDING', '支付处理中', '核对支付', '/finance.html?orderId=104'],
+  ['有账单且状态UNKNOWN', true, 'UNKNOWN', '支付待核对', '核对支付', '/finance.html?orderId=104'],
+  ['有账单且状态SUCCESS', true, 'SUCCESS', '支付同步中', '查看进度', '/passenger/track/104'],
+  ['有账单且状态FAILED', true, 'FAILED', '待支付', '去支付', '/finance.html?orderId=104'],
+  ['有账单且未返回支付状态', true, null, '待支付', '去支付', '/finance.html?orderId=104'],
+  ['无账单且未返回支付状态', false, null, '等待结算', '查看进度', '/passenger/track/104'],
+])('%s 时列表、详情、摘要与图片统一状态和下一步入口', async (scenario, hasBill, paymentStatus, state, action, href) => {
+  const current = order('104');
+  Object.assign(current, {
+    status: 'PAYMENT_REQUESTED',
+    billId: hasBill ? 'bill-104' : null,
+    billAmount: hasBill ? 36 : null,
+    actualKm: hasBill ? 12.5 : null,
+    actualMinutes: hasBill ? 24 : null,
+    paymentStatus,
+    paidAmount: hasBill && paymentStatus === 'SUCCESS' ? 36 : null,
+  });
+  const { detail, browser } = await historyPage('PASSENGER', { items: [current, order('103')], nextBeforeId: null });
+  detail.mockResolvedValue({ ...details('104'), order: current, canCancel: false });
+  const record = vi.fn().mockRejectedValue(Error('图片暂不生成'));
+  browser.TripCard = { record };
+  const button = id('historyList').querySelector('[data-order-id="104"]');
+  const row = button.closest('section');
+  expect(row.querySelector('.order-state').textContent).toBe(state);
+  const next = row.querySelector('.row-actions a');
+  expect(next.textContent).toBe(action);
+  expect(next.getAttribute('href')).toBe(href);
+
+  button.click();
+  await flushPromises();
+  expect(id('detailStatus').textContent).toBe(state);
+  expect(id('historyContinue').textContent).toBe(action);
+  expect(id('historyContinue').getAttribute('href')).toBe(href);
+  expect(id('historyContinue').hidden).toBe(false);
+  expect(id('sharePreview').value.split('\n')[0]).toContain(state);
+  id('generateTripImage').click();
+  await flushPromises();
+  expect(record).toHaveBeenCalledOnce();
+  expect(record.mock.calls[0][1].stateText).toBe(state);
 });
