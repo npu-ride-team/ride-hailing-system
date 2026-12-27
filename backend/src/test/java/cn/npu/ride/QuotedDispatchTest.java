@@ -100,7 +100,7 @@ class QuotedDispatchTest extends CachedRouteTestSupport {
         act(driver, id, version, "ARRIVE_DEST", 422);
         call(driver, post("/api/point/upload"), Map.of("orderId", id, "seq", 4, "lng", 108.948874, "lat", 34.351068),
             200);
-        assertEquals(6, act(driver, id, version, "ARRIVE_DEST", 200).at("/data/status").asInt());
+        assertEquals(7, act(driver, id, version, "ARRIVE_DEST", 200).at("/data/status").asInt());
         assertEquals("ONLINE", call(driver, get("/api/work-status"), null, 200).at("/data/workStatus").asText());
         assertEquals(1, db.queryForObject("SELECT COUNT(*) FROM fare_bills", Integer.class));
         var meter = call(pax, get("/api/orders/" + id + "/meter"), null, 200);
@@ -114,7 +114,7 @@ class QuotedDispatchTest extends CachedRouteTestSupport {
         call(first, post(settlement), actual, 410);
         call(driver, post(settlement), actual, 410);
         call(first, post("/api/orders/" + id + "/request-payment"), null, 403);
-        call(driver, post("/api/orders/" + id + "/request-payment"), null, 200);
+        call(driver, post("/api/orders/" + id + "/request-payment"), null, 409);
         assertEquals(1, db.queryForObject("SELECT COUNT(*) FROM fare_bills", Integer.class));
         assertEquals(7, call(driver, get("/api/order/" + id), null, 200).at("/data/status").asInt());
         assertEquals(10, call(pax, get("/api/orders/" + id), null, 200).get("amount").asInt());

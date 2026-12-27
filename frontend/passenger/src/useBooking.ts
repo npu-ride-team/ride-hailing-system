@@ -111,7 +111,7 @@ export const historyUrl = (id: number | string) => '/history.html?orderId=' + id
 export const canPay = (order: Order) =>
   order.status === 'PAYMENT_REQUESTED' && !!order.bill_id && order.payment_status !== 'SUCCESS';
 export function paymentHint(order: Order) {
-  if (order.status === 'FINISHED') return order.bill_id ? '等待司机发起收款' : '等待结算';
+  if (order.status === 'FINISHED') return order.bill_id ? '账单待核对' : '等待结算';
   if (order.status !== 'PAYMENT_REQUESTED') return '';
   if (order.payment_status === 'SUCCESS') return '已付款，正在同步订单';
   if (!order.bill_id) return '等待结算';

@@ -209,14 +209,15 @@ export async function unifiedRide({
   assert.equal(await driver.locator('.route-error').count(), 0);
   await shot(rider, 'unified-passenger-track');
   await shot(driver, 'unified-driver-navigation');
+  const settlementReply = driver.waitForResponse(
+    (r) => new URL(r.url()).pathname === '/api/orders/' + id && r.ok(),
+  );
   if (manualTrip) await driver.click('#driver-primary');
   else await button(driver, '到达目的地').click();
   await at(driver, '/driver/workbench');
   const order = driver.locator('.background-list [data-order-id="' + id + '"]');
-  const [settlement] = await Promise.all([
-    driver.waitForResponse((r) => new URL(r.url()).pathname === '/api/orders/' + id && r.ok()),
-    button(order, '核对行程并收款').click(),
-  ]);
+  await order.waitFor();
+  const settlement = await settlementReply;
   await order.locator('[data-actual-fare]').waitFor();
   assert.equal(await order.locator('[name=distanceKm], [name=durationMinutes]').count(), 0);
   const actualFare = await order.locator('[data-actual-fare]').innerText();
@@ -238,11 +239,14 @@ export async function unifiedRide({
     assert.equal(actualFare, '¥' + (fen / 100).toFixed(2));
     console.log('PASS 舒适型车辆按乘客选择的经济型价格及实际里程结算');
   }
-  await button(order, '确认并发起收款').click();
   await order.filter({ hasText: '待乘客支付' }).waitFor();
-  await waitText(rider, '#track-status', '待支付');
-  await rider.click('.pay-order');
-  await at(rider, '/finance.html?orderId=' + id);
+  assert.equal(await order.locator('a[href="/journey.html?id=' + id + '"]').count(), 1);
+  assert.equal(await button(order, '确认并发起收款').count(), 0);
+  // 进入待支付环节后，乘客端从行程进度页自动跳到账单支付页。
+  await rider.waitForURL((url) => {
+    const target = new URL(url);
+    return target.pathname === '/finance.html' && target.searchParams.get('orderId') === id;
+  });
   await waitText(rider, '#billAmount', actualFare);
   assert.equal(await rider.inputValue('#paymentForm [name=orderId]'), id);
   if (demo) {

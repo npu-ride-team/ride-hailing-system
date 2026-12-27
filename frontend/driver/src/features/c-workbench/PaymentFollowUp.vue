@@ -8,7 +8,13 @@ const props = defineProps<{ orderId: string }>();
 const workbench = useWorkbench();
 let revision = 0;
 const pending = ref(false);
-const details = ref<{ payment_status?: string; bill_id?: string }>();
+const details = ref<{
+  payment_status?: string;
+  bill_id?: string;
+  amount?: number;
+  actual_km?: number;
+  actual_minutes?: number;
+}>();
 const error = ref('');
 
 async function load() {
@@ -49,13 +55,22 @@ watch(() => workbench.backgroundOrders, load);
     <span v-if="error" role="alert">{{ error }}</span>
     <template v-else-if="details">
       <span v-if="!details.bill_id">缺少实际账单，请联系管理员核对。</span>
-      <span v-else-if="['UNKNOWN', 'PENDING'].includes(details.payment_status || '')"
-        >支付结果待核对，请勿重复催付。</span
-      >
-      <span v-else-if="details.payment_status === 'SUCCESS'">乘客已支付，请在钱包核对到账。</span>
       <template v-else>
-        <span v-if="details.payment_status === 'FAILED'">支付未成功，乘客可重试。</span>
-        <button type="button" :disabled="pending" @click="followUp">提醒支付</button>
+        <span class="bill-line"
+          >本次行程 <strong data-actual-fare>¥{{ Number(details.amount || 0).toFixed(2) }}</strong>
+          <template v-if="details.actual_km != null"
+            >　{{ Number(details.actual_km).toFixed(2) }} 公里　{{ Number(details.actual_minutes || 0).toFixed(2) }} 分钟</template
+          ></span
+        >
+        <a :href="'/journey.html?id=' + orderId">查看计费依据与反馈问题</a>
+        <span v-if="['UNKNOWN', 'PENDING'].includes(details.payment_status || '')"
+          >支付结果待核对，请勿重复催付。</span
+        >
+        <span v-else-if="details.payment_status === 'SUCCESS'">乘客已支付，请在钱包核对到账。</span>
+        <template v-else>
+          <span v-if="details.payment_status === 'FAILED'">支付未成功，乘客可重试。</span>
+          <button type="button" :disabled="pending" @click="followUp">提醒支付</button>
+        </template>
       </template>
     </template>
   </div>
@@ -68,6 +83,12 @@ watch(() => workbench.backgroundOrders, load);
   flex-wrap: wrap;
   gap: 8px;
   font-size: 13px;
+}
+.bill-line {
+  flex-basis: 100%;
+}
+.payment-follow-up a {
+  color: var(--rh-primary-press);
 }
 .payment-follow-up button {
   background: #fff4ed;

@@ -89,7 +89,7 @@ watch(
 const backgroundLabel = computed(() => {
   const waiting = workbench.pendingCount - unsettled.value;
   if (workbench.pendingCount)
-    return [unsettled.value && `${unsettled.value} 单待发起收款`, waiting && `${waiting} 单待乘客支付`]
+    return [unsettled.value && `${unsettled.value} 单历史账单待处理`, waiting && `${waiting} 单待乘客支付`]
       .filter(Boolean)
       .join('　');
   const done = visibleBills.value.filter((o) => o.status === 8).length;
@@ -97,7 +97,7 @@ const backgroundLabel = computed(() => {
 });
 
 function backgroundStatus(o: { status: number }): string {
-  if (o.status === 6) return '待发起收款';
+  if (o.status === 6) return '历史账单待处理';
   if (o.status === 7) return '待乘客支付';
   if (o.status === 8) return '已支付';
   return '已完成';
@@ -169,7 +169,10 @@ const orderTips = computed(() => {
         '确认到达前系统会校验定位与终点的距离，请到终点附近再确认。',
       ];
     case 'SETTLE':
-      return ['已到达终点，请发起收款并等待乘客核对账单支付。', '支付结果会自动刷新，等待收款不影响接单。'];
+      return [
+        '已到达终点并自动发起收款，等待乘客核对账单支付。',
+        '支付结果会自动刷新；如有异议可打开行程详情查看计费依据并反馈。',
+      ];
     case 'ARRIVED':
       return ['已到达上车点，请核对乘客后点击「接到乘客」开始行程。', '行程全程将记录行驶轨迹。'];
     default:

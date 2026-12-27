@@ -213,7 +213,6 @@ public class DemoLab {
                 sample(d, oid, 1);
                 port.perform(oid, d, "DRIVER", "ARRIVE_DEST", version);
             }
-            case "FINISHED" -> port.perform(oid, d, "DRIVER", "REQUEST_PAY", version);
             case "PAYMENT_REQUESTED" -> {
                 if (scene.equals("pay") && !stop) {
                     finance.pay(p, id, "fail-" + id, "ALIPAY", "FAILURE");

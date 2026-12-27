@@ -111,10 +111,7 @@ class UnifiedFlowTest extends CachedRouteTestSupport {
 
         JsonNode finalOrder = body(http.perform(get("/api/order/" + orderId).header("Authorization", bearer))
             .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
-        assertEquals(6, finalOrder.path("data").path("status").asInt());
-        payOrder(passenger, orderId, 409);
-        http.perform(post("/api/orders/" + orderId + "/request-payment").header("Authorization", bearer))
-            .andExpect(status().isOk());
+        assertEquals(7, finalOrder.path("data").path("status").asInt());
         // 司机不能代付，旧命名格式的普通账号也只能由本人付款。
         payOrder(bearer, orderId, 403);
         assertEquals("PAYMENT_REQUESTED", orders.detail(ordinary, Long.parseLong(orderId)).get("status"));

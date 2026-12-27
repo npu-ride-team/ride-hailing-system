@@ -636,10 +636,9 @@ class TripIntegrityTest extends CachedRouteFixture {
         rejected(409, () -> pricing.settle(driver, id, replacement, n("8"), n("20")));
         var bill = pricing.bill(passenger, id);
         var before = orders.detail(passenger, id);
-        assertEquals("FINISHED", before.get("status"));
+        assertEquals("PAYMENT_REQUESTED", before.get("status"));
         assertEquals(reading.amount(), before.get("amount"));
 
-        orders.action(driver, id, "request-payment");
         assertEquals(bill, pricing.settleAndRequest(driver, id, reading.distanceKm(), reading.durationMinutes()));
         rejected(409, () -> pricing.settleAndRequest(driver, id, n("8"), n("21")));
         rejected(409, () -> pricing.settleAndRequest(driver, id, n("9"), n("20")));

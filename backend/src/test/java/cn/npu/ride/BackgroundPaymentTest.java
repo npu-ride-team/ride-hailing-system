@@ -67,10 +67,8 @@ class BackgroundPaymentTest extends CachedRouteTestSupport {
 
         String passenger = passenger("background_first");
         String order1 = createAndAccept(bearer, passenger);
-        // 报价订单到达终点自动出账、释放运力，司机核对后发起收款。
+        // 报价订单到达终点自动出账、释放运力并自动发起收款。
         driveToDestination(bearer, order1);
-        http.perform(post("/api/orders/" + order1 + "/request-payment").header("Authorization", bearer))
-            .andExpect(status().isOk());
 
         JsonNode order1Detail = body(http.perform(get("/api/order/" + order1).header("Authorization", bearer))
             .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());

@@ -221,6 +221,8 @@ function paymentStatus(message, state = '') {
 function clearBill() {
   $('reportLink').hidden = true;
   $('reportLink').removeAttribute('href');
+  $('billFeedback').hidden = true;
+  $('billFeedback').removeAttribute('href');
   pay.disabled = true;
   pay.textContent = '确认支付';
   $('billAmount').textContent = '¥ —';
@@ -232,6 +234,9 @@ function clearBill() {
   paymentStatus('输入订单编号，核对账单后付款。');
 }
 function showBill(bill) {
+  const feedback = $('billFeedback');
+  feedback.href = '/journey.html?id=' + bill.orderId + '#reportPanel';
+  feedback.hidden = !bill.orderId;
   const report = $('reportLink');
   report.href = '/funds/?orderId=' + bill.orderId;
   ui.mode.then((integrated) => {
@@ -252,7 +257,7 @@ function showBill(bill) {
     UNKNOWN: '支付结果未知，请等待管理员核对后查询，切勿重复支付。',
     PENDING: '支付处理中，请稍后查询。',
     FAILED: '本次模拟支付失败，未扣款。请确认渠道后重试。',
-    UNPAID: bill.canPay ? '待支付，请核对最终金额。' : '暂不可支付，请等待司机发起收款。',
+    UNPAID: bill.canPay ? '待支付，请核对最终金额。' : '暂不可支付，请稍后再核对账单。',
   };
   paymentStatus(status[bill.status] || '请核对订单状态。', bill.status);
   const last = $('resultText').dataset;

@@ -368,7 +368,14 @@ export const useWorkbench = defineStore('workbench', () => {
         action,
         expectedVersion: current.version,
       });
-      toast(result.status === 6 ? '已自动出账，请核对行程后收款' : `已${actionLabel(action)}`, 'success');
+      toast(
+        result.status === 7
+          ? '已到达目的地并自动发起收款，等待乘客支付'
+          : result.status === 6
+            ? '已到达目的地，账单待核对'
+            : `已${actionLabel(action)}`,
+        'success',
+      );
       await refresh();
     } catch (error) {
       // 绝不乐观推进：失败一律以服务端为准
@@ -405,7 +412,6 @@ export const useWorkbench = defineStore('workbench', () => {
       ARRIVE_PICKUP: '到达上车点',
       BOARD: '接到乘客',
       ARRIVE_DEST: '到达目的地',
-      REQUEST_PAY: '发起收款',
       ACCEPT: '接单',
       CANCEL: '取消订单',
     };

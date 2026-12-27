@@ -259,14 +259,10 @@ class BookingFlowTest extends CachedRouteTestSupport {
         action(d, id, "ARRIVE_DEST", 5, 422);
         call(d, post("/api/point/upload"),
             Map.of("lng", 108.948, "lat", 34.334, "seq", 2, "accuracyM", 20, "orderId", id), 200);
-        assertEquals(6, action(d, id, "ARRIVE_DEST", 5, 200).path("status").asInt());
-        var paymentAction = call(d, get("/api/order/" + id + "/actions"), null, 200).get(0);
-        assertEquals("REQUEST_PAY", paymentAction.path("action").asText());
-        assertTrue(paymentAction.path("allowed").asBoolean());
-        assertFalse(paymentAction.has("settlementPath"));
+        assertEquals(7, action(d, id, "ARRIVE_DEST", 5, 200).path("status").asInt());
+        assertFalse(call(d, get("/api/order/" + id + "/actions"), null, 200).get(0).path("allowed").asBoolean());
         call(d, post("/api/pricing/orders/" + id + "/settle-and-request"),
             Map.of("distanceKm", 1.5, "durationMinutes", 6), 410);
-        assertEquals(7, action(d, id, "REQUEST_PAY", 6, 200).path("status").asInt());
         assertEquals(7, call(p, get("/api/order/current"), null, 200).path("status").asInt());
         var pay = Map.of("requestKey", "pay-1", "channel", "ALIPAY", "outcome", "SUCCESS");
         for (int i = 0; i < 2; i++) {

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { displayStop } from '@rh/tokens';
 import { computed, ref, watch, onUnmounted, nextTick } from 'vue';
+import { useRouter } from 'vue-router';
 import { MapCanvas, locate, amapConfigured } from '@rh/map';
 import { RhButton, RhIcon, RhSheet, RhStops } from '@rh/ui-mobile';
 import { formatDistance, formatDuration } from '@rh/tokens';
@@ -22,6 +23,7 @@ import FareChoices from './FareChoices.vue';
 import type { SavedPlace } from '../useBooking';
 import TrackDiagram from './TrackDiagram.vue';
 
+const router = useRouter();
 const integrated = import.meta.env.BASE_URL === '/passenger/';
 const mapConfigured = amapConfigured();
 const mapUnavailable = ref(!mapConfigured);
@@ -101,6 +103,24 @@ const {
   savePlace,
   removePlace,
 } = useBooking(routeInfo, origin, destination, integrated ? routeMode : undefined);
+// 司机到达上车点后离开地图叫车页查看行程；进入待支付环节直接到账单支付页。
+watch(
+  () =>
+    [
+      current.value?.id,
+      current.value?.status,
+      unpaid.value.map((o) => [o.id, o.status, o.bill_id ? 1 : 0, o.payment_status || ''].join(':')).join(','),
+    ].join('|'),
+  () => {
+    if (current.value?.status === 'ARRIVED') {
+      void router.replace('/track/' + current.value.id);
+      return;
+    }
+    const due = unpaid.value.find(canPay);
+    if (due) location.replace('/finance.html?orderId=' + due.id);
+  },
+  { immediate: true, flush: 'sync' },
+);
 const pin = ref(''),
   shareLink = ref(''),
   extraHint = ref('');
