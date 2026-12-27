@@ -22,7 +22,9 @@ export default defineConfig({
     alias: {
       '@rh/api': fileURLToPath(new URL('../packages/api/src/errors.ts', import.meta.url)),
       '@rh/tokens': fileURLToPath(new URL('../packages/tokens/src/index.ts', import.meta.url)),
+      '@rh/map': fileURLToPath(new URL('../packages/map/src/index.ts', import.meta.url)),
       '@rh/ui-mobile': fileURLToPath(new URL('../packages/ui-mobile/src/index.ts', import.meta.url)),
+      'vue-router': fileURLToPath(new URL('./tests/vue-router-stub.mjs', import.meta.url)),
     },
   },
 });
