@@ -112,7 +112,17 @@ function rates(r) {
   ];
 }
 const reply = (text, rows = [], links = [], source = '行间使用指南') => ({ text, rows, links, source });
+export function asksCityStatus(query) {
+  return /城市(?:总开关|运营状态)/.test(query) && /什么|意思|怎么选|区别|作用|含义/.test(query);
+}
+
 export async function answer({ query, previous, id, role, api, cloudIntent }) {
+  if (asksCityStatus(query))
+    return reply(
+      '城市运营状态决定全市是否接受新订单。正常运营时，乘客可以选择已启用的车型。暂停运营后，所有车型都不再接受新订单，已保存的价格仍保留。',
+      [],
+      role === 'ADMIN' ? [['管理城市计价', '/pricing.html']] : [],
+    );
   const guest = role === 'GUEST';
   const key = Object.hasOwn(topics, cloudIntent) ? cloudIntent : intent(query, previous);
   const link = (label, url) => [label, url];

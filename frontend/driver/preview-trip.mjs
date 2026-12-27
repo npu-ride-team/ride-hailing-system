@@ -116,6 +116,7 @@ export async function startPreview({ backendPort = 8083, port = 8084 } = {}) {
     'start.js',
     'support.js',
     'answers.js',
+    'page-help.js',
     'intent.js',
     'THREE-LICENSE.txt',
   ]) {

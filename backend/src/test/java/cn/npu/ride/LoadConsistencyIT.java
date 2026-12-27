@@ -273,7 +273,6 @@ class LoadConsistencyIT extends CachedRouteFixture {
             Map.of("orderId", Long.toString(order), "lng", 108.948, "lat", 34.334, "seq", seq + 1, "accuracyM", 20)))
             .path("accepted").asBoolean());
         send(action(driver, order, "ARRIVE_DEST", 5));
-        send(action(driver, order, "REQUEST_PAY", 6));
         assertEquals(1, count("fare_bills WHERE order_id=? AND amount=10", order));
         financialRaces(round, order, passenger, driver);
     }

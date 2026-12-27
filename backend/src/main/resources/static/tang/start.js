@@ -1,4 +1,5 @@
-import { answer, intent, recommend, states } from './answers.js';
+import { pageHelp } from './page-help.js';
+import { answer, asksCityStatus, intent, recommend, states } from './answers.js';
 import { mountDesk } from './support.js?v=desk11';
 
 export function mount(ui, live = false) {
@@ -48,7 +49,7 @@ export function mount(ui, live = false) {
           <button class="pill" id="reset">新对话</button>
           <button class="pill" id="human">人工客服</button>
         </div>
-        <form id="chat"><textarea rows="1" maxlength="400" aria-label="咨询内容" placeholder="问问订单、车费或出行问题…"></textarea>
+        <form id="chat"><textarea rows="1" maxlength="400" aria-label="咨询内容" placeholder="问问这页怎么用、字段含义或订单问题…"></textarea>
           <button id="send" aria-label="发送" title="发送">↑</button></form>
         <small><button id="cloud" type="button" class="link" hidden></button><span id="engine">本地智能问答</span>　金额以账单为准</small>
       </footer>
@@ -245,6 +246,7 @@ export function mount(ui, live = false) {
       .catch(() => {});
   }
   const cloudEnabled = auth && location.hostname === '127.0.0.1' && location.port === '8084';
+  let retryAt = 0;
   let cloudReady = false,
     useCloud = false,
     cloudOwner = '';
@@ -294,7 +296,7 @@ export function mount(ui, live = false) {
     offline: '云端暂不可用',
     invalid: '云端回答未通过核对',
     rate: '智谱账号请求过于频繁，请稍后再试',
-    modelBusy: '智谱免费模型繁忙，请稍后再试',
+    modelBusy: '智谱返回 1305，30 秒内优先本地回答',
     quota: '智谱账号已达到用量上限',
     timeout: '等待云端回复超时',
   };
@@ -363,6 +365,7 @@ export function mount(ui, live = false) {
   function suggestions() {
     const choices = $('choices');
     choices.replaceChildren(
+      btn('这页怎么用？', () => ask('这页怎么用？'), 'choice'),
       ...recommend(location.pathname, role, current(), recent, offset).map((q) => btn(q, () => ask(q), 'choice')),
     );
     if (personalPage() && ['DRIVER', 'PASSENGER'].includes(role))
@@ -575,6 +578,10 @@ export function mount(ui, live = false) {
   function card(result) {
     const box = el('div', null, 'msg');
     box.append(el('div', result.text));
+    if (result.fields) {
+      box.append(el('small', '点选字段查看含义', 'meta'));
+      for (const field of result.fields) box.append(btn(field, () => ask(field + '是什么意思？'), 'pill'));
+    }
     if (result.parts && result.parts.every((n) => Number.isFinite(n) && n >= 0) && result.parts.some((n) => n > 0)) {
       const bar = el('div', null, 'chart');
       result.parts.forEach((v, i) => {
@@ -683,6 +690,7 @@ export function mount(ui, live = false) {
       let note = '';
       if (
         useCloud &&
+        Date.now() >= retryAt &&
         confirm(
           '允许唐小天将本次问题和当前运营数量（在线、忙碌、待接、超时、待付、取消、下单）发送给智谱生成运营建议吗？',
         )
@@ -693,6 +701,7 @@ export function mount(ui, live = false) {
           { question: q, consent: true, operationsConsent: true },
           { timeout: 68000 },
         ).catch(() => null);
+        if (ai?.reason === 'modelBusy') retryAt = Date.now() + 30000;
         if (ai?.mode === 'cloud') note = '智谱建议　' + ai.reply + '\n';
       }
       return {
@@ -772,9 +781,12 @@ export function mount(ui, live = false) {
     body.scrollTop = body.scrollHeight;
     pose('thinking');
     try {
-      const local = await command(q);
+      const reportPage = location.pathname === '/funds/' && !explicitId() && ['ADMIN', 'DRIVER'].includes(role);
+      const local =
+        pageHelp(q, role, location.pathname + (reportPage ? '#report' : location.hash)) || (await command(q));
       if (version !== run) return;
       if (local) {
+        previous = '';
         const message = card(local);
         wait.replaceWith(message);
         message.dataset.response = 'true';
@@ -798,7 +810,7 @@ export function mount(ui, live = false) {
         select(id, false);
       }
       let cloud;
-      if (useCloud && role !== 'GUEST') {
+      if (useCloud && Date.now() >= retryAt && role !== 'GUEST' && !asksCityStatus(q)) {
         wait.textContent = '唐小天正在用智谱 GLM 核对…';
         try {
           cloud = await api(
@@ -813,6 +825,7 @@ export function mount(ui, live = false) {
         }
         if (version !== run) return;
       }
+      if (cloud?.reason === 'modelBusy') retryAt = Date.now() + 30000;
       const online = cloud?.mode === 'cloud';
       const cloudIntent = online && cloud.intent !== 'other' ? cloud.intent : undefined;
       const result = await answer({ query: q, previous, id: selected, role, api, cloudIntent });
@@ -820,6 +833,8 @@ export function mount(ui, live = false) {
       if (online) {
         result.text = cloud.reply + (result.rows.length || result.links.length ? '\n\n' + result.text : '');
         result.source = '智谱 GLM 云端回答　' + result.source;
+      } else if (!cloud && useCloud && Date.now() < retryAt) {
+        result.source = '本地回答　智谱暂时繁忙　' + result.source;
       } else if (cloud) {
         result.source = '本地回答　' + (reasons[cloud.reason] || reasons.offline) + '　' + result.source;
         if (cloud.reason === 'missing') {

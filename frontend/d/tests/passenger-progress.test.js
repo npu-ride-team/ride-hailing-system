@@ -43,9 +43,12 @@ const driverInfoOk = {
   ],
 };
 let wrapper;
+let replace;
 
 beforeEach(() => {
   vi.resetAllMocks();
+  replace = vi.fn();
+  vi.stubGlobal('location', { replace });
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
   sessionStorage.setItem('ride.token', 'test-token');
 });
@@ -54,6 +57,7 @@ afterEach(() => {
   wrapper = undefined;
   sessionStorage.clear();
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 async function openOrder({ order, points = [], tripInfo = null, allowCancel = false }) {
@@ -157,6 +161,36 @@ for (const scenario of [
     } else {
       expect(pay.exists()).toBe(false);
     }
+  });
+}
+
+for (const [field, name, redirect] of [
+  ['undefined', '未返回', true],
+  ['INIT', 'INIT', true],
+  ['FAILED', 'FAILED', true],
+  ['PENDING', 'PENDING', false],
+  ['UNKNOWN', 'UNKNOWN', false],
+]) {
+  test('待支付订单支付状态为' + name + (redirect ? '时自动跳转账单' : '时停留进度页核对'), async () => {
+    await openOrder({
+      order: makeOrder({
+        status: 'PAYMENT_REQUESTED',
+        payment_status: field === 'undefined' ? undefined : field,
+        driver_id: null,
+        bill_id: 'bill-1',
+      }),
+    });
+    if (redirect) {
+      expect(replace).toHaveBeenCalledOnce();
+      expect(replace.mock.calls[0][0]).toBe('/finance.html?orderId=42');
+      return;
+    }
+    expect(replace).not.toHaveBeenCalled();
+    expect(wrapper.get('#track-status').text()).toBe('支付待核对，请勿重复付款');
+    const pay = wrapper.find('a.pay-order');
+    expect(pay.exists()).toBe(true);
+    expect(pay.text()).toBe('查询支付结果');
+    expect(pay.attributes('href')).toBe('/finance.html?orderId=42');
   });
 }
 

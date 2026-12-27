@@ -160,6 +160,11 @@ async function refresh() {
       trackError.value = '';
       index.value = null;
     }
+    if (canPay(data) && !awaitingResult(data)) {
+      stopPolling();
+      location.replace('/finance.html?orderId=' + data.id);
+      return;
+    }
     if (['PAID', 'CANCELLED'].includes(data.status)) stopPolling();
     if (!data.driver_id) {
       track.value = null;
@@ -331,6 +336,9 @@ onBeforeUnmount(() => {
           <a v-if="canPay(order)" class="pay-order" :href="'/finance.html?orderId=' + order.id">
             {{ awaitingResult(order) ? '查询支付结果' : '核对账单并支付' }}
           </a>
+          <a v-if="order.bill_id" class="appeal" :href="'/journey.html?id=' + orderId + '#reportPanel'"
+            >对账单有异议？查看计费依据并反馈</a
+          >
           <RhButton
             v-if="canCancel(order.status)"
             class="cancel-order"

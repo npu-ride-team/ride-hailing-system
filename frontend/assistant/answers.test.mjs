@@ -56,3 +56,12 @@ test('访客和无权订单不继续取账单', async () => {
   assert.match((await answer({ query: '车费', role: 'GUEST', api })).text, /登录/);
   await assert.rejects(answer({ query: '车费', role: 'PASSENGER', id: '17', api }), /权限不足/);
 });
+
+test('城市运营状态兼容旧名称，与订单状态分开解释', async () => {
+  for (const query of ['城市总开关是什么意思', '城市运营状态怎么选']) {
+    const result = await answer({ query, role: 'ADMIN', id: '10' });
+    assert.match(result.text, /正常运营/);
+    assert.match(result.text, /暂停运营/);
+    assert.equal(result.links[0][1], '/pricing.html');
+  }
+});

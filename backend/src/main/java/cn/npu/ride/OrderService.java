@@ -399,7 +399,25 @@ public class OrderService {
         }
         var updated = raw(id);
         dispatch.callback(updated, action);
+        // 到达目的地并完成实际账单后自动发起收款，司机和乘客无需再确认收款；有异议可查看行程并反馈。
+        if ("finish".equals(action) && "FINISHED".equals(updated.get("status"))
+            && requestPaymentAutomatically(user, id)) {
+            return raw(id);
+        }
         return updated;
+    }
+
+    private boolean requestPaymentAutomatically(User driver, long id) {
+        if (db.queryForObject("SELECT COUNT(*) FROM fare_order_quotes WHERE order_id=?", Integer.class, id) == 0
+            || db.queryForObject("SELECT COUNT(*) FROM fare_bills WHERE order_id=?", Integer.class, id) == 0) {
+            return false;
+        }
+        require(db.update(
+            "UPDATE ride_orders SET status='PAYMENT_REQUESTED',version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='FINISHED'",
+            id) == 1, 409, "订单状态不允许自动发起收款");
+        journal.record(id, driver.id(), "request-payment", "FINISHED", "到达目的地自动发起收款");
+        payments.requested(id);
+        return true;
     }
 
     private static long versionOf(Map<String, Object> order) {
