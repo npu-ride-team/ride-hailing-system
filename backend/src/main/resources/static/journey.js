@@ -1,5 +1,5 @@
 desk.start(async (user) => {
-  const { byId, el, link, form } = desk;
+  const { byId, el, link } = desk;
   const { api, money, date } = ui;
   const id = new URLSearchParams(location.search).get('id');
   if (!/^[1-9]\d{0,18}$/.test(id)) throw Error('请从订单记录选择行程');
@@ -53,10 +53,6 @@ desk.start(async (user) => {
     wrap.prepend(img);
   }
   window.addEventListener('pagehide', () => urls.forEach((u) => URL.revokeObjectURL(u)));
-  async function post(path, data) {
-    await api(base + path, 'POST', data);
-    location.reload();
-  }
   byId('refresh').onclick = () => {
     const pending = [...document.querySelectorAll('#chat input, #workspace textarea')].some((field) =>
       field.value.trim(),
@@ -196,58 +192,59 @@ desk.start(async (user) => {
   );
   links.append(historyLink);
   if (order.bill_id) links.append(link(admin ? '核对支付与退款 →' : '查看账单 →', '/finance.html?orderId=' + id));
-  if (admin && order.status === 'FINISHED' && order.quote_id && !order.bill_id) {
-    links.append(
-      desk.button('恢复历史账单', async () => {
-        if (!confirm('按原上下车记录、有效轨迹和当时的计价规则恢复账单？')) return;
-        await api('/orders/' + id + '/meter/recover', 'POST');
-        location.reload();
-      }),
-    );
-  }
   if (admin && order.status === 'WAITING') links.append(link('派单监控 →', '/admin/dispatch/monitor'));
-  if (admin && order.status === 'IN_PROGRESS') {
-    byId('stopPanel').hidden = false;
-    form(
-      byId('stop'),
-      (f) =>
-        confirm('提前结束将停止计费、释放司机并保留本次原因，确认继续？') &&
-        post('/interrupt', { version: order.version, reason: f.reason }),
-    );
-  }
   function renderEvents(events) {
+    const interrupted = events.some((event) => event.action === 'interrupt');
+    const labelsByState = interrupted ? { ...states, FINISHED: '已提前结束' } : states;
+    if (order.status === 'FINISHED') byId('title').querySelector('.j-status').textContent = labelsByState.FINISHED;
     const eventList = byId('events');
     eventList.replaceChildren();
     for (const event of events) {
       const item = el('li');
       item.append(el('time', date(event.created_at)), el('strong', actions[event.action] || event.action));
       const actor = [labels[event.actor_role], event.actor_name].filter(Boolean).join(' ');
-      const transition = [states[event.previous_state], states[event.current_state]].filter(Boolean).join(' → ');
+      const transition = [labelsByState[event.previous_state], labelsByState[event.current_state]]
+        .filter((label, i, list) => label && label !== list[i - 1])
+        .join(' → ');
       const detail = el('p', null, 'event-detail muted');
       if (actor) detail.append(el('span', actor));
       if (transition) detail.append(el('span', transition));
       item.append(detail);
-      if (event.note) item.append(el('p', event.note, 'prose'));
+      if (event.note) {
+        const note =
+          event.action === 'case-close'
+            ? event.note.replace(
+                /^(工单 #\d+，)(CLOSED|REJECTED|CORRECTED)$/,
+                (_, prefix, value) => prefix + { CLOSED: '已回复', REJECTED: '已驳回', CORRECTED: '已更正' }[value],
+              )
+            : event.note;
+        item.append(el('p', note, 'prose'));
+      }
       eventList.append(item);
     }
     byId('eventCount').textContent = events.length + ' 条记录';
   }
   renderEvents(data.events);
-  startJourneyAftercare({
-    user,
-    data,
-    base,
-    onUpdate(next) {
-      renderEvents(next.events);
-      meta.querySelector('.j-amount').textContent = (next.order.bill_id ? '账单 ' : '预估 ') + money(next.order.amount);
-      renderCalculation(next.calculation, next.order);
-      if (next.order.status !== order.status) {
-        byId('title').querySelector('.j-status').textContent = states[next.order.status] || next.order.status;
-        byId('workspace').dataset.status = next.order.status;
-        if (next.order.status !== 'IN_PROGRESS') byId('stopPanel').hidden = true;
-      }
-    },
-  });
+  let live;
+  const intervention = admin && startJourneyIntervention({ id, order, states, onUpdate: updateOrder });
+  function updateOrder(next) {
+    const { status, amount, bill_id } = next.order;
+    if (next.order.version < order.version || (order.bill_id && !bill_id)) return;
+    if (admin && ['FINISHED', 'PAYMENT_REQUESTED', 'PAID'].includes(status)) {
+      live?.dispose();
+      byId('meter').hidden = true;
+      if (status !== 'FINISHED' || bill_id || order.status !== 'FINISHED') intervention?.ended();
+    }
+    if (bill_id && !links.querySelector('a[href^="/finance.html"]'))
+      links.append(link(admin ? '核对支付与退款 →' : '查看账单 →', '/finance.html?orderId=' + id));
+    order = next.order;
+    byId('title').querySelector('.j-status').textContent = states[status] || status;
+    byId('workspace').dataset.status = status;
+    meta.querySelector('.j-amount').textContent = (bill_id ? '账单 ' : '预估 ') + money(amount);
+    renderCalculation(next.calculation, order);
+    renderEvents(next.events);
+  }
+  startJourneyAftercare({ user, data, base, onUpdate: updateOrder });
   function endContact() {
     const category = byId('report').elements.category;
     const incident = category.querySelector('option[value="INCIDENT"]');
@@ -261,7 +258,7 @@ desk.start(async (user) => {
     incident.remove();
   }
   if (data.canChat || (order.status === 'IN_PROGRESS' && order.quote_id)) {
-    startJourneyLive({
+    live = startJourneyLive({
       id,
       user,
       order,
@@ -271,7 +268,7 @@ desk.start(async (user) => {
         order.status = next;
         if (!['ACCEPTED', 'PICKING_UP', 'ARRIVED'].includes(next)) historyLink.textContent = '查看订单 →';
         if (['FINISHED', 'CANCELLED', 'PAYMENT_REQUESTED', 'PAID'].includes(next)) {
-          byId('stopPanel').hidden = true;
+          if (admin) intervention?.ended();
           summary.querySelector('details')?.remove();
         } else updateShare?.();
       },

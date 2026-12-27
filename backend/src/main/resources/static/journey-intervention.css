@@ -1,0 +1,55 @@
+.journey #stopPanel {
+  min-width: 0;
+  align-self: start;
+  overflow-wrap: anywhere;
+}
+.journey #stopPanel[data-mode='stop'] h2::before,
+.journey #stop button {
+  background: #a13924;
+}
+.journey #stopPanel[data-mode='recover'],
+.journey #stopPanel[data-mode='done'] {
+  border-color: #b7d7cb;
+  background: #f6fbf9;
+}
+.journey #interventionHint {
+  color: #4d5352;
+  line-height: 1.7;
+  margin: 0 0 16px;
+}
+.journey .j-reason-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: center;
+}
+.journey #reasonCount {
+  color: #685750;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.journey #stop textarea {
+  width: 100%;
+  margin: 0;
+  resize: vertical;
+}
+.journey #stopPanel button {
+  min-height: 44px;
+  width: 100%;
+  white-space: normal;
+}
+.journey #interventionStatus {
+  margin: 12px 0 0;
+  line-height: 1.65;
+  padding: 12px;
+  background: #fff;
+  color: #13584a;
+  border-radius: 10px;
+}
+.journey #interventionStatus[data-type='warning'] {
+  color: #803b0a;
+  background: #fff0d4;
+}
+.journey #interventionCheck {
+  margin-top: 10px;
+}
