@@ -1,4 +1,4 @@
-import { answer, intent, recommend, states } from './answers.js';
+import { answer, asksCityStatus, intent, recommend, states } from './answers.js';
 import { mountDesk } from './support.js?v=desk11';
 
 export function mount(ui, live = false) {
@@ -798,7 +798,7 @@ export function mount(ui, live = false) {
         select(id, false);
       }
       let cloud;
-      if (useCloud && role !== 'GUEST') {
+      if (useCloud && role !== 'GUEST' && !asksCityStatus(q)) {
         wait.textContent = '唐小天正在用智谱 GLM 核对…';
         try {
           cloud = await api(

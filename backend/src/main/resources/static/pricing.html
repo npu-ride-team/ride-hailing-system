@@ -27,13 +27,13 @@
                   >半径（公里）<input name="radius" required type="number" min="1" max="200" step="0.001" value="50"
                 /></label>
                 <label
-                  >城市总开关<select name="enabled"
-                    ><option value="false">暂不开通</option
-                    ><option value="true">开通</option></select
+                  >城市运营状态<select name="enabled"
+                    ><option value="false">暂停运营</option
+                    ><option value="true">正常运营</option></select
                   ></label
                 >
               </div>
-              <p class="muted">中心点使用高德地图坐标。城市开通后，乘客只能选择已启用的车型。</p>
+              <p class="muted">中心点使用高德地图坐标。正常运营时，乘客可选择已启用的车型。暂停运营后，该城市不再接受新订单。</p>
               <div id="citySetup" hidden>
                 <h3>车型与价格</h3>
                 <p class="muted">可同时开通多种车型，也可以先保存价格，稍后单独开通。</p>
@@ -124,8 +124,8 @@
               <label
                 >状态<select name="state"
                   ><option value="">全部</option
-                  ><option>已开通</option
-                  ><option>待开通</option
+                  ><option>正常运营</option
+                  ><option>暂停运营</option
                   ><option>已归档</option></select
                 ></label
               >
@@ -133,7 +133,7 @@
                 >排序<select name="sort"
                   ><option value="name">城市名称</option
                   ><option value="code">城市编码</option
-                  ><option value="enabled">开通优先</option></select
+                  ><option value="enabled">正常运营优先</option></select
                 ></label
               >
               <label
@@ -153,5 +153,5 @@
     </main>
     <script src="/ui.js?v=20261221b"></script>
     <script src="/desk.js?v=20261221b"></script>
-    <script src="/pricing.js?v=20261226b"></script> </body
+    <script src="/pricing.js?v=citystatus1"></script> </body
 ></html>

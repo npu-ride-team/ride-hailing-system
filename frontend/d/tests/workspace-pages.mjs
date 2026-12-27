@@ -205,6 +205,7 @@ export async function verifyDesk({ admin, rider, driver, url, shot }) {
     await admin.fill('#city [name=' + field + ']', value);
   await admin.click('#city button:not([type])');
   const city = admin.locator('#cities .entry').filter({ hasText: 'CDTEST' });
+  await city.filter({ hasText: '暂停运营' }).waitFor();
   await city.getByText('管理价格').click();
   await admin.click('#preview');
   await wait(admin, '#prediction', '¥14.00');
@@ -215,7 +216,7 @@ export async function verifyDesk({ admin, rider, driver, url, shot }) {
   await city.getByText('编辑').click();
   await admin.selectOption('#city [name=enabled]', 'true');
   await admin.click('#city button:not([type])');
-  await city.filter({ hasText: '已开通' }).waitFor();
+  await city.filter({ hasText: '正常运营' }).waitFor();
   await rider.goto(url + '/passenger/');
   await rider.waitForSelector('#fare-city');
   await rider.click('.shortcuts summary');
