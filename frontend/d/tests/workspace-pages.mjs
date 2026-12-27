@@ -201,6 +201,12 @@ export async function verifyDesk({ admin, rider, driver, url, shot }) {
   if (process.argv.includes('--guide-flow')) await verifyGuideFlow(admin, rider, shot);
   await admin.goto(url + '/pricing.html');
   await admin.click('#newCity');
+  const tang = admin.locator('#tang-xiaotian');
+  await tang.locator('#orb').click();
+  await tang.getByText('这页怎么用？', { exact: true }).click();
+  await tang.getByRole('button', { name: '中心经度', exact: true }).click();
+  await tang.getByText(/经度在前/).waitFor();
+  await tang.locator('#close').click();
   for (const [field, value] of Object.entries({ code: 'CDTEST', name: '成都', lng: '104.06', lat: '30.67' }))
     await admin.fill('#city [name=' + field + ']', value);
   await admin.click('#city button:not([type])');
