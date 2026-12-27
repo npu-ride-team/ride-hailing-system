@@ -15,10 +15,12 @@ import { type CityView, get, serviceTypeLabels } from '@rh/api';
 import { availableTypes } from '../c-city/availability';
 import { useWorkbench } from '../../stores/workbench';
 import { usePosition } from '../../stores/position';
+import { useTripTrace } from '../../services/tripTrace';
 import TripMeter from './TripMeter.vue';
 import DriverSettlement from './DriverSettlement.vue';
 import PaymentFollowUp from './PaymentFollowUp.vue';
 import DevicePosition from './DevicePosition.vue';
+import PassengerCard from '../../components/PassengerCard.vue';
 import { integrated } from '../../stores/session';
 import { usePersonal, useOfferAlerts } from '../../services/personal';
 
@@ -32,6 +34,7 @@ const router = useRouter();
 const workbench = useWorkbench();
 const position = usePosition();
 const { profile, wishes, routeOptions } = usePersonal(() => workbench.order);
+const { track, tracePath, loadTrack } = useTripTrace(() => workbench.order);
 useOfferAlerts(
   () => profile.value,
   () => workbench.task?.attemptId,
@@ -221,6 +224,11 @@ watch(
   () => void loadRoute(),
 );
 
+function onDeviceUpdate() {
+  void loadRoute();
+  void loadTrack();
+}
+
 async function onPrimary() {
   const action = workbench.primaryAction;
   if (!action || action.disabled) return;
@@ -246,6 +254,7 @@ async function onPrimary() {
       :zoom="15"
       :markers="markers"
       :polyline="position.simulation?.active ? position.simulation.line : polyline"
+      :trace-path="tracePath"
       :overview="position.simulation?.active ? 'plan' : undefined"
       :fit-view="markers.length > 1"
     />
@@ -392,8 +401,10 @@ async function onPrimary() {
               <span class="muted">预估 <RhAmount :fen="orderAmount" size="large" /></span>
             </div>
 
-            <p v-if="wishes">乘客偏好　{{ wishes }}</p>
-            <a v-if="integrated" :href="'/journey.html?id=' + workbench.order.orderId">乘客资料与联系</a>
+            <PassengerCard :order-id="workbench.order.orderId" :status="workbench.order.status" :wishes="wishes" />
+            <p v-if="tracePath.length > 1" class="trace-legend">
+              <i />蓝线为上报轨迹　{{ track?.totalPoints ?? tracePath.length }} 个上报点
+            </p>
             <TripMeter
               v-if="workbench.order.status === 5"
               :key="workbench.order.orderId"
@@ -446,7 +457,7 @@ async function onPrimary() {
             >
           </div>
 
-          <DevicePosition @update="loadRoute" />
+          <DevicePosition @update="onDeviceUpdate" />
           <RhButton
             v-if="workbench.primaryAction"
             id="driver-primary"
@@ -645,6 +656,22 @@ async function onPrimary() {
   margin: 0;
   font-size: 16px;
   font-weight: 600;
+}
+.trace-legend {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 12px;
+  color: #32628b;
+}
+.trace-legend i {
+  display: inline-block;
+  width: 16px;
+  height: 4px;
+  flex: 0 0 16px;
+  border-radius: 2px;
+  background: #32628b;
 }
 </style>
 

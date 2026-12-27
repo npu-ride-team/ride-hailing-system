@@ -14,6 +14,63 @@ import {
 
 const emptyStart = (): PlaceItem => ({ name: '', address: '', lat: '', lng: '' });
 
+export const searchDebounceMs = 300;
+export const entranceRadiusMeters = 3000;
+
+// Large landmarks are previewed before picking a specific entrance.
+const largeLandmarkPattern =
+  /(?:大学|学院|校区|医院|园区|机场|火车站|高铁站|动车站|汽车站|客运站|产业园|科技园|软件园|工业园|动物园|植物园|游乐园|体育馆|博览中心|展览中心|会展中心|航站楼|候机楼)/;
+// A name ending with a gate or pickup point is already specific.
+const specificEntrancePattern =
+  /(?:[东南西北正侧前后主校院楼城小][0-9]*门|号门|大门|门口|入口|出口|进站口|出站口|上车点|下车点|乘车点|落客点|下客点|出发层|到达层)$/;
+
+function normalizePlaceName(name: string) {
+  return (name || '').replace(/[\s（）(),，。.\-—]/g, '');
+}
+
+// Rough distance only filters entrances near the same landmark.
+function distanceMeters(from: PlaceItem, to: PlaceItem) {
+  const dx = (Number(to.lng) - Number(from.lng)) * 92;
+  const dy = (Number(to.lat) - Number(from.lat)) * 111;
+  return Math.hypot(dx, dy) * 1000;
+}
+
+export function isLandmarkPlace(place: PlaceItem): boolean {
+  if (!place || typeof place.name !== 'string') return false;
+  const name = normalizePlaceName(place.name);
+  if (!name || !largeLandmarkPattern.test(name)) return false;
+  return !specificEntrancePattern.test(name);
+}
+
+export function entranceKeyword(place: PlaceItem): string {
+  return ((place?.name || '').trim() + ' 门').trim();
+}
+
+export function filterEntrances(place: PlaceItem, candidates: PlaceItem[]): PlaceItem[] {
+  const result: PlaceItem[] = [];
+  if (!validPlace(place) || !Array.isArray(candidates)) return result;
+  const placeName = normalizePlaceName(place.name);
+  if (!placeName) return result;
+  const originKey = Number(place.lng).toFixed(5) + ',' + Number(place.lat).toFixed(5);
+  const seenCoords = new Set<string>();
+  const seenNames = new Set<string>();
+  for (const candidate of candidates) {
+    if (!validPlace(candidate)) continue;
+    const name = normalizePlaceName(candidate.name);
+    // Entrances must belong to the same named campus or area.
+    if (!name.includes(placeName)) continue;
+    if (!specificEntrancePattern.test(name)) continue;
+    if (distanceMeters(place, candidate) > entranceRadiusMeters) continue;
+    const coordKey = Number(candidate.lng).toFixed(5) + ',' + Number(candidate.lat).toFixed(5);
+    if (coordKey === originKey) continue;
+    if (seenCoords.has(coordKey) || seenNames.has(name)) continue;
+    seenCoords.add(coordKey);
+    seenNames.add(name);
+    result.push(candidate);
+  }
+  return result;
+}
+
 export function useMapTrip(locate: () => Promise<LocateResult>) {
   const via = ref<PlaceItem[]>([]);
   const viaCity = ref('');
@@ -39,9 +96,22 @@ export function useMapTrip(locate: () => Promise<LocateResult>) {
   const searching = ref(false);
   const searchHint = ref('');
   const sheetVisible = ref(false);
+  const composing = ref(false);
+  const searchCityName = ref('');
+
+  // Preview state; entrance responses use a separate attempt counter.
+  const previewPlace = ref<PlaceItem | null>(null);
+  const previewEntrances = ref<PlaceItem[]>([]);
+  const previewLoading = ref(false);
+  const previewHint = ref('');
+
   let routeAttempt = 0;
   let searchAttempt = 0;
+  let entranceAttempt = 0;
   let locateAttempt = 0;
+  let keywordTimer: number | undefined;
+  let activeSearchKey = '';
+  let settledSearchKey = '';
   let expires: number | undefined;
 
   function clearPlan() {
@@ -148,20 +218,83 @@ export function useMapTrip(locate: () => Promise<LocateResult>) {
     }
   }
 
+  function cancelKeywordTimer() {
+    if (keywordTimer !== undefined) {
+      window.clearTimeout(keywordTimer);
+      keywordTimer = undefined;
+    }
+  }
+
   function clearResults() {
+    cancelKeywordTimer();
     ++searchAttempt;
+    activeSearchKey = '';
+    settledSearchKey = '';
     searching.value = false;
     results.value = [];
     searchHint.value = '';
   }
-  watch(keyword, clearResults, { flush: 'sync' });
+
+  function closePreview() {
+    ++entranceAttempt;
+    previewPlace.value = null;
+    previewEntrances.value = [];
+    previewLoading.value = false;
+    previewHint.value = '';
+  }
+
+  // Keyword changes invalidate pending timers and old responses.
+  watch(
+    keyword,
+    () => {
+      if (!sheetVisible.value) {
+        clearResults();
+        return;
+      }
+      if (previewPlace.value) closePreview();
+      const query = keyword.value.trim();
+      clearResults();
+      if (query && !composing.value) scheduleSearch();
+    },
+    { flush: 'sync' },
+  );
   watch(sheetVisible, (open) => {
-    if (!open) clearResults();
+    if (!open) {
+      composing.value = false;
+      closePreview();
+      clearResults();
+    }
   });
 
-  async function openSearch(start: boolean, waypoint = false) {
+  function scheduleSearch() {
+    cancelKeywordTimer();
+    if (!sheetVisible.value || composing.value) return;
+    const query = keyword.value.trim();
+    if (!query) return;
+    keywordTimer = window.setTimeout(() => {
+      keywordTimer = undefined;
+      if (!sheetVisible.value || composing.value || keyword.value.trim() !== query) return;
+      void search(searchCityName.value || undefined);
+    }, searchDebounceMs);
+  }
+
+  // Never send during IME composition; restart the timer when it ends.
+  function composeStart() {
+    composing.value = true;
+    clearResults();
+  }
+
+  function composeEnd() {
+    composing.value = false;
+    if (sheetVisible.value) scheduleSearch();
+  }
+
+  async function openSearch(start: boolean, waypoint = false, cityName?: string) {
     adding.value = waypoint;
     editingOrigin.value = start;
+    if (cityName !== undefined) searchCityName.value = cityName;
+    composing.value = false;
+    closePreview();
     clearResults();
     keyword.value = '';
     sheetVisible.value = true;
@@ -170,29 +303,96 @@ export function useMapTrip(locate: () => Promise<LocateResult>) {
   }
 
   async function search(cityName?: string) {
+    cancelKeywordTimer();
     const query = keyword.value.trim();
-    if (!query || searching.value) return;
-    clearResults();
-    const attempt = searchAttempt;
+    if (!query || composing.value) return;
+    const city = cityName !== undefined ? cityName : searchCityName.value;
+    searchCityName.value = city || '';
+    const key = query + '\n' + (city || '');
+    // Do not repeat an in-flight or already loaded query.
+    if (searching.value && activeSearchKey === key) return;
+    if (settledSearchKey === key) return;
+    const attempt = ++searchAttempt;
+    activeSearchKey = key;
+    settledSearchKey = '';
     searching.value = true;
+    results.value = [];
+    searchHint.value = '';
     try {
       const places = await get<PlaceItem[]>('/api/address/search', {
         keyword: query,
-        cityCode: cityName || undefined,
+        cityCode: city || undefined,
         ...(hasOrigin.value ? { lng: center.value[0], lat: center.value[1] } : {}),
         limit: 20,
       });
       if (attempt !== searchAttempt) return;
-      results.value = places.filter(validPlace);
+      results.value = (Array.isArray(places) ? places : []).filter(validPlace);
+      activeSearchKey = '';
+      settledSearchKey = key;
       if (!results.value.length) searchHint.value = '没有找到有效地点，请换个关键词。';
     } catch (error) {
-      if (attempt === searchAttempt) searchHint.value = humanize(error);
+      if (attempt === searchAttempt) {
+        activeSearchKey = '';
+        settledSearchKey = '';
+        searchHint.value = humanize(error);
+      }
     } finally {
       if (attempt === searchAttempt) searching.value = false;
     }
   }
 
+  // Immediate search cancels pending debounce and never duplicates.
+  function submitSearch(cityName?: string) {
+    cancelKeywordTimer();
+    if (composing.value) return Promise.resolve();
+    return search(cityName);
+  }
+
+  async function openPreview(place: PlaceItem, cityName?: string) {
+    const attempt = ++entranceAttempt;
+    previewPlace.value = place;
+    previewEntrances.value = [];
+    previewHint.value = '';
+    previewLoading.value = true;
+    searchHint.value = '';
+    if (!validPlace(place)) {
+      previewLoading.value = false;
+      previewHint.value = '地点坐标无效，请返回重新选择。';
+      return;
+    }
+    try {
+      const city = cityName !== undefined ? cityName : searchCityName.value;
+      const places = await get<PlaceItem[]>('/api/address/search', {
+        keyword: entranceKeyword(place),
+        cityCode: city || undefined,
+        lng: Number(place.lng),
+        lat: Number(place.lat),
+        limit: 20,
+      });
+      if (attempt !== entranceAttempt) return;
+      previewEntrances.value = filterEntrances(place, Array.isArray(places) ? places : []);
+      if (!previewEntrances.value.length) previewHint.value = '未找到该地标的实际出入口，可直接选择原地址。';
+    } catch {
+      if (attempt === entranceAttempt) {
+        previewEntrances.value = [];
+        previewHint.value = '出入口暂时查询失败，可直接选择原地址。';
+      }
+    } finally {
+      if (attempt === entranceAttempt) previewLoading.value = false;
+    }
+  }
+
+  // Ordinary places are picked directly; large landmarks open preview.
+  function selectPlace(place: PlaceItem, cityName?: string) {
+    if (isLandmarkPlace(place)) {
+      void openPreview(place, cityName);
+      return;
+    }
+    pick(place);
+  }
+
   function pick(place: PlaceItem) {
+    closePreview();
     if (adding.value && sheetVisible.value) {
       if (via.value.length < 3) via.value.push(place);
       adding.value = false;
@@ -236,12 +436,15 @@ export function useMapTrip(locate: () => Promise<LocateResult>) {
   }
 
   function resetMap() {
+    composing.value = false;
     cancelLocate();
+    closePreview();
     window.clearTimeout(expires);
     clearResults();
     sheetVisible.value = false;
     locationHint.value = '';
     origin.value = emptyStart();
+    searchCityName.value = '';
     clearDestination();
   }
 
@@ -268,10 +471,22 @@ export function useMapTrip(locate: () => Promise<LocateResult>) {
     searchHint,
     sheetVisible,
     routeMode,
+    composing,
+    previewPlace,
+    previewEntrances,
+    previewLoading,
+    previewHint,
     resetMap,
     relocate,
     openSearch,
     search,
+    scheduleSearch,
+    composeStart,
+    composeEnd,
+    submitSearch,
+    selectPlace,
+    openPreview,
+    closePreview,
     pick,
     swapStops,
     planRoute,

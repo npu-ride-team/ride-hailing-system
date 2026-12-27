@@ -6,14 +6,15 @@ import { amapConfigured, MapCanvas } from '@rh/map';
 import { RhAmount, RhButton, RhIcon, RhStops } from '@rh/ui-mobile';
 import { formatDistance, formatDuration } from '@rh/tokens';
 import { get, humanize } from '@rh/api';
-import type { TrackView } from '@rh/api';
 import { remainingLine, buildTripPath } from '../../services/tripPath';
+import { useTripTrace } from '../../services/tripTrace';
 import { useWorkbench } from '../../stores/workbench';
 import { usePosition } from '../../stores/position';
 import { integrated } from '../../stores/session';
 import { usePersonal } from '../../services/personal';
 import TripMeter from '../c-workbench/TripMeter.vue';
 import DevicePosition from '../c-workbench/DevicePosition.vue';
+import PassengerCard from '../../components/PassengerCard.vue';
 
 /**
  * 司机端导航页（接驾 / 行程）。
@@ -33,17 +34,15 @@ interface RouteResult {
   polyline: [number, number][];
 }
 
-const track = ref<TrackView | null>(null);
-const trackLoading = ref(false);
 const route = ref<RouteResult | null>(null);
 const routeLoading = ref(false);
 const routeError = ref('');
 let routeAttempt = 0;
-let trackAttempt = 0;
 let lastRouteOrigin: { lng: number; lat: number } | null = null;
 
 const order = computed(() => workbench.order);
 const { wishes, routeOptions } = usePersonal(() => order.value);
+const { track, trackLoading, tracePath, loadTrack } = useTripTrace(() => order.value);
 
 const target = computed(() => {
   if (!order.value) return null;
@@ -197,20 +196,6 @@ async function loadRoute(force = false) {
   }
 }
 
-async function loadTrack() {
-  if (!order.value) return;
-  const attempt = ++trackAttempt;
-  trackLoading.value = true;
-  try {
-    const response = await get<TrackView>(`/api/point/track/${order.value.orderId}`);
-    if (attempt === trackAttempt) track.value = response;
-  } catch {
-    if (attempt === trackAttempt) track.value = null;
-  } finally {
-    if (attempt === trackAttempt) trackLoading.value = false;
-  }
-}
-
 // 工作台和导航读取同一个服务端状态，直接打开子路由也要等首轮同步完成。
 watch(
   [order, () => workbench.loading],
@@ -225,7 +210,6 @@ watch(
       void router.replace('/trip/' + mode);
       return;
     }
-    void loadTrack();
   },
   { immediate: true },
 );
@@ -253,6 +237,7 @@ function onPrimary() {
       "
       :markers="markers"
       :polyline="polyline"
+      :trace-path="tracePath"
       :overview="simulation?.active ? 'plan' : undefined"
       :zoom="15"
     />
@@ -267,8 +252,7 @@ function onPrimary() {
         <span class="muted">预估 <RhAmount :fen="order?.estimatedAmountFen" size="large" /></span>
       </header>
 
-      <p v-if="wishes">乘客偏好　{{ wishes }}</p>
-      <a v-if="integrated && order" :href="'/journey.html?id=' + order.orderId">乘客资料与联系</a>
+      <PassengerCard :order-id="order?.orderId" :status="order?.status" :wishes="wishes" />
       <TripMeter v-if="order && order.status === 5" :key="order.orderId" :order-id="order.orderId" />
       <div class="nav-card" aria-live="polite">
         <div v-if="simulation?.active">
@@ -308,6 +292,7 @@ function onPrimary() {
         <span>轨迹距离 {{ formatDistance(track?.distanceMeters) }}</span>
         <span>{{ formatDuration(track?.durationSeconds) }}</span>
         <span v-if="track?.sampled" class="muted">已抽稀</span>
+        <span v-if="tracePath.length > 1" class="trace-legend"><i />蓝线为上报轨迹</span>
       </div>
 
       <div class="trip-progress">
@@ -403,6 +388,19 @@ function onPrimary() {
   gap: var(--rh-space-3);
   font-size: var(--rh-font-caption);
   color: var(--rh-text-2);
+}
+.trace-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #32628b;
+}
+.trace-legend i {
+  display: inline-block;
+  width: 14px;
+  height: 4px;
+  border-radius: 2px;
+  background: #32628b;
 }
 .block-title {
   display: flex;

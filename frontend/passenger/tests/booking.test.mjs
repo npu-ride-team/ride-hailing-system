@@ -11,7 +11,7 @@ test('乘客登录、路线报价、确认叫车、恢复、取消及待付账�
     configFile: false,
     envFile: false,
     resolve: { alias: { '@rh/api': fileURLToPath(new URL('../../packages/api/src/index.ts', import.meta.url)) } },
-    server: { middlewareMode: true, hmr: false, watch: null },
+    server: { middlewareMode: true, hmr: false, ws: false, watch: null },
     optimizeDeps: { noDiscovery: true },
     logLevel: 'error',
   });
@@ -384,7 +384,7 @@ test('同城多车型按一条路线分别报价，切换、过期和重试只�
     configFile: false,
     envFile: false,
     resolve: { alias: { '@rh/api': fileURLToPath(new URL('../../packages/api/src/index.ts', import.meta.url)) } },
-    server: { middlewareMode: true, hmr: false, watch: null },
+    server: { middlewareMode: true, hmr: false, ws: false, watch: null },
     optimizeDeps: { noDiscovery: true },
     logLevel: 'error',
   });
@@ -526,7 +526,7 @@ test('司机 SSE 在离线时暂停，忽略迟到的票据、回调和近期重
     configFile: false,
     envFile: false,
     optimizeDeps: { noDiscovery: true },
-    server: { middlewareMode: true, hmr: false, watch: null },
+    server: { middlewareMode: true, hmr: false, ws: false, watch: null },
     logLevel: 'error',
   });
   t.after(() => server.close());

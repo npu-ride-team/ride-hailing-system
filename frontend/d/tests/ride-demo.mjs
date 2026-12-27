@@ -7,19 +7,50 @@ export async function writeDemoReport(output) {
   await copyFile(new URL('./ride-demo.html', import.meta.url), join(output, 'index.html'));
 }
 
+export function isArrivalRequest(request) {
+  return (
+    new URL(request.url()).pathname === '/api/order' &&
+    request.method() === 'PUT' &&
+    request.postDataJSON()?.action === 'ARRIVE_DEST'
+  );
+}
+
+// Native window.confirm dialogs: wait for the dialog before the triggering click, then accept or dismiss it.
+export function answerDialog(page, pattern, accept = true) {
+  return page.waitForEvent('dialog').then(async (dialog) => {
+    assert.equal(dialog.type(), 'confirm');
+    assert.match(dialog.message(), pattern);
+    if (accept) await dialog.accept();
+    else await dialog.dismiss();
+  });
+}
+
 // 只在 browser-accounts 创建的隔离浏览器中运行。所有位置都经司机端采集、转换、上传。
 export async function driveTestRoute(driver, origin, destination, shot) {
   await driver.bringToFront();
-  const [early] = await Promise.all([
-    driver.waitForResponse(
-      (r) =>
-        new URL(r.url()).pathname === '/api/order' &&
-        r.request().method() === 'PUT' &&
-        r.request().postDataJSON().action === 'ARRIVE_DEST',
-    ),
-    driver.getByRole('button', { name: '到达目的地', exact: true }).click(),
-  ]);
-  assert.equal(early.status(), 422);
+  const arrived = driver.getByRole('button', { name: '到达目的地', exact: true });
+  const arrivals = [];
+  const recordArrival = (request) => {
+    if (isArrivalRequest(request)) arrivals.push(request);
+  };
+  driver.on('request', recordArrival);
+  try {
+    const arrivalDialog = /^确认已到达目的地？订单 #\d+。/;
+    // 拒绝到达确认不得提交 ARRIVE_DEST，按钮保持可用。
+    await Promise.all([answerDialog(driver, arrivalDialog, false), arrived.click()]);
+    await driver.waitForSelector('#driver-primary:enabled');
+    assert.equal(arrivals.length, 0, '拒绝到达确认不得提交 ARRIVE_DEST');
+    assert.ok(await arrived.isEnabled(), '拒绝确认后到达按钮仍可用');
+    const [early] = await Promise.all([
+      driver.waitForResponse((response) => isArrivalRequest(response.request())),
+      answerDialog(driver, arrivalDialog, true),
+      arrived.click(),
+    ]);
+    assert.equal(early.status(), 422);
+    assert.equal(arrivals.length, 1, '一次确认只提交一次 ARRIVE_DEST');
+  } finally {
+    driver.off('request', recordArrival);
+  }
   const warning = driver.getByText(/距离目的地还有.*请进入 200 米范围/);
   await warning.first().waitFor();
   console.log('PASS 提前送达被拒绝', await warning.first().innerText());

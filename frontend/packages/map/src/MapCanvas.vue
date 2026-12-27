@@ -13,11 +13,20 @@ const props = withDefaults(
     zoom?: number;
     markers?: { id: string; lng: number; lat: number; label?: string; kind?: string }[];
     polyline?: [number, number][];
+    /** Optional reported trace layer, drawn only from valid saved points. */
+    tracePath?: [number, number][];
     fitView?: boolean;
     /** 乘客全览一次纳入所有标记和折线，避免连续缩放动画相互覆盖。 */
     overview?: 'plan' | 'trace';
   }>(),
-  { center: () => [116.397428, 39.90923], zoom: 14, markers: () => [], polyline: () => [], fitView: true },
+  {
+    center: () => [116.397428, 39.90923],
+    zoom: 14,
+    markers: () => [],
+    polyline: () => [],
+    tracePath: () => [],
+    fitView: true,
+  },
 );
 
 const emit = defineEmits<{ ready: []; error: [string] }>();
@@ -30,9 +39,33 @@ let map: any = null;
 let AMap: any = null;
 let markerMap = new Map<string, any>();
 let polylineObj: any = null;
+let traceLineObj: any = null;
 let resizeObserver: ResizeObserver | undefined;
 let pendingFit = 0;
 let lastBounds = '';
+
+function coordinateOf(value: unknown): number | null {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (typeof value === 'string' && value.trim() !== '') {
+    const number = Number(value);
+    return Number.isFinite(number) ? number : null;
+  }
+  return null;
+}
+
+function validTracePath(): [number, number][] {
+  const source = Array.isArray(props.tracePath) ? props.tracePath : [];
+  const points: [number, number][] = [];
+  for (const point of source) {
+    if (!Array.isArray(point)) continue;
+    const lng = coordinateOf(point[0]);
+    const lat = coordinateOf(point[1]);
+    if (lng === null || lat === null || (lng === 0 && lat === 0)) continue;
+    if (Math.abs(lng) > 180 || Math.abs(lat) > 90) continue;
+    points.push([lng, lat]);
+  }
+  return points;
+}
 
 function fitOverview() {
   if (!props.overview || !props.fitView || !map || pendingFit) return;
@@ -42,6 +75,7 @@ function fitOverview() {
     if (!el || !map || !el.clientWidth || !el.clientHeight) return;
     const overlays = [...markerMap.values()];
     if (polylineObj) overlays.push(polylineObj);
+    if (traceLineObj) overlays.push(traceLineObj);
     if (overlays.length < 2) {
       lastBounds = '';
       map.setZoomAndCenter(props.zoom, props.center, true);
@@ -53,6 +87,12 @@ function fitOverview() {
     for (const point of props.polyline) {
       lng.push(point[0]);
       lat.push(point[1]);
+    }
+    if (traceLineObj) {
+      for (const point of validTracePath()) {
+        lng.push(point[0]);
+        lat.push(point[1]);
+      }
     }
     const bounds = [
       el.clientWidth,
@@ -82,6 +122,7 @@ onMounted(async () => {
     });
     renderMarkers();
     renderPolyline();
+    renderTrace();
     if (props.overview) {
       const afterLoad = () => {
         map?.off('complete', afterLoad);
@@ -104,10 +145,13 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   resizeObserver?.disconnect();
   if (pendingFit) window.cancelAnimationFrame(pendingFit);
+  traceLineObj?.setMap(null);
+  polylineObj?.setMap(null);
   map?.destroy?.();
   map = null;
   markerMap = new Map();
   polylineObj = null;
+  traceLineObj = null;
 });
 
 watch(
@@ -127,6 +171,11 @@ watch(
 watch(
   () => [props.polyline, props.overview],
   () => renderPolyline(),
+  { deep: true },
+);
+watch(
+  () => props.tracePath,
+  () => renderTrace(),
   { deep: true },
 );
 
@@ -202,7 +251,46 @@ function renderPolyline() {
     polylineObj.setPath(props.polyline);
   }
   if (props.overview) fitOverview();
-  else if (props.fitView) map.setFitView([polylineObj], false, [60, 60, 80, 60]);
+  else if (props.fitView)
+    map.setFitView(traceLineObj ? [polylineObj, traceLineObj] : [polylineObj], false, [60, 60, 80, 60]);
+}
+
+function fitWithTrace() {
+  const lines: any[] = [];
+  if (polylineObj) lines.push(polylineObj);
+  if (traceLineObj) lines.push(traceLineObj);
+  if (lines.length) map.setFitView(lines, false, [60, 60, 80, 60]);
+  else if (props.markers.length > 1) map.setFitView(undefined, false, [60, 60, 60, 60]);
+}
+
+function renderTrace() {
+  if (!map || !AMap) return;
+  const points = validTracePath();
+  if (points.length < 2) {
+    // Without two valid reported points, draw nothing and leave the default view untouched.
+    if (!traceLineObj) return;
+    traceLineObj.setMap(null);
+    traceLineObj = null;
+    if (props.overview) fitOverview();
+    else if (props.fitView) fitWithTrace();
+    return;
+  }
+  if (!traceLineObj) {
+    traceLineObj = new AMap.Polyline({
+      path: points,
+      strokeColor: '#32628b',
+      strokeWeight: 5,
+      strokeOpacity: 0.95,
+      borderWeight: 2,
+      lineJoin: 'round',
+      showDir: true,
+    });
+    traceLineObj.setMap(map);
+  } else {
+    traceLineObj.setPath(points);
+  }
+  if (props.overview) fitOverview();
+  else if (props.fitView) fitWithTrace();
 }
 </script>
 
