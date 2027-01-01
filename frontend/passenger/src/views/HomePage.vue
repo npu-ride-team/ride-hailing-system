@@ -116,23 +116,34 @@ const {
   savePlace,
   removePlace,
 } = useBooking(routeInfo, origin, destination, integrated ? routeMode : undefined);
-// 司机到达上车点后离开地图叫车页查看行程；进入待支付环节直接到账单支付页。
+// 记住本次会话正在跟踪的行程。它结束或取消后，旧账单仍可手动打开。
+const lastTripId = ref<number>();
 watch(
-  () =>
-    [
-      current.value?.id,
-      current.value?.status,
-      unpaid.value.map((o) => [o.id, o.status, o.bill_id ? 1 : 0, o.payment_status || ''].join(':')).join(','),
-    ].join('|'),
-  () => {
-    if (current.value?.status === 'ARRIVED') {
-      void router.replace('/track/' + current.value.id);
-      return;
-    }
-    const due = unpaid.value.find((o) => canPay(o) && !awaitingResult(o));
-    if (due) location.replace('/finance.html?orderId=' + due.id);
+  [passenger, current],
+  ([user, order], [previous]) => {
+    if (user?.id !== previous?.id) lastTripId.value = undefined;
+    if (user && order) lastTripId.value = order.id;
   },
-  { immediate: true, flush: 'sync' },
+  { flush: 'sync' },
+);
+watch(
+  () => (current.value?.status === 'ARRIVED' ? current.value.id : undefined),
+  (id) => {
+    if (id !== undefined) void router.replace('/track/' + id);
+  },
+);
+// refresh 依次写入当前行程和未结订单，等同一批更新完成后再决定跳转目标。
+watch(
+  () => {
+    if (current.value || !passenger.value) return;
+    if (lastTripId.value === undefined && unpaid.value.length !== 1) return;
+    const due =
+      lastTripId.value === undefined ? unpaid.value[0] : unpaid.value.find((order) => order.id === lastTripId.value);
+    return due && canPay(due) && !awaitingResult(due) ? due.id : undefined;
+  },
+  (id) => {
+    if (id !== undefined) location.replace('/finance.html?orderId=' + id);
+  },
 );
 const pin = ref(''),
   shareLink = ref(''),
